@@ -10,9 +10,9 @@
 // anyway. So a branch's hooks/ diff is read before it is checked out, merged or rebased, or it is
 // checked out only in a clone where task hooks has not run.
 //
-// Not held here, and held by review: what pre-push itself runs, which is the Taskfile of the tree
-// it is pushed from, and tools/task.mod and tools/task.sum there, which pick the task program it
-// builds and runs; and a Taskfile whose hooks task points core.hooksPath at another folder, which
+// Not held here, and held by review: what pre-push itself runs, which is hatch leak, and
+// tools/hatch.mod and tools/hatch.sum in the tree it is pushed from, which pick the hatch it builds
+// and runs; and a Taskfile whose hooks task points core.hooksPath at another folder, which
 // takes effect only when task hooks runs on that tree, and running task there runs that tree's code
 // anyway. A file in hooks/ that the checkout has but git does not track, such as an editor's, is red
 // here as well: git would run it just the same.

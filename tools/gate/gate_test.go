@@ -18,7 +18,7 @@ import (
 // take, passes and checks nothing.
 func TestRunRefusesAStepOrArgumentsItDoesNotKnow(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{nil, {"nope"}, {"lint", "x"}, {"layers", "x"}, {"test-short", "x"}, {"notice-check", "x"}, {"build", "x"}, {"lint-gate", "x"}} {
+	for _, args := range [][]string{nil, {"nope"}, {"lint", "x"}, {"layers", "x"}, {"notice-check", "x"}, {"build", "x"}, {"lint-gate", "x"}} {
 		var out, errs bytes.Buffer
 		if code := run(context.Background(), args, &out, &errs); code != 2 {
 			t.Errorf("run(%q) exited %d, and want 2: %s%s", args, code, &out, &errs)
@@ -86,47 +86,6 @@ func buf(b *bytes.Buffer) io.Writer { return b }
 
 func fail(*bytes.Buffer) io.Writer { return failing{} }
 
-// What it costs when this fails: a test that skips without saying it runs in the release tier
-// passes the push tier, or one that says so fails it.
-func TestSkippedHoldsASkipToItsOwnReleaseTierLine(t *testing.T) {
-	t.Parallel()
-	json := strings.Join([]string{
-		`{"Action":"output","Package":"p","Test":"TestSaid","Output":"    a_test.go:9: release tier: needs a namespace\n"}`,
-		`{"Action":"skip","Package":"p","Test":"TestSaid"}`,
-		`{"Action":"output","Package":"p","Test":"TestQuiet","Output":"    a_test.go:12: no tool\n"}`,
-		`{"Action":"skip","Package":"p","Test":"TestQuiet"}`,
-		`{"Action":"output","Package":"q","Test":"TestSaid","Output":"    q_test.go:3: other\n"}`,
-		`{"Action":"skip","Package":"q","Test":"TestSaid"}`,
-		`{"Action":"output","Package":"p","Test":"TestPass","Output":"    a_test.go:4: release tier: said, did not skip\n"}`,
-		`{"Action":"pass","Package":"p","Test":"TestPass"}`,
-		`{"Action":"skip","Package":"p"}`,
-		``,
-	}, "\n")
-	evs, err := events(strings.NewReader(json))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := keys(skipped(evs, true)), []string{"p TestQuiet", "q TestSaid"}; !slices.Equal(got, want) {
-		t.Errorf("unmarked skips are %q, and want %q", got, want)
-	}
-	if got, want := keys(skipped(evs, false)), []string{"p TestQuiet", "p TestSaid", "q TestSaid"}; !slices.Equal(got, want) {
-		t.Errorf("all skips are %q, and want %q", got, want)
-	}
-	if _, err := events(strings.NewReader("{\"Action\":\"pass\"}\nnot json\n")); err == nil {
-		t.Error("events read a line that is not an event, and want an error")
-	}
-}
-
-func keys(ks []key) []string {
-	var out []string
-	for _, k := range ks {
-		out = append(out, k.String())
-	}
-	return out
-}
-
-// What it costs when this fails: the layers step reads fewer want lines, rows or rules than the
-// files hold, and a layer row that stopped refusing passes as proved red.
 func TestLayersReadsTheWantLinesRowsAndRules(t *testing.T) {
 	t.Parallel()
 	fsys := fstest.MapFS{

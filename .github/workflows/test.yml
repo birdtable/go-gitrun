@@ -1,6 +1,7 @@
-# Runs go vet, go test and govulncheck on GitHub's hosted runners: on Linux and Windows for every
-# pull request, and on Linux, macOS and Windows for every push to main, every tag and by hand. It
-# holds no secret, and its token reads the repository's contents alone. Every module is fetched
+# Runs go vet, go test, govulncheck and the release tier's other checks on GitHub's hosted runners,
+# on Linux, macOS and Windows for every pull request, every push to main, every tag and by hand. A push
+# from a machine runs only hooks/pre-push, which checks what would leave (hatch leak) and tests
+# nothing, so these jobs are where a change is tested. It holds no secret, and its token reads the repository's contents alone. Every module is fetched
 # through the public Go module proxy, as a program that imports go-gitrun fetches them, and nothing is
 # kept in the Actions cache.
 name: test
@@ -9,7 +10,7 @@ on:
   pull_request:
   push:
     branches: [main]
-    # A release's proof is all three jobs at the tagged commit. This repo tags only its root module,
+    # A release's proof is every job at the tagged commit. This repo tags only its root module,
     # as v<major>.<minor>.<patch>.
     tags: ['v*']
   workflow_dispatch:
@@ -28,10 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The organisation's hosted macOS runners are a small pool shared by all its repositories, and
-        # a macOS job has waited out its whole timeout for one. So a pull request runs Linux and
-        # Windows only, and macOS runs where it is the proof: on main, on a tag and by hand.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        # Every system on every run, pull requests included: the push from a machine tests nothing,
+        # so a pull request is tested on Linux, macOS and Windows at its own head.
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, so a go.mod or go.sum
@@ -96,7 +96,7 @@ jobs:
       fail-fast: false
       matrix:
         # The same systems as the test job, for the same reason.
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-latest", "windows-latest"]') || fromJSON('["ubuntu-latest", "windows-latest", "macos-latest"]') }}
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -119,7 +119,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # govulncheck is the version tools/govulncheck.mod pins, as the push tier runs it. It exits
+      # govulncheck is the version tools/govulncheck.mod pins, as the release tier runs it. It exits
       # non-zero on any vulnerability the code calls, which fails the job; nothing is allowed past it.
       # The root module, then tools/gate, the repo's one nested module.
       - name: govulncheck
@@ -127,3 +127,32 @@ jobs:
           go version
           go tool -modfile=tools/govulncheck.mod govulncheck ./...
           go tool -modfile=tools/govulncheck.mod govulncheck -C tools/gate ./...
+
+  # checks is task ci: the release tier's members but test and vuln, which are the jobs above, and
+  # secrets-staged, which reads staged files and has none here, with the commit tier's example. These
+  # were the push tier's members, which a push from a machine no longer runs. lint, gate-vet,
+  # gate-lint, layers, build and notice-check read every system's files on each runner; api reads the
+  # last tag and secrets the whole history, so the clone is whole; changelog parses every fragment in
+  # .changes/unreleased. go-gitrun builds for no system past linux, darwin and windows, so there is no
+  # cross-build of solaris, illumos or aix to run.
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog, example
+        run: go tool -modfile=tools/task.mod task ci
