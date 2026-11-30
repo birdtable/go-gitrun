@@ -161,6 +161,9 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 			t.Run(fmt.Sprintf("%s-%s-hosted-%v-%d", c.tier, c.host, c.hosted, limit), func(t *testing.T) {
 				t.Parallel()
 				b, out, errs := testBudgeter(t, c.host, c.hosted, budgets(t, limit))
+				// As start does, read the load first, so hatch's first build, cold on a hosted runner,
+				// is not inside the 5 seconds timed.
+				b.load(context.Background())
 				f := filepath.Join(b.starts, c.tier+".7")
 				if err := os.WriteFile(f, fmt.Appendf(nil, "%d\n", time.Now().Unix()-5), 0o600); err != nil {
 					t.Fatal(err)
