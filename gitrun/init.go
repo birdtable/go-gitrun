@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,8 +50,13 @@ func initEmpty(d string) bool {
 	if err != nil || !fi.IsDir() {
 		return false
 	}
-	names, err := os.ReadDir(d)
-	return err == nil && len(names) == 0
+	f, err := os.Open(d) //nolint:gosec // a git dir init would take, opened only to ask for one name
+	if err != nil {
+		return false
+	}
+	_, err = f.Readdirnames(1)
+	cerr := f.Close()
+	return errors.Is(err, io.EOF) && cerr == nil
 }
 
 // initDirs is each git dir init, run in dir with words, may take, or why gitrun does not read them

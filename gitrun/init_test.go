@@ -49,6 +49,7 @@ func TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty(t *testing.T) {
 		{"a .git that is a file", "", "x/.git", []string{"-q", "x"}, false, InitGitDir},
 		{"a .git that is a link to an empty folder", "", "x/.git@", []string{"-q", "x"}, false, InitGitDir},
 		{"a .git holding only commondir", "", "x/.git/commondir", []string{"-q", "x"}, false, InitGitDir},
+		{"a .git holding only commondir, run in it", "x", "x/.git/commondir", []string{"-q"}, false, InitGitDir},
 		{"a --separate-git-dir holding only commondir", "", "s/commondir", []string{"--separate-git-dir={}/s", "x"}, false, InitGitDir},
 		{"a folder out of the run's", "", "", []string{"-q", "../x"}, false, 0},
 		{"a --separate-git-dir out of the run's", "", "", []string{"--separate-git-dir=../s", "x"}, false, 0},
@@ -141,20 +142,29 @@ func initHook(t *testing.T, g *Git, git string) {
 	}
 
 	// A .git holding only commondir: git reads the common dir's config, so its hook runs.
-	dir = t.TempDir()
-	common := filepath.Join(t.TempDir(), "common")
-	hook, mark = hooked()
-	writeFile(t, filepath.Join(common, "config"), hook, 0o600)
-	for _, d := range []string{"refs/heads", "objects"} {
-		if err := os.MkdirAll(filepath.Join(common, filepath.FromSlash(d)), 0o700); err != nil {
-			t.Fatal(err)
+	for _, c := range []struct {
+		name string
+		in   string
+		args []Arg
+	}{
+		{"init of a folder whose .git holds only commondir, from its parent", "", []Arg{Word("x")}},
+		{"init in a folder whose .git holds only commondir", "x", nil},
+	} {
+		dir := t.TempDir()
+		common := filepath.Join(t.TempDir(), "common")
+		hook, mark := hooked()
+		writeFile(t, filepath.Join(common, "config"), hook, 0o600)
+		for _, d := range []string{"refs/heads", "objects"} {
+			if err := os.MkdirAll(filepath.Join(common, filepath.FromSlash(d)), 0o700); err != nil {
+				t.Fatal(err)
+			}
 		}
-	}
-	writeFile(t, filepath.Join(dir, "x", ".git", "commondir"), slash(common)+"\n", 0o600)
-	_, err = g.Run(t.Context(), dir, initVerb(Word("x")), hooks())
-	noMark(t, "init of a folder whose .git holds only commondir", mark, err)
-	if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != InitGitDir {
-		t.Errorf("init of a folder whose .git holds only commondir: %v, want a *NotReady, InitGitDir", err)
+		writeFile(t, filepath.Join(dir, "x", ".git", "commondir"), slash(common)+"\n", 0o600)
+		_, err := g.Run(t.Context(), filepath.Join(dir, c.in), initVerb(c.args...), hooks())
+		noMark(t, c.name, mark, err)
+		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != InitGitDir {
+			t.Errorf("%s: %v, want a *NotReady, InitGitDir", c.name, err)
+		}
 	}
 
 	dir = t.TempDir()
