@@ -19,44 +19,55 @@ func isInit(v Verb) bool {
 }
 
 // initReady is nil when init, run in dir with words, the filled words after it, makes its
-// repository in a git dir that holds no config yet: init takes a config it finds there for the new
-// repository's, and runs a hook it names, which the hook read, run before there is a repository,
-// cannot see. The git dir is a Bare verb's dir (its GIT_DIR), the folder the words name, or dir
-// when they name none, with --bare, and that folder's .git, which must be a folder, without it,
-// and a --separate-git-dir's folder besides. A config there, or a .git that is no folder, is a
-// *NotReady, InitConfig; words that name the folder in a way gitrun does not read are
-// ErrUnknownVerb. The check and init are two steps, so a config written between them is not seen.
+// repository in a git dir that is not there yet, or is an empty folder: init reads what it finds
+// there, a config or a commondir naming another git dir's, as the new repository's, and runs a hook
+// it names, which the hook read, run before there is a repository, cannot see. The git dir is a
+// Bare verb's dir (its GIT_DIR), the folder the words name, or dir when they name none, with
+// --bare, and that folder's .git without it, and a --separate-git-dir's folder besides. Anything
+// else there, a link included, is a *NotReady, InitGitDir; words that name the folder in a way
+// gitrun does not read are ErrUnknownVerb. The check and init are two steps, so what is written
+// between them is not seen.
 func initReady(v Verb, dir string, words []string) error {
-	dirs, dotGit, why := initDirs(dir, words, v.Bare)
+	dirs, why := initDirs(dir, words, v.Bare)
 	if why != "" {
 		return fmt.Errorf("%w: %q: %s", errUnknownVerb, clip(v.Name), why)
 	}
-	if fi, err := os.Lstat(dotGit); dotGit != "" && err == nil && !fi.IsDir() {
-		return &NotReady{Reason: InitConfig, Found: dotGit}
-	}
 	for _, d := range dirs {
-		if _, err := os.Lstat(filepath.Join(d, "config")); !errors.Is(err, fs.ErrNotExist) {
-			return &NotReady{Reason: InitConfig, Found: d}
+		if !initEmpty(d) {
+			return &NotReady{Reason: InitGitDir, Found: d}
 		}
 	}
 	return nil
 }
 
-// initDirs is each git dir init, run in dir with words, may take, and the .git it makes without
-// --bare, or why gitrun does not read them (initWords): one folder and a --separate-git-dir, each
-// absolute or local to dir (filepath.IsLocal: no .., and on Windows no drive or root of its own).
-func initDirs(dir string, words []string, gitDir bool) ([]string, string, string) {
+// initEmpty is whether nothing is at d, or a folder, not a link, that holds nothing.
+func initEmpty(d string) bool {
+	fi, err := os.Lstat(d)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !fi.IsDir() {
+		return false
+	}
+	names, err := os.ReadDir(d)
+	return err == nil && len(names) == 0
+}
+
+// initDirs is each git dir init, run in dir with words, may take, or why gitrun does not read them
+// (initWords): one folder and a --separate-git-dir, each absolute or local to dir
+// (filepath.IsLocal: no .., and on Windows no drive or root of its own).
+func initDirs(dir string, words []string, gitDir bool) ([]string, string) {
 	folders, sep, bare, why := initWords(words)
 	if why != "" {
-		return nil, "", why
+		return nil, why
 	}
 	if len(folders) > 1 {
-		return nil, "", "init names more than one folder"
+		return nil, "init names more than one folder"
 	}
 	target := dir
 	for _, f := range slices.Concat(folders, []string{sep}) {
 		if f != "" && !filepath.IsAbs(f) && !filepath.IsLocal(f) {
-			return nil, "", fmt.Sprintf("init's folder %q is neither absolute nor under the folder the run starts in", clip(f))
+			return nil, fmt.Sprintf("init's folder %q is neither absolute nor under the folder the run starts in", clip(f))
 		}
 	}
 	under := func(f string) string {
@@ -69,13 +80,12 @@ func initDirs(dir string, words []string, gitDir bool) ([]string, string, string
 		target = under(folders[0])
 	}
 	if bare || gitDir {
-		return []string{target}, "", ""
+		return []string{target}, ""
 	}
-	dotGit := filepath.Join(target, ".git")
 	if sep != "" {
-		return []string{dotGit, under(sep)}, dotGit, ""
+		return []string{filepath.Join(target, ".git"), under(sep)}, ""
 	}
-	return []string{dotGit}, dotGit, ""
+	return []string{filepath.Join(target, ".git")}, ""
 }
 
 // initWords is the folders init's words name, its --separate-git-dir and its --bare, or why it

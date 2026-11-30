@@ -1,3 +1,3 @@
 kind: Security
-body: 'gitrun: init refuses `--no-template` as it does `--template`; runs with no home or system configuration, taking only the home''s `init.defaultBranch`, read as a Rev, so a home''s `includeIf "gitdir:"` of the new folder names no hook it runs; and is a *NotReady, InitConfig, where its git dir already holds a config or its `.git` is no folder, with the init words gitrun does not read that folder from refused.'
+body: 'gitrun: init refuses `--no-template` as it does `--template`; runs with no home or system configuration, taking only the home''s `init.defaultBranch`, read as a Rev, so a home''s `includeIf "gitdir:"` of the new folder names no hook it runs; and is a *NotReady, InitGitDir, where its git dir is already there and no empty folder (a config, a commondir naming another git dir''s, a file or a link), with the init words gitrun does not read that folder from refused.'
 time: 2026-11-30T14:30:00.000000+00:00

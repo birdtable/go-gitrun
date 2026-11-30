@@ -8,20 +8,20 @@ import (
 	"testing"
 )
 
-// TestInitStartsOnlyWhereItsGitDirHoldsNoConfig: a Writes init whose git dir already holds a
-// config, HEAD or none, is a *NotReady, InitConfig, naming it, with a fix: the folder the words
-// name, from its parent, by an absolute path or one under the run's folder, or after --; the run's
-// folder when they name none; the folder itself with --bare, and a Bare verb's folder; a
-// --separate-git-dir's, given whole or with =; and a .git that is a file, or a link to a folder
-// with no config. -b's value, given apart or joined, is not taken for the folder. Words gitrun does
-// not read the folder from, a folder or --separate-git-dir out of the run's by .., a cut-short or
-// negated option, a cluster, a --bare with =, and two folders, are ErrUnknownVerb. git is not
-// started.
+// TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty: a Writes init whose git dir is already there, and
+// no empty folder, is a *NotReady, InitGitDir, naming it, with a fix: a config, HEAD or none, or a
+// commondir alone, in the folder the words name, from its parent, by an absolute path or one under
+// the run's folder, or after --; the run's folder when they name none; the folder itself with
+// --bare, and a Bare verb's folder; a --separate-git-dir's, given whole or with =; and a .git that
+// is a file, or a link to an empty folder. -b's value, given apart or joined, is not taken for the
+// folder. Words gitrun does not read the folder from, a folder or --separate-git-dir out of the
+// run's by .., a cut-short or negated option, a cluster, a --bare with =, and two folders, are
+// ErrUnknownVerb. git is not started. (An empty folder runs: read_test's bare init is in one.)
 //
-// What it costs when this fails: a folder an archive or another process filled with
-// .git/config and no HEAD is no repository to the hook read, and init takes its config for the new
-// repository's and runs the hook it names, on git 2.54 and later.
-func TestInitStartsOnlyWhereItsGitDirHoldsNoConfig(t *testing.T) {
+// What it costs when this fails: a folder an archive or another process filled with .git/config
+// and no HEAD, or a .git/commondir naming another git dir, is no repository to the hook read, and
+// init reads that config as the new repository's and runs the hook it names, on git 2.54 and later.
+func TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty(t *testing.T) {
 	t.Parallel()
 	path, log := logged(t)
 	r := &runs{}
@@ -36,18 +36,20 @@ func TestInitStartsOnlyWhereItsGitDirHoldsNoConfig(t *testing.T) {
 		want  Reason // 0 is ErrUnknownVerb
 	}
 	for _, c := range []row{
-		{"the folder, by its path, from its parent", "", "x/.git/config", []string{"-q", "{}/x"}, false, InitConfig},
-		{"the folder, by its name, from its parent", "", "x/.git/config", []string{"-q", "x"}, false, InitConfig},
-		{"the folder, after --", "", "x/.git/config", []string{"-q", "--", "x"}, false, InitConfig},
-		{"no folder, run in it", "x", "x/.git/config", []string{"-q"}, false, InitConfig},
-		{"--bare, the folder itself", "", "x/config", []string{"--bare", "x"}, false, InitConfig},
-		{"a Bare verb's folder", "x", "x/config", []string{"-q"}, true, InitConfig},
-		{"--separate-git-dir", "", "s/config", []string{"--separate-git-dir", "{}/s", "x"}, false, InitConfig},
-		{"--separate-git-dir=", "", "s/config", []string{"--separate-git-dir={}/s", "x"}, false, InitConfig},
-		{"-b and its value", "", "x/.git/config", []string{"-b", "main", "x"}, false, InitConfig},
-		{"-b joined to its value", "", "x/.git/config", []string{"-bmain", "x"}, false, InitConfig},
-		{"a .git that is a file", "", "x/.git", []string{"-q", "x"}, false, InitConfig},
-		{"a .git that is a link to a folder with no config", "", "x/.git@", []string{"-q", "x"}, false, InitConfig},
+		{"the folder, by its path, from its parent", "", "x/.git/config", []string{"-q", "{}/x"}, false, InitGitDir},
+		{"the folder, by its name, from its parent", "", "x/.git/config", []string{"-q", "x"}, false, InitGitDir},
+		{"the folder, after --", "", "x/.git/config", []string{"-q", "--", "x"}, false, InitGitDir},
+		{"no folder, run in it", "x", "x/.git/config", []string{"-q"}, false, InitGitDir},
+		{"--bare, the folder itself", "", "x/config", []string{"--bare", "x"}, false, InitGitDir},
+		{"a Bare verb's folder", "x", "x/config", []string{"-q"}, true, InitGitDir},
+		{"--separate-git-dir", "", "s/config", []string{"--separate-git-dir", "{}/s", "x"}, false, InitGitDir},
+		{"--separate-git-dir=", "", "s/config", []string{"--separate-git-dir={}/s", "x"}, false, InitGitDir},
+		{"-b and its value", "", "x/.git/config", []string{"-b", "main", "x"}, false, InitGitDir},
+		{"-b joined to its value", "", "x/.git/config", []string{"-bmain", "x"}, false, InitGitDir},
+		{"a .git that is a file", "", "x/.git", []string{"-q", "x"}, false, InitGitDir},
+		{"a .git that is a link to an empty folder", "", "x/.git@", []string{"-q", "x"}, false, InitGitDir},
+		{"a .git holding only commondir", "", "x/.git/commondir", []string{"-q", "x"}, false, InitGitDir},
+		{"a --separate-git-dir holding only commondir", "", "s/commondir", []string{"--separate-git-dir={}/s", "x"}, false, InitGitDir},
 		{"a folder out of the run's", "", "", []string{"-q", "../x"}, false, 0},
 		{"a --separate-git-dir out of the run's", "", "", []string{"--separate-git-dir=../s", "x"}, false, 0},
 		{"--quie", "", "", []string{"--quie", "x"}, false, 0},
@@ -80,16 +82,16 @@ func TestInitStartsOnlyWhereItsGitDirHoldsNoConfig(t *testing.T) {
 		case c.want == 0 && !errors.Is(err, ErrUnknownVerb):
 			t.Errorf("%s: %v, want ErrUnknownVerb", c.name, err)
 		case c.want != 0 && (!ok || nr.Reason != c.want || !strings.HasPrefix(nr.Found, base) || nr.Fix() == ""):
-			t.Errorf("%s: %v, want a *NotReady, InitConfig, naming a folder under %s, with a fix", c.name, err, base)
+			t.Errorf("%s: %v, want a *NotReady, InitGitDir, naming a folder under %s, with a fix", c.name, err, base)
 		}
 	}
-	startedNothing(t, "an init whose git dir holds a config", log, r)
+	startedNothing(t, "an init whose git dir is already there", log, r)
 }
 
 // initHook runs init under Writes where a home's include, or a folder's own config, names a hook,
 // with the config of templateHook's rows: through a home's includeIf gitdir: of the new folder,
 // under a Git with that home, the program never runs and init does; through a .git/config with no
-// HEAD in the folder, from its parent or run in it, the run is a *NotReady, InitConfig. A home's
+// HEAD in the folder, from its parent or run in it, the run is a *NotReady, InitGitDir. A home's
 // init.defaultBranch is the new repository's branch, and one that is no Rev is ErrBadRev and makes
 // no folder.
 func initHook(t *testing.T, g *Git, git string) {
@@ -133,9 +135,26 @@ func initHook(t *testing.T, g *Git, git string) {
 		writeFile(t, filepath.Join(dir, "x", ".git", "config"), hook, 0o600)
 		_, err := g.Run(t.Context(), filepath.Join(dir, c.in), initVerb(c.args...), hooks())
 		noMark(t, c.name, mark, err)
-		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != InitConfig {
-			t.Errorf("%s: %v, want a *NotReady, InitConfig", c.name, err)
+		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != InitGitDir {
+			t.Errorf("%s: %v, want a *NotReady, InitGitDir", c.name, err)
 		}
+	}
+
+	// A .git holding only commondir: git reads the common dir's config, so its hook runs.
+	dir = t.TempDir()
+	common := filepath.Join(t.TempDir(), "common")
+	hook, mark = hooked()
+	writeFile(t, filepath.Join(common, "config"), hook, 0o600)
+	for _, d := range []string{"refs/heads", "objects"} {
+		if err := os.MkdirAll(filepath.Join(common, filepath.FromSlash(d)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(dir, "x", ".git", "commondir"), slash(common)+"\n", 0o600)
+	_, err = g.Run(t.Context(), dir, initVerb(Word("x")), hooks())
+	noMark(t, "init of a folder whose .git holds only commondir", mark, err)
+	if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != InitGitDir {
+		t.Errorf("init of a folder whose .git holds only commondir: %v, want a *NotReady, InitGitDir", err)
 	}
 
 	dir = t.TempDir()

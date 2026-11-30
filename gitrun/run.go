@@ -24,7 +24,7 @@ import (
 // otherwise. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
 // nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. An
-// init whose git dir already holds a config is a *NotReady, InitConfig, and one whose words name
+// init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
 // its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
 // (initReady); under WithHome, Run reads the home's init.defaultBranch before an init, and one that
 // is no Rev is ErrBadRev.

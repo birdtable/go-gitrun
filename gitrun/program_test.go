@@ -42,8 +42,8 @@ import (
 //     short, is refused;
 //   - under Writes, for init, a hook a home's includeIf gitdir: of the new folder names, which the
 //     run never reads, and one a folder's .git/config with no HEAD names, from its parent or in
-//     it, a *NotReady, InitConfig; a home's init.defaultBranch is the new branch, and one that is
-//     no Rev is ErrBadRev.
+//     it, or a common dir's a .git holding only commondir names, a *NotReady, InitGitDir; a home's
+//     init.defaultBranch is the new branch, and one that is no Rev is ErrBadRev.
 //
 // gitrun's promisor read, on a git from 2.38 to 2.43, finds a remote with a partialclonefilter
 // alone, and, for a Bare verb, the promisor a bare repository's own configuration names.
