@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -254,28 +255,7 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 
 	t.Run("a template's hook, on init under Writes", func(t *testing.T) {
 		t.Parallel()
-		_, prog, mark := planted(t)
-		tpl := t.TempDir()
-		// parallel under the event's own name, as in the row above, so the hook.<event>.enabled pin
-		// that 2.55 and later read does not stop the named hook on its own.
-		writeFile(t, filepath.Join(tpl, "config"), fmt.Sprintf("[hook \"reference-transaction\"]\n\tparallel = true\n[hook \"probe\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(prog)), 0o600)
-		home := t.TempDir()
-		writeFile(t, filepath.Join(home, ".gitconfig"), fmt.Sprintf("[init]\n\ttemplateDir = %s\n", slash(tpl)), 0o600)
-		homed := newGit(t, git, &runs{}, WithHome(home))
-		initIn := func(dir string) Value { return value(t, Path(), filepath.Join(dir, "x")) }
-		v := writes(verb("init", Word("init"), Word("-q"), Slot(Path())))
-		dir := t.TempDir()
-		_, err := homed.Run(t.Context(), dir, v, hooks(), initIn(dir))
-		noMark(t, "init with a home's init.templateDir", mark, err)
-		if err != nil {
-			t.Errorf("init with a home's init.templateDir: %v, want the run", err)
-		}
-		for _, w := range []string{"--template=" + tpl, "--templ=" + tpl, "--template"} {
-			dir := t.TempDir()
-			v := writes(verb("init", Word("init"), Word("-q"), Word(w), Slot(Path())))
-			_, err := g.Run(t.Context(), dir, v, hooks(), initIn(dir))
-			refused(t, "init "+w, mark, err)
-		}
+		templateHook(t, g, git)
 	})
 
 	t.Run("the promisor read finds a bare repository's promisor", func(t *testing.T) {
@@ -483,6 +463,37 @@ func configuredHook(t *testing.T, g *Git, git, name, config string) {
 		t.Errorf("%s on git %s: %v, want a *NotReady, HookConfig", name, found.text, err)
 	case !hooked && err != nil:
 		t.Errorf("%s on git %s: %v, want the run", name, found.text, err)
+	}
+}
+
+// templateHook runs init under Writes, with a template folder whose config names a hook: through a
+// home's init.templateDir, under a Git of the git at git with that home, the program never runs and
+// init does; through a --template word, whole or cut short, under g, the verb is refused. The config
+// sets parallel under the event's own name beside the named hook, as configuredHook's rows do, so
+// the hook.<event>.enabled pin that 2.55 and later read does not stop the named hook on its own.
+func templateHook(t *testing.T, g *Git, git string) {
+	t.Helper()
+	_, prog, mark := planted(t)
+	tpl := t.TempDir()
+	writeFile(t, filepath.Join(tpl, "config"), fmt.Sprintf("[hook \"reference-transaction\"]\n\tparallel = true\n[hook \"probe\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(prog)), 0o600)
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".gitconfig"), fmt.Sprintf("[init]\n\ttemplateDir = %s\n", slash(tpl)), 0o600)
+	homed := newGit(t, git, &runs{}, WithHome(home))
+	hooks := func() Input { return Input{Hooks: value(t, Path(), t.TempDir())} }
+	initIn := func(dir string) Value { return value(t, Path(), filepath.Join(dir, "x")) }
+	initVerb := func(args ...Arg) Verb {
+		return Verb{Name: "init", Args: slices.Concat([]Arg{Word("init"), Word("-q")}, args, []Arg{Slot(Path())}), Max: maxStdout, Writes: true}
+	}
+	dir := t.TempDir()
+	_, err := homed.Run(t.Context(), dir, initVerb(), hooks(), initIn(dir))
+	noMark(t, "init with a home's init.templateDir", mark, err)
+	if err != nil {
+		t.Errorf("init with a home's init.templateDir: %v, want the run", err)
+	}
+	for _, w := range []string{"--template=" + tpl, "--templ=" + tpl, "--template"} {
+		dir := t.TempDir()
+		_, err := g.Run(t.Context(), dir, initVerb(Word(w)), hooks(), initIn(dir))
+		refused(t, "init "+w, mark, err)
 	}
 }
 
