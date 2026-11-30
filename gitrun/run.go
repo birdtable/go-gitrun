@@ -32,7 +32,7 @@ import (
 // alternate-refs programs the null device), --no-lazy-fetch first for an
 // Objects verb on git 2.44 or later, and, for a Writes verb, core.hooksPath at Input.Hooks and
 // every hook event off, before the rest of v, with --upload-pack=git-upload-pack after a Transports
-// verb's fetch. Its environment is gitenv.Env of the system's part alone
+// verb's fetch and --template= after init. Its environment is gitenv.Env of the system's part alone
 // (proc.SystemEnv), with GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL v.Transports
 // or none, GIT_NO_LAZY_FETCH=1, GIT_EDITOR and GIT_SEQUENCE_EDITOR the null device, a Transports
 // verb's prompt and proxy pins, the home, the index, a Bare verb's GIT_DIR (dir), and Input.Env.
@@ -86,8 +86,12 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // argv is every argument of a run of v after git's path: a Transports verb's resets, then v's -c
 // pairs, then the prefix, after them so that no pair sets a key the
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then the
-// subcommand, --upload-pack=git-upload-pack for a Transports verb, and the rest of rest, v's filled
-// arguments.
+// subcommand, --upload-pack=git-upload-pack for a Transports verb or --template= for init, and the
+// rest of rest, v's filled arguments.
+//
+// An empty --template= copies no template into the repository init makes, over GIT_TEMPLATE_DIR,
+// init.templateDir and git's own folder: a template's config is the new repository's, and hooksOff
+// reads before init, so a hook it names would run on git 2.54 and later.
 //
 // A Writes verb's hooks pins are core.hooksPath at Input.Hooks and hook.<event>.enabled=false
 // for each of hookEvents, which git 2.55 and later read as an event's switch, a second guard
@@ -100,7 +104,7 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // remote.<name>.uploadpack would not win: git takes the first uploadpack it is given, the
 // repository's.
 func argv(v Verb, in Input, rest []string, noLazy bool) []string {
-	var hooks, resets, pack []string
+	var hooks, resets, after []string
 	if v.Writes {
 		hooks = []string{"-c", "core.hooksPath=" + in.Hooks.text}
 		for _, e := range hookEvents() {
@@ -109,10 +113,13 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	if len(v.Transports) > 0 {
 		resets = []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + os.DevNull}
-		pack = []string{"--upload-pack=git-upload-pack"}
+		after = []string{"--upload-pack=git-upload-pack"}
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
-	return slices.Concat(resets, rest[:i], prefix(noLazy), hooks, rest[i:i+1], pack, rest[i+1:])
+	if rest[i] == "init" {
+		after = []string{"--template="}
+	}
+	return slices.Concat(resets, rest[:i], prefix(noLazy), hooks, rest[i:i+1], after, rest[i+1:])
 }
 
 // hookEvents is every hook event githooks(5) names for git 2.56.

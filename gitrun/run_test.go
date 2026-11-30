@@ -91,14 +91,15 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 // core.hooksPath at Input.Hooks and hook.<event>.enabled=false for every event githooks(5) names
 // after the prefix, and an Objects verb on 2.44 or later
 // --no-lazy-fetch before it; a Transports fetch takes the credential, ssh and askPass resets before
-// its own pairs, and --upload-pack=git-upload-pack after fetch.
+// its own pairs, and --upload-pack=git-upload-pack after fetch; init takes --template= after init.
 //
 // What it costs when this fails: a run reads replace refs, the commit-graph or the fsmonitor's
 // program, takes a transport, reads a bare repository it found, runs an editor or a signature
 // program, lists an alternate's refs through the shell, ends a write in auto maintenance, or a verb
 // that writes runs the repository's hooks or a hook its configuration names; or a -c pair of the verb's comes
 // after a pin and sets it back; or a fetch runs the repository's uploadpack, askPass or credential
-// helper, or a reset comes after the caller's own helper and drops it.
+// helper, or a reset comes after the caller's own helper and drops it; or init copies a template's
+// config, and a hook it names runs.
 func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 	t.Parallel()
 	hooks := t.TempDir()
@@ -145,6 +146,12 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			Verb{Name: "update-ref", Args: []Arg{Word("update-ref"), Word("refs/heads/x"), Slot(OID())}, Max: maxStdout, Writes: true},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, OID(), oid)},
 			slices.Concat(prefix, writes, []string{"update-ref", "refs/heads/x", oid}),
+		},
+		{
+			"init under Writes",
+			Verb{Name: "init", Args: []Arg{Word("init"), Word("-q"), Slot(Path())}, Max: maxStdout, Writes: true},
+			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, Path(), hooks)},
+			slices.Concat(prefix, writes, []string{"init", "--template=", "-q", hooks}),
 		},
 	}
 	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.PrintArgs())

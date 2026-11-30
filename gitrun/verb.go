@@ -192,13 +192,17 @@ func writers(sub string) []string {
 
 // repoPrograms is the long options of sub that run a program the repository's configuration names
 // under a name of its own, a textconv driver's or a trailer key's, which no Verb carries, with
-// Writes or without: no pin stands over a key whose name the repository picks.
+// Writes or without: no pin stands over a key whose name the repository picks. init's --template
+// is here too: its folder's config, hooks among it, is the new repository's, and git takes the last
+// --template, so a caller's would win over the empty one argv gives.
 func repoPrograms(sub string) []string {
 	switch sub {
 	case "cat-file":
 		return []string{"--textconv"}
 	case "tag":
 		return []string{"--trailer"}
+	case "init":
+		return []string{"--template"}
 	}
 	return nil
 }

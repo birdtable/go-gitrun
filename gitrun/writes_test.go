@@ -132,13 +132,14 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	}
 }
 
-// TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb: cat-file with --textconv and tag
-// with --trailer, whole, cut short or with =, or at a slot a value could complete to one, are
-// ErrUnknownVerb with Writes and without, and git is not started.
+// TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb: cat-file with --textconv, tag
+// with --trailer and init with --template, whole, cut short or with =, or at a slot a value could
+// complete to one, are ErrUnknownVerb with Writes and without, and git is not started.
 //
 // What it costs when this fails: cat-file --textconv runs the program the repository's
-// diff.<driver>.textconv names for a path its attributes give that driver, and tag --trailer runs
-// the shell line its trailer.<key>.cmd names; each key's name is the repository's own, so no pin of
+// diff.<driver>.textconv names for a path its attributes give that driver, tag --trailer runs the
+// shell line its trailer.<key>.cmd names, and init --template copies a folder's config, hooks among
+// it, past the empty one gitrun gives; each key's name is the repository's own, so no pin of
 // gitrun's can stand over it, and a Writes verb runs more than filters and a transport's program.
 func TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb(t *testing.T) {
 	t.Parallel()
@@ -163,6 +164,10 @@ func TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb(t *testing.T) 
 		{verb("tag", Word("-a"), Word("-m"), Word("x"), Word("--trailer=a=b"), Word("v1")), nil},
 		{verb("tag", Word("-a"), Word("-m"), Word("x"), Word("--trai"), Word("a=b"), Word("v1")), nil},
 		{verb("tag", Word("-a"), Word("-m"), Word("x"), Joined("--tr", Rev()), Word("v1")), []Value{value(t, Rev(), "ailer=a")}},
+		{verb("init", Word("-q"), Word("--template=/t"), Word("x")), nil},
+		{verb("init", Word("-q"), Word("--template"), Word("/t"), Word("x")), nil},
+		{verb("init", Word("-q"), Word("--tem"), Word("/t"), Word("x")), nil},
+		{verb("init", Word("-q"), Joined("--te", Rev()), Word("x")), []Value{value(t, Rev(), "mplate")}},
 	} {
 		if _, err := g.Run(t.Context(), t.TempDir(), c.v, Input{}, c.vals...); !errors.Is(err, ErrUnknownVerb) {
 			t.Errorf("%q without Writes: %v, want ErrUnknownVerb", argText(c.v), err)
