@@ -38,7 +38,12 @@ import (
 //     hook's to git so hook.<event>.enabled=false is no event's switch: on 2.54 and later the run
 //     is a *NotReady, HookConfig, and starts nothing; with no hook key it runs;
 //   - under Writes, a hook a template's config names, for init: through a home's init.templateDir
-//     the run copies no template and runs, and a --template word, whole or cut short, is refused.
+//     the run copies no template and runs, and a --template or --no-template word, whole or cut
+//     short, is refused;
+//   - under Writes, for init, a hook a home's includeIf gitdir: of the new folder names, which the
+//     run never reads, and one a folder's .git/config with no HEAD names, from its parent or in
+//     it, a *NotReady, InitConfig; a home's init.defaultBranch is the new branch, and one that is
+//     no Rev is ErrBadRev.
 //
 // gitrun's promisor read, on a git from 2.38 to 2.43, finds a remote with a partialclonefilter
 // alone, and, for a Bare verb, the promisor a bare repository's own configuration names.
@@ -256,6 +261,11 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 	t.Run("a template's hook, on init under Writes", func(t *testing.T) {
 		t.Parallel()
 		templateHook(t, g, git)
+	})
+
+	t.Run("a home's include or a folder's config, on init under Writes", func(t *testing.T) {
+		t.Parallel()
+		initHook(t, g, git)
 	})
 
 	t.Run("the promisor read finds a bare repository's promisor", func(t *testing.T) {
@@ -494,6 +504,11 @@ func templateHook(t *testing.T, g *Git, git string) {
 		dir := t.TempDir()
 		_, err := g.Run(t.Context(), dir, initVerb(Word(w)), hooks(), initIn(dir))
 		refused(t, "init "+w, mark, err)
+	}
+	for _, w := range []string{"--no-template", "--no-te"} {
+		dir := t.TempDir()
+		_, err := homed.Run(t.Context(), dir, initVerb(Word(w)), hooks(), initIn(dir))
+		refused(t, "init "+w+" with a home's init.templateDir", mark, err)
 	}
 }
 

@@ -133,8 +133,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 }
 
 // TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb: cat-file with --textconv, tag
-// with --trailer and init with --template, whole, cut short or with =, or at a slot a value could
-// complete to one, are ErrUnknownVerb with Writes and without, and git is not started.
+// with --trailer and init with --template or --no-template, whole, cut short or with =, or at a
+// slot a value could complete to one, are ErrUnknownVerb with Writes and without, held refusing
+// them, and git is not started.
 //
 // What it costs when this fails: cat-file --textconv runs the program the repository's
 // diff.<driver>.textconv names for a path its attributes give that driver, tag --trailer runs the
@@ -168,11 +169,18 @@ func TestAProgramTheRepositoryNamesForItselfIsRefusedForEveryVerb(t *testing.T) 
 		{verb("init", Word("-q"), Word("--template"), Word("/t"), Word("x")), nil},
 		{verb("init", Word("-q"), Word("--tem"), Word("/t"), Word("x")), nil},
 		{verb("init", Word("-q"), Joined("--te", Rev()), Word("x")), []Value{value(t, Rev(), "mplate")}},
+		{verb("init", Word("-q"), Word("--no-template"), Word("x")), nil},
+		{verb("init", Word("-q"), Word("--no-te"), Word("x")), nil},
+		{verb("init", Word("-q"), Word("--no-t"), Word("x")), nil},
+		{verb("init", Word("-q"), Joined("--no-", Rev()), Word("x")), []Value{value(t, Rev(), "template")}},
 	} {
 		if _, err := g.Run(t.Context(), t.TempDir(), c.v, Input{}, c.vals...); !errors.Is(err, ErrUnknownVerb) {
 			t.Errorf("%q without Writes: %v, want ErrUnknownVerb", argText(c.v), err)
 		}
 		c.v.Writes = true
+		if err := held(c.v); !errors.Is(err, ErrUnknownVerb) {
+			t.Errorf("%q with Writes, held: %v, want ErrUnknownVerb", argText(c.v), err)
+		}
 		if _, err := g.Run(t.Context(), t.TempDir(), c.v, hooks, c.vals...); !errors.Is(err, ErrUnknownVerb) {
 			t.Errorf("%q with Writes: %v, want ErrUnknownVerb", argText(c.v), err)
 		}

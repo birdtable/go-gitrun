@@ -141,6 +141,10 @@ type Input struct {
 	Stdin              []byte
 	Index, Hooks, Home Value
 	Env                []string
+
+	// branch is the home's init.defaultBranch, which Run reads before an init and argv passes to
+	// it as a -c pair.
+	branch string
 }
 
 // subcommands is the git commands a Verb may run.
@@ -194,7 +198,8 @@ func writers(sub string) []string {
 // under a name of its own, a textconv driver's or a trailer key's, which no Verb carries, with
 // Writes or without: no pin stands over a key whose name the repository picks. init's --template
 // is here too: its folder's config, hooks among it, is the new repository's, and git takes the last
-// --template, so a caller's would win over the empty one argv gives.
+// --template, so a caller's would win over the empty one argv gives; so is --no-template, which
+// sets it back to none, and init then copies the folder init.templateDir or git's own names.
 func repoPrograms(sub string) []string {
 	switch sub {
 	case "cat-file":
@@ -202,7 +207,7 @@ func repoPrograms(sub string) []string {
 	case "tag":
 		return []string{"--trailer"}
 	case "init":
-		return []string{"--template"}
+		return []string{"--template", "--no-template"}
 	}
 	return nil
 }

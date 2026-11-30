@@ -23,7 +23,11 @@ import (
 // check gave it. An Objects verb runs only once Ready is nil in dir, and answers Ready's error
 // otherwise. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
-// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back.
+// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. An
+// init whose git dir already holds a config is a *NotReady, InitConfig, and one whose words name
+// its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
+// (initReady); under WithHome, Run reads the home's init.defaultBranch before an init, and one that
+// is no Rev is ErrBadRev.
 //
 // The run is git at the checked path, with a Transports verb's resets (argv says them), v's -c
 // pairs, then the prefix (--no-replace-objects, core.commitGraph=false, --no-optional-locks,
@@ -35,7 +39,8 @@ import (
 // verb's fetch and --template= after init. Its environment is gitenv.Env of the system's part alone
 // (proc.SystemEnv), with GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL v.Transports
 // or none, GIT_NO_LAZY_FETCH=1, GIT_EDITOR and GIT_SEQUENCE_EDITOR the null device, a Transports
-// verb's prompt and proxy pins, the home, the index, a Bare verb's GIT_DIR (dir), and Input.Env.
+// verb's prompt and proxy pins, the home, the index, a Bare verb's GIT_DIR (dir), and Input.Env;
+// init reads no home configuration, and takes the home's init.defaultBranch as a -c pair.
 // It runs in a process tree of its own, killed whole at its end.
 //
 // A run that ends at its deadline is ErrDeadline, one that prints past v.Max on stdout or past 4 KiB
@@ -55,9 +60,20 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 	if err != nil {
 		return nil, err
 	}
+	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	if rest[i] == "init" {
+		if err := initReady(v, dir, rest[i+1:]); err != nil {
+			return nil, err
+		}
+	}
 	path, err := g.program(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if rest[i] == "init" && g.home != nil && !v.NoAccount && !v.NoHome && in.Home == (Value{}) {
+		if in.branch, err = g.homeBranch(ctx, path, dir); err != nil {
+			return nil, err
+		}
 	}
 	noLazy := false
 	if v.Objects {
@@ -85,9 +101,10 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 
 // argv is every argument of a run of v after git's path: a Transports verb's resets, then v's -c
 // pairs, then the prefix, after them so that no pair sets a key the
-// prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then the
-// subcommand, --upload-pack=git-upload-pack for a Transports verb or --template= for init, and the
-// rest of rest, v's filled arguments.
+// prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
+// init.defaultBranch for an init handed the home's (homeBranch), then the subcommand,
+// --upload-pack=git-upload-pack for a Transports verb or --template= for init, and the rest of
+// rest, v's filled arguments.
 //
 // An empty --template= copies no template into the repository init makes, over GIT_TEMPLATE_DIR,
 // init.templateDir and git's own folder: a template's config is the new repository's, and hooksOff
@@ -116,10 +133,14 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		after = []string{"--upload-pack=git-upload-pack"}
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	var branch []string
 	if rest[i] == "init" {
 		after = []string{"--template="}
+		if in.branch != "" {
+			branch = []string{"-c", "init.defaultBranch=" + in.branch}
+		}
 	}
-	return slices.Concat(resets, rest[:i], prefix(noLazy), hooks, rest[i:i+1], after, rest[i+1:])
+	return slices.Concat(resets, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
 }
 
 // hookEvents is every hook event githooks(5) names for git 2.56.
@@ -216,7 +237,8 @@ const noTransport = "-"
 // process's reaches git, a hook's GIT_DIR or a GIT_CONFIG_ override among it. GIT_GRAFT_FILE names
 // the null device, so a repository's info/grafts never gives a commit other parents. The home is
 // WithHome's, or none; a run handed Input.Home, a NoHome verb's or a Writes verb's, has
-// gitenv.NoHome of it, and a NoAccount verb that keeps its home reads no global configuration (gitenv.NoGlobalConfig, after Env, as gitenv says).
+// gitenv.NoHome of it, and a NoAccount verb or an init that keeps its home reads no global configuration (gitenv.NoGlobalConfig, after Env, as gitenv says):
+// a home's includeIf gitdir: holds only once init has its git dir, after the hook read.
 //
 // GIT_ALLOW_PROTOCOL is Transports, or noTransport, and git puts it over every protocol.* key, so
 // no lazy fetch, remote helper, or remote-object-info reaches a remote the verb does not name;
@@ -254,7 +276,7 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 		add = append(add, "GIT_DIR="+dir)
 	}
 	env := gitenv.Env(proc.SystemEnv(), append(add, in.Env...)...)
-	if v.NoAccount && !v.NoHome && in.Home == (Value{}) {
+	if (v.NoAccount || isInit(v)) && !v.NoHome && in.Home == (Value{}) {
 		env = append(env, gitenv.NoGlobalConfig()...)
 	}
 	return env, nil
