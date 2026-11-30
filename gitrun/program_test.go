@@ -158,14 +158,29 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 		t.Parallel()
 		repo, prog, mark := planted(t)
 		appendConfig(t, repo, fmt.Sprintf("[core]\n\teditor = %s\n[sequence]\n\teditor = %s\n", slash(prog), slash(prog)))
-		for _, v := range []Verb{
-			writes(verb("tag", Word("-c"), Word("user.name=a"), Word("-c"), Word("user.email=a@b"), Word("tag"), Word("-a"), Word("probe"), Word("HEAD"))),
-			writes(verb("config", Word("config"), Word("--edit"))),
+		found, err := g.version(t.Context(), git, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The editor is the null device, which no exec starts, so git says it could not start it. tag -a
+		// then exits non-zero on every git. config --edit exits 0 before 2.56: show_editor drops
+		// launch_editor's result (builtin/config.c:1316 at v2.55.0) until git 633ac346eef2, first in
+		// v2.56.0, returns -1 on it (builtin/config.c:1316 at v2.56.0).
+		for _, c := range []struct {
+			v     Verb
+			exits bool
+		}{
+			{writes(verb("tag", Word("-c"), Word("user.name=a"), Word("-c"), Word("user.email=a@b"), Word("tag"), Word("-a"), Word("probe"), Word("HEAD"))), true},
+			{writes(verb("config", Word("config"), Word("--edit"))), found.atLeast(2, 56)},
 		} {
-			_, err := g.Run(t.Context(), repo, v, hooks())
-			noMark(t, argText(v)+" under Writes", mark, err)
-			if _, ok := errors.AsType[*Exited](err); !ok {
-				t.Errorf("%s under Writes: %v, want an *Exited, with no editor to run", argText(v), err)
+			_, err := g.Run(t.Context(), repo, c.v, hooks())
+			noMark(t, argText(c.v)+" under Writes", mark, err)
+			_, exited := errors.AsType[*Exited](err)
+			switch {
+			case c.exits && !exited:
+				t.Errorf("%s under Writes on git %s: %v, want an *Exited, with no editor to run", argText(c.v), found.text, err)
+			case !c.exits && err != nil:
+				t.Errorf("%s under Writes on git %s: %v, want the exit 0 git gives when it cannot start the editor", argText(c.v), found.text, err)
 			}
 		}
 	})
