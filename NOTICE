@@ -8,7 +8,7 @@ authors, under the same licence, and were moved here unchanged in behaviour.
 
 The library uses these modules, each under its own licence:
 
-- github.com/birdtable/go-proc v0.22.1-0.20261130094309-4b2eac095649, of the same authors: its
+- github.com/birdtable/go-proc v0.23.0, of the same authors: its
   proc package, through which the gitrun package runs git, and the internal package proc imports,
   and no other package of it: Apache-2.0.
 - golang.org/x/sys v0.50.0, which go-proc's proc package imports on every system, and which
