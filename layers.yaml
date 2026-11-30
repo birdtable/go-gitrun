@@ -1,0 +1,22 @@
+# Each package of github.com/birdtable/go-gitrun: its role and its job. What each may import of the module,
+# besides the standard library, and what its tests may import beside that, are its two layers-<path> rules
+# in .golangci.yml, which lint holds every file to; a package not listed here has no rule but
+# layers-no-row, and imports nothing of the module. A package added here takes its two rules there, and its
+# folder in layers-no-row's files, in the same commit.
+module: github.com/birdtable/go-gitrun
+packages:
+  - path: gitenv
+    role: leaf
+    job: the environment and the arguments that name one folder to a git child
+  - path: gitenv/gittest
+    role: leaf
+    job: the git a test runs, the environment of its child and a repository of its own, for tests only
+  - path: gitrun
+    role: library
+    job: git run at a path the caller gives, every verb of fixed words and typed slots held to the same rules, in a tree of its own through go-proc's proc
+  - path: internal/example/secondconsumer
+    role: example
+    job: go-gitrun as a second business uses it, through the exported API, with values unlike ours
+  - path: internal/contract
+    role: gate
+    job: api/contract.txt held to its documented format by tests that read the module's test files and the last tag through git, for tests only
