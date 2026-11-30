@@ -35,7 +35,9 @@ import (
 //     2.54 and later run beside the hooks folder for update-ref's reference-transaction, alone or
 //     beside a command or parallel = true under the event's name, which make the event's name a
 //     hook's to git so hook.<event>.enabled=false is no event's switch: on 2.54 and later the run
-//     is a *NotReady, HookConfig, and starts nothing; with no hook key it runs.
+//     is a *NotReady, HookConfig, and starts nothing; with no hook key it runs;
+//   - under Writes, a hook a template's config names, for init: through a home's init.templateDir
+//     the run copies no template and runs, and a --template word, whole or cut short, is refused.
 //
 // gitrun's promisor read, on a git from 2.38 to 2.43, finds a remote with a partialclonefilter
 // alone, and, for a Bare verb, the promisor a bare repository's own configuration names.
@@ -232,6 +234,32 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 			{"no hook key", ""},
 		} {
 			configuredHook(t, g, git, c.name, c.config)
+		}
+	})
+
+	t.Run("a template's hook, on init under Writes", func(t *testing.T) {
+		t.Parallel()
+		_, prog, mark := planted(t)
+		tpl := t.TempDir()
+		// parallel under the event's own name, as in the row above, so the hook.<event>.enabled pin
+		// that 2.55 and later read does not stop the named hook on its own.
+		writeFile(t, filepath.Join(tpl, "config"), fmt.Sprintf("[hook \"reference-transaction\"]\n\tparallel = true\n[hook \"probe\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(prog)), 0o600)
+		home := t.TempDir()
+		writeFile(t, filepath.Join(home, ".gitconfig"), fmt.Sprintf("[init]\n\ttemplateDir = %s\n", slash(tpl)), 0o600)
+		homed := newGit(t, git, &runs{}, WithHome(home))
+		initIn := func(dir string) Value { return value(t, Path(), filepath.Join(dir, "x")) }
+		v := writes(verb("init", Word("init"), Word("-q"), Slot(Path())))
+		dir := t.TempDir()
+		_, err := homed.Run(t.Context(), dir, v, hooks(), initIn(dir))
+		noMark(t, "init with a home's init.templateDir", mark, err)
+		if err != nil {
+			t.Errorf("init with a home's init.templateDir: %v, want the run", err)
+		}
+		for _, w := range []string{"--template=" + tpl, "--templ=" + tpl, "--template"} {
+			dir := t.TempDir()
+			v := writes(verb("init", Word("init"), Word("-q"), Word(w), Slot(Path())))
+			_, err := g.Run(t.Context(), dir, v, hooks(), initIn(dir))
+			refused(t, "init "+w, mark, err)
 		}
 	})
 
