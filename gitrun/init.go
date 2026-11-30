@@ -31,10 +31,8 @@ func initReady(v Verb, dir string, words []string) error {
 	if why != "" {
 		return fmt.Errorf("%w: %q: %s", errUnknownVerb, clip(v.Name), why)
 	}
-	if dotGit != "" {
-		if fi, err := os.Lstat(dotGit); err == nil && !fi.IsDir() {
-			return &NotReady{Reason: InitConfig, Found: dotGit}
-		}
+	if fi, err := os.Lstat(dotGit); dotGit != "" && err == nil && !fi.IsDir() {
+		return &NotReady{Reason: InitConfig, Found: dotGit}
 	}
 	for _, d := range dirs {
 		if _, err := os.Lstat(filepath.Join(d, "config")); !errors.Is(err, fs.ErrNotExist) {
@@ -45,38 +43,12 @@ func initReady(v Verb, dir string, words []string) error {
 }
 
 // initDirs is each git dir init, run in dir with words, may take, and the .git it makes without
-// --bare, or why the words name the folder in a way gitrun does not read: anything but -q,
-// --quiet, --bare, --shared, -b with its value, a whole --shared=, --object-format, --ref-format,
-// --initial-branch or --separate-git-dir with its value, and one folder, absolute or local to dir
-// (filepath.IsLocal: no .. out of it, and on Windows no drive or root of its own).
+// --bare, or why gitrun does not read them (initWords): one folder and a --separate-git-dir, each
+// absolute or local to dir (filepath.IsLocal: no .., and on Windows no drive or root of its own).
 func initDirs(dir string, words []string, gitDir bool) ([]string, string, string) {
-	var folders []string
-	sep, bare := "", false
-	for k := 0; k < len(words); k++ {
-		w := words[k]
-		name, val, eq := strings.Cut(w, "=")
-		switch {
-		case w == "--" || w == "--end-of-options":
-			folders = append(folders, words[k+1:]...)
-			k = len(words)
-		case w == "-" || !strings.HasPrefix(w, "-"):
-			folders = append(folders, w)
-		case w == "-q" || w == "--quiet" || w == "--shared":
-		case w == "--bare":
-			bare = true
-		case w == "-b" || name == "--shared" || slices.Contains([]string{"--object-format", "--ref-format", "--initial-branch", "--separate-git-dir"}, name):
-			if !eq {
-				if k++; k < len(words) {
-					val = words[k]
-				}
-			}
-			if name == "--separate-git-dir" {
-				sep = val
-			}
-		case strings.HasPrefix(w, "-b") && !strings.HasPrefix(w, "--"):
-		default:
-			return nil, "", fmt.Sprintf("init's %q is not one of the options by which gitrun reads the folder init makes its repository in", clip(w))
-		}
+	folders, sep, bare, why := initWords(words)
+	if why != "" {
+		return nil, "", why
 	}
 	if len(folders) > 1 {
 		return nil, "", "init names more than one folder"
@@ -93,13 +65,10 @@ func initDirs(dir string, words []string, gitDir bool) ([]string, string, string
 		}
 		return filepath.Join(dir, f)
 	}
-	if len(folders) == 1 {
+	if len(folders) == 1 && !gitDir {
 		target = under(folders[0])
 	}
-	switch {
-	case gitDir:
-		return []string{dir}, "", ""
-	case bare:
+	if bare || gitDir {
 		return []string{target}, "", ""
 	}
 	dotGit := filepath.Join(target, ".git")
@@ -107,6 +76,37 @@ func initDirs(dir string, words []string, gitDir bool) ([]string, string, string
 		return []string{dotGit, under(sep)}, dotGit, ""
 	}
 	return []string{dotGit}, dotGit, ""
+}
+
+// initWords is the folders init's words name, its --separate-git-dir and its --bare, or why it
+// reads none: a word but -q, --quiet, --bare, --shared, -b with its value, a whole --shared=,
+// --object-format, --ref-format, --initial-branch or --separate-git-dir with its value, or a folder.
+func initWords(words []string) (folders []string, sep string, bare bool, why string) {
+	for k := 0; k < len(words); k++ {
+		w := words[k]
+		name, val, eq := strings.Cut(w, "=")
+		switch {
+		case w == "--" || w == "--end-of-options":
+			return append(folders, words[k+1:]...), sep, bare, ""
+		case w == "-" || !strings.HasPrefix(w, "-"):
+			folders = append(folders, w)
+		case w == "-q" || w == "--quiet" || w == "--shared":
+		case w == "--bare":
+			bare = true
+		case w == "-b" || name == "--shared" || slices.Contains([]string{"--object-format", "--ref-format", "--initial-branch", "--separate-git-dir"}, name):
+			if !eq && k+1 < len(words) {
+				k++
+				val = words[k]
+			}
+			if name == "--separate-git-dir" {
+				sep = val
+			}
+		case strings.HasPrefix(w, "-b") && !strings.HasPrefix(w, "--"):
+		default:
+			return nil, "", false, fmt.Sprintf("init's %q is not one of the options by which gitrun reads the folder init makes its repository in", clip(w))
+		}
+	}
+	return folders, sep, bare, ""
 }
 
 // homeBranch is the init.defaultBranch of the home's own configuration, its includes not followed,
