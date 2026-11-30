@@ -151,7 +151,7 @@ jobs:
   # checks is task ci: the release tier's members but test and vuln, which are the jobs above, and
   # secrets-staged, which reads staged files and has none here, with the commit tier's example. These
   # were the push tier's members, which a push from a machine no longer runs. vet, build, lint,
-  # gate-vet, gate-lint, api and notice-check set GOOS for linux, darwin and windows themselves, so
+  # gate-vet, gate-lint, api, licenses and notice-check set GOOS for linux, darwin and windows, so
   # one run on Linux checks all three. layers sets linux and windows on every runner, as it did on
   # macOS, and lint's depguard holds darwin's files to the same rows. GOOS is not set around task ci,
   # which would build task and each pinned tool for a system the runner cannot run. api reads the

@@ -194,10 +194,18 @@ tasks:
       - cmd: go mod tidy -diff
         timeout: 2m
 
+  # licenses reads the build of each system by GOOS, as vet and build do, so a dependency that one
+  # system alone imports is read on any host, and CI's checks job, which runs on Linux and Windows,
+  # reads darwin's build too. go-licenses is built once for the host, with no GOOS set (go tool with
+  # GOOS set would build it for that system), and then GOOS names the build it reads.
   licenses:
-    desc: every dependency's licence is one we may ship
+    desc: every dependency's licence, in the build of linux, darwin and windows, is one we may ship
+    vars:
+      LICENSES:
+        sh: go tool -modfile=tools/go-licenses.mod -n go-licenses
     cmds:
-      - cmd: '{{.TOOL}}/go-licenses.mod go-licenses check ./... --allowed_licenses=BSD-2-Clause,BSD-3-Clause,MIT,Apache-2.0,ISC'
+      - for: [linux, darwin, windows]
+        cmd: GOOS={{.ITEM}} '{{.LICENSES}}' check ./... --allowed_licenses=BSD-2-Clause,BSD-3-Clause,MIT,Apache-2.0,ISC
         timeout: 10m
 
   # notice-check is in the release tier beside licenses: go-licenses checks each
