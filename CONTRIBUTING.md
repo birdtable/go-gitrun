@@ -32,8 +32,9 @@ go tool -modfile=tools/task.mod task release    # every test and every check, as
 CI runs the tests with the race detector, `govulncheck`, lint, `task api` (which holds the exported
 names to `api/`), the size ceiling, the layers, `task notice-check` (which holds `NOTICE` to the
 modules of the build, so a change to `go.mod` names its module in `NOTICE` too) and the release
-tier's other checks, on Linux, macOS and Windows, for every pull request (`.github/workflows/test.yml`;
-`task ci` is its checks job).
+tier's other checks, for Linux, macOS and Windows, for every pull request (`.github/workflows/test.yml`;
+`task ci` is its checks job). The tests run on each of the three; govulncheck and the checks run on
+Linux with `GOOS` set for each system, and the checks on Windows too.
 
 The tests run git itself, so you need git on your `PATH` too.
 
