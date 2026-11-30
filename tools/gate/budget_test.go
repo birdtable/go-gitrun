@@ -31,7 +31,8 @@ func TestBudgetRefusesATierStepOrRunItDoesNotKnow(t *testing.T) {
 }
 
 // What it costs when this fails: a tier is held to another kind of host's budget, a release session
-// goes unheld, or a hosted runner, whose job's timeout holds it, fails on a session's budget.
+// goes unheld, or a hosted runner, whose job's timeout holds it, fails on a session's budget or, as a
+// hosted macOS runner is darwin-arm64, on the named host's.
 func TestEndRowIsTheHostsOwn(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -41,7 +42,10 @@ func TestEndRowIsTheHostsOwn(t *testing.T) {
 	}{
 		{"pre-commit", "darwin-arm64", false, "pre-commit-budget"},
 		{"release", "darwin-arm64", false, "release-budget"},
-		{"release", "darwin-arm64", true, "release-budget"},
+		{"release", "darwin-arm64", true, ""},
+		{"pre-commit", "darwin-arm64", true, ""},
+		{"pre-push", "darwin-arm64", true, ""},
+		{"release", "linux-arm64", true, ""},
 		{"release", "linux-amd64", false, "release-budget-session"},
 		{"release", "windows-amd64", false, "release-budget-session"},
 		{"release", "linux-amd64", true, ""},
@@ -149,6 +153,8 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 		{"release", "linux-amd64", false, "release-budget-session"},
 		{"release", "windows-amd64", false, "release-budget-session"},
 		{"release", "linux-amd64", true, ""},
+		{"release", "darwin-arm64", true, ""},
+		{"pre-commit", "darwin-arm64", true, ""},
 		{"pre-commit", "windows-amd64", false, ""},
 	} {
 		for _, limit := range []int{1, 100} {
@@ -164,8 +170,8 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 				if red != errors.Is(err, errRed) || (!red && err != nil) {
 					t.Errorf("end is %v, and want red %v: %s%s", err, red, out, errs)
 				}
-				if c.row == "" && !strings.Contains(out.String(), "no budget for this kind of host ("+c.host+")") {
-					t.Errorf("end on %s printed %q, and want the time with no budget", c.host, out)
+				if c.row == "" && !strings.Contains(out.String(), noBudgetLine(c.host, c.hosted)) {
+					t.Errorf("end on %s, hosted %v, printed %q, and want the time with no budget: %q", c.host, c.hosted, out, noBudgetLine(c.host, c.hosted))
 				}
 				if c.row != "" && !strings.Contains(out.String()+errs.String(), c.row) {
 					t.Errorf("end on %s printed %s%s, and want row %s", c.host, out, errs, c.row)
@@ -215,4 +221,13 @@ func TestBudgetStartWritesTheRunsOwnStart(t *testing.T) {
 	if err != nil || start < before || start > time.Now().Unix() {
 		t.Errorf("start wrote %q, and want now and a load: %v", data, err)
 	}
+}
+
+// noBudgetLine is what a step that applied no row prints of why, written out here, not taken from
+// the step: on a hosted runner, that it is one; elsewhere, the kind of host.
+func noBudgetLine(host string, hosted bool) string {
+	if hosted {
+		return "no budget on a hosted runner (GITHUB_ACTIONS is set)"
+	}
+	return "no budget for this kind of host (" + host + ")"
 }
