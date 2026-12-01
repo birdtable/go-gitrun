@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'gitrun: a `Git` reads the version of its git again when the file at the path is no longer the one it read: another file (device and inode, or volume and file index), or the same one of another size or modification time. Before this it read the version once for each path, so a git upgraded in place under one long-lived `Git`, from before 2.54 to 2.54 or later, kept its old version, and a verb with `Writes` ran with no read of the hook keys (`hook.<name>.command`, `hook.<name>.event`) the repository''s configuration names, which git 2.54 and later run beside the hooks folder. A path whose file cannot be stat''ed is read every time.'
-time: 2026-12-01T00:45:00.000000+00:00
