@@ -151,9 +151,9 @@ func (g *Git) ready(ctx context.Context, path, dir string, bare bool) (band, err
 // stat'ed before the read, so a git upgraded in place is read again, as is a file not stat'ed. Two
 // runs that find it unread may both read it; each reads the same.
 func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
-	file, _ := os.Stat(path)
+	file, err := os.Stat(path)
 	g.mu.Lock()
-	known, v := g.bandPath == path && sameFile(file, g.bandFile), g.found
+	known, v := err == nil && g.bandPath == path && sameFile(file, g.bandFile), g.found
 	g.mu.Unlock()
 	if known {
 		return v, nil
