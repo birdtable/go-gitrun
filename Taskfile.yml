@@ -282,11 +282,15 @@ tasks:
   # pre-push, once on each tree git pushes; run here by hand, hatch leak reads HEAD against its merge base
   # with origin/main. It runs the hooks diff, public-text, the private names (the list GRAGAS_NAMES_FILE
   # names), the secrets scan, and go build and go vet of the changed packages. It has no budget row.
+  # Its timeout, 4m, is a hang guard set by measure on a cold build cache: ten times the slowest of
+  # three cold pushes, 13.48 s, with half again, rounded up to a whole minute; budgets.yaml gives the
+  # runs. A push's own guards are hatch's defaults, as hooks/pre-push sets neither: hatch hook's
+  # --timeout and hatch leak's, 30m each.
   pre-push:
     desc: the tier a push runs, what would leave and not whether it works; CI runs the tests and checks
     cmds:
       - cmd: '{{.TOOL}}/hatch.mod hatch leak --names-list-env GRAGAS_NAMES_FILE'
-        timeout: 30m
+        timeout: 4m
 
   # ci is what CI's checks job runs on Linux, macOS and Windows for every pull request, in place of the
   # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its

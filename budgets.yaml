@@ -13,6 +13,11 @@
 # reads a budget row through its --row, a key, a colon, a space and whole seconds; so the shape is narrow: a
 # comment line, or a key, a colon and a number.
 # The push tier has no row: it is hatch leak, which tests nothing, and the tests and checks it ran are CI's.
+# Its hang guard, the Taskfile's pre-push timeout of 4m, was measured cold, as a limit that only guards
+# against hangs is, on darwin-arm64 at main 19b210d: three pushes of a go.mod change, so hatch leak
+# builds and vets ./..., each from a fresh clone and an empty build cache, through the slot: 11.05,
+# 10.69 and 13.48 s, at a load of 38.4 to 40.5 read before each, above the 15 cores, so a quiet host is
+# faster. Ten times 13.48 s with half again is 202 s, rounded up to a whole minute, 4m.
 host: darwin-arm64
 pre-commit-floor: 1.18
 pre-commit-budget: 2
