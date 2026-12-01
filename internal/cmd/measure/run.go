@@ -45,16 +45,16 @@ func word(root *os.Root, w string, in io.Reader) (string, int) {
 	}
 }
 
-// size says the module's size, its runtime packages and testenv and then the total, and refuses
-// the total above Ceiling.
+// size says the module's size, its runtime packages and its test support and then the total, and
+// refuses the total above Ceiling.
 func size(root *os.Root) (string, int) {
 	c, err := Size(root.FS())
 	if err != nil {
 		return err.Error() + "\n", 2
 	}
 	n := c.Total()
-	said := fmt.Sprintf("runtime packages (all but testenv): %d\n", c.Runtime) +
-		fmt.Sprintf("testenv: %d\n", c.Testenv) +
+	said := fmt.Sprintf("runtime packages (all but gitenv/gittest): %d\n", c.Runtime) +
+		fmt.Sprintf("test support (gitenv/gittest): %d\n", c.TestSupport) +
 		fmt.Sprintf("non-test Go lines outside internal/: %d (the ceiling is %d)\n", n, Ceiling)
 	if n > Ceiling {
 		return said + fmt.Sprintf("%d lines is %d above the ceiling\n", n, n-Ceiling), 1

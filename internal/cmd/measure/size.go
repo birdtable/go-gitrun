@@ -12,27 +12,26 @@ import (
 // change itself raises Ceiling to its measured count, in a commit that says what the added lines
 // are for. The module's size is held there so a pull request past the ceiling fails at its own head,
 // not at the tag.
-const Ceiling = 3830
+const Ceiling = 3822
 
-// Count is the module's size in its two parts: testenv, and the runtime packages, which are every
-// other package Size counts (today gitenv, gitenv/gittest and gitrun). testenv is a package of
-// go-proc's that this module never held, so its part is 0 unless a folder of that
-// name is added. Ceiling holds the total alone.
+// Count is the module's size in its two parts: the test support, gitenv/gittest, exported for a
+// caller's tests and run by none of its programs, and the runtime packages, which are every other
+// package Size counts (today gitenv and gitrun). Ceiling holds the total alone.
 type Count struct {
-	Runtime int
-	Testenv int
+	Runtime     int
+	TestSupport int
 }
 
 // Total is the lines of both parts, the figure Ceiling holds.
-func (c Count) Total() int { return c.Runtime + c.Testenv }
+func (c Count) Total() int { return c.Runtime + c.TestSupport }
 
-// testenvDir is the folder whose lines Count gives as Testenv.
-const testenvDir = "testenv"
+// testSupportDir is the folder whose lines Count gives as TestSupport.
+const testSupportDir = "gitenv/gittest"
 
 // Size counts the non-test Go lines of the module's packages the way `wc -l` of their files
 // does, one per newline: every .go file not named _test.go, outside internal/, testdata and
-// any folder whose name starts with a dot. A file beneath testenv/ counts to Testenv, any other
-// to Runtime.
+// any folder whose name starts with a dot. A file beneath gitenv/gittest/ counts to TestSupport,
+// any other to Runtime.
 func Size(fsys fs.FS) (Count, error) {
 	var c Count
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
@@ -53,8 +52,8 @@ func Size(fsys fs.FS) (Count, error) {
 			return err
 		}
 		n := bytes.Count(b, []byte("\n"))
-		if strings.HasPrefix(name, testenvDir+"/") {
-			c.Testenv += n
+		if strings.HasPrefix(name, testSupportDir+"/") {
+			c.TestSupport += n
 		} else {
 			c.Runtime += n
 		}

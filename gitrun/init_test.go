@@ -174,9 +174,12 @@ func initHook(t *testing.T, g *Git, git string) {
 	if b, err := os.ReadFile(filepath.Join(dir, "x", ".git", "HEAD")); err != nil || string(b) != "ref: refs/heads/trunk\n" {
 		t.Errorf("init with a home's init.defaultBranch trunk: HEAD %q, %v, want refs/heads/trunk", b, err)
 	}
-	dir = t.TempDir()
-	_, err = homed("[init]\n\tdefaultBranch = -x\n").Run(t.Context(), dir, initVerb(Word("x")), hooks())
-	if _, serr := os.Lstat(filepath.Join(dir, "x")); !errors.Is(err, ErrBadRev) || !errors.Is(serr, os.ErrNotExist) {
-		t.Errorf("init with a home's init.defaultBranch -x: %v, folder %v, want ErrBadRev and no folder", err, serr)
+	// "trunk\nx" is refused whole, not taken as trunk, its first line
+	for _, branch := range []string{"-x", `"trunk\nx"`} {
+		dir = t.TempDir()
+		_, err = homed("[init]\n\tdefaultBranch = "+branch+"\n").Run(t.Context(), dir, initVerb(Word("x")), hooks())
+		if _, serr := os.Lstat(filepath.Join(dir, "x")); !errors.Is(err, ErrBadRev) || !errors.Is(serr, os.ErrNotExist) {
+			t.Errorf("init with a home's init.defaultBranch %s: %v, folder %v, want ErrBadRev and no folder", branch, err, serr)
+		}
 	}
 }
