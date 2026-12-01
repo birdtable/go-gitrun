@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/birdtable/go-testkit/fake"
 )
@@ -25,6 +26,41 @@ func versioned(t *testing.T, line string, promisor ...fake.Step) string {
 
 // noKey is what git config prints when no key matches: nothing, and exit 1.
 func noKey() []fake.Step { return []fake.Step{fake.Exit(1)} }
+
+// standInWait is the deadline a band test gives its stand-in git in place of the 10 seconds a caller
+// has: a minute, or the test's own deadline when that comes sooner. A stand-in started 48 times at
+// once, under the release tier's race build on a hosted Windows runner, has run past 10 seconds
+// (release-tier run 46529284167); a real stall still ends, at this deadline, and fails as before.
+func standInWait(t *testing.T) Option {
+	t.Helper()
+	d := time.Minute
+	if end, ok := t.Deadline(); ok && time.Until(end) < d {
+		d = time.Until(end)
+	}
+	return func(o *options) { o.testWait = d }
+}
+
+// bandGit is newGit with a band test's deadline for its stand-in.
+func bandGit(t *testing.T, path string, r *runs, opts ...Option) *Git {
+	t.Helper()
+	return newGit(t, path, r, append(opts, standInWait(t))...)
+}
+
+// TestOnlyABandTestsStandInWaitsPastTenSeconds: a band test's Git waits on its stand-in past the 10
+// seconds, and a Git made without standInWait keeps the 10 seconds every caller has.
+//
+// What it costs when this fails: a band test fails on a slow hosted runner and not on a stall, as in
+// release-tier run 46529284167, or a test's longer deadline reaches a Git it was not given to.
+func TestOnlyABandTestsStandInWaitsPastTenSeconds(t *testing.T) {
+	t.Parallel()
+	path := standIn(t)
+	if g := bandGit(t, path, &runs{}); g.wait <= deadline {
+		t.Errorf("a band test's Git waits %s, want past %s", g.wait, deadline)
+	}
+	if g := newGit(t, path, &runs{}); g.wait != deadline {
+		t.Errorf("a Git made without standInWait waits %s, want %s", g.wait, deadline)
+	}
+}
 
 // TestEachBandRunsWhatItsVersionAllows: before 2.38 no verb that reads objects runs (TooOld); from
 // 2.38 to 2.43 one runs only where no promisor remote is named (PartialClone), and with no
@@ -51,7 +87,7 @@ func TestEachBandRunsWhatItsVersionAllows(t *testing.T) {
 	}
 	for _, c := range cases {
 		r := &runs{}
-		g := newGit(t, versioned(t, c.line, c.promisor...), r)
+		g := bandGit(t, versioned(t, c.line, c.promisor...), r)
 		root := t.TempDir()
 		err := g.Ready(t.Context(), root)
 		out, runErr := g.Run(t.Context(), root, catFile(), Input{}, value(t, OID(), oid))
@@ -87,7 +123,7 @@ func TestABareVerbsBandCheckReadsTheBareRepository(t *testing.T) {
 	promisor := []fake.Step{fake.OutBytes([]byte("remote.origin.promisor\ntrue\x00"))}
 	for _, bare := range []bool{true, false} {
 		r := &runs{}
-		g := newGit(t, versioned(t, "git version 2.43.0\n", promisor...), r)
+		g := bandGit(t, versioned(t, "git version 2.43.0\n", promisor...), r)
 		dir := t.TempDir()
 		v := catFile()
 		v.Bare = bare
@@ -140,7 +176,7 @@ func TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun(t *testing.T) {
 		{"3.0.0.rc2, none", "git version 3.0.0.rc2\n", noKey(), false},
 	} {
 		r := &runs{}
-		g := newGit(t, versioned(t, c.line, c.read...), r)
+		g := bandGit(t, versioned(t, c.line, c.read...), r)
 		_, err := g.Run(t.Context(), t.TempDir(), write, Input{Hooks: value(t, Path(), t.TempDir())})
 		want := []string{"version", "config-hooks", "update-ref"}
 		switch {
@@ -185,7 +221,7 @@ func TestTheHookReadRunsInTheWritesVerbsOwnEnvironment(t *testing.T) {
 		{"Bare, NoAccount and Input.Home", true, true, true},
 	} {
 		r := &runs{}
-		g := newGit(t, versioned(t, "git version 2.56.0\n", noKey()...), r)
+		g := bandGit(t, versioned(t, "git version 2.56.0\n", noKey()...), r)
 		v := Verb{Name: "update-ref", Args: words("update-ref", "refs/heads/x", oid), Max: maxStdout, Writes: true, Bare: c.bare, NoAccount: c.noAccount}
 		in := Input{Hooks: value(t, Path(), t.TempDir()), Env: []string{"PROBE=1"}}
 		if c.home {
@@ -213,7 +249,7 @@ func TestWorkObjectsRunsPastTheHookRead(t *testing.T) {
 	named := []fake.Step{fake.OutBytes([]byte("hook.probe.command\n/bin/probe\x00hook.probe.event\npre-commit\x00"))}
 	for _, line := range []string{"git version 2.54.0\n", "git version 2.56.0\n"} {
 		r := &runs{}
-		g := newGit(t, versioned(t, line, named...), r)
+		g := bandGit(t, versioned(t, line, named...), r)
 		root := t.TempDir()
 		writeFile(t, filepath.Join(root, "a.txt"), "a\n", 0o600)
 		_, err := g.WorkObjects(t.Context(), root, []string{"a.txt"})
@@ -241,7 +277,7 @@ func TestAVersionGitDoesNotPrintIsFailed(t *testing.T) {
 		"git version 02.56.0\n", "git version 2.56.0\nmore\n", "git version 2.56.0", "", "git version 2.56.0.rc1.windows.1.x\n",
 	} {
 		r := &runs{}
-		g := newGit(t, versioned(t, line), r)
+		g := bandGit(t, versioned(t, line), r)
 		if _, err := g.Run(t.Context(), t.TempDir(), catFile(), Input{}, value(t, OID(), oid)); !failed(err) {
 			t.Errorf("git version printing %q: %v, want a *Failed", line, err)
 		}
@@ -249,7 +285,7 @@ func TestAVersionGitDoesNotPrintIsFailed(t *testing.T) {
 			t.Errorf("git version printing %q, and the runs were %q", line, got)
 		}
 	}
-	g := newGit(t, standIn(t, fake.Exit(129)), &runs{})
+	g := bandGit(t, standIn(t, fake.Exit(129)), &runs{})
 	if err := g.Ready(t.Context(), t.TempDir()); !failed(err) || !errors.As(err, new(*Exited)) {
 		t.Errorf("a version that exits 129: %v, want a *Failed of an *Exited", err)
 	}
@@ -269,7 +305,7 @@ func TestAPromisorReadThatFailsIsFailed(t *testing.T) {
 		"exit 0 with no match": {},
 	} {
 		r := &runs{}
-		g := newGit(t, versioned(t, "git version 2.40.1\n", steps...), r)
+		g := bandGit(t, versioned(t, "git version 2.40.1\n", steps...), r)
 		if err := g.Ready(t.Context(), t.TempDir()); !failed(err) {
 			t.Errorf("%s: %v, want a *Failed", name, err)
 		}
@@ -287,7 +323,7 @@ func TestTheVersionIsReadOnceForEachPath(t *testing.T) {
 	var mu sync.Mutex
 	next := current
 	r := &runs{}
-	g := newGit(t, current, r, WithCheck(func(_ context.Context, _ string) (string, error) {
+	g := bandGit(t, current, r, WithCheck(func(_ context.Context, _ string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		return next, nil
@@ -318,7 +354,7 @@ func TestTheVersionIsReadOnceForEachPath(t *testing.T) {
 func TestRunAndReadyAreSafeForConcurrentUse(t *testing.T) {
 	t.Parallel()
 	r := &runs{}
-	g := newGit(t, versioned(t, "git version 2.42.0\n", noKey()...), r)
+	g := bandGit(t, versioned(t, "git version 2.42.0\n", noKey()...), r)
 	root := t.TempDir()
 	var wg sync.WaitGroup
 	errs := make(chan error, 3*16)
