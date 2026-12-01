@@ -177,7 +177,7 @@ func (e *NotReady) Error() string {
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
 
-// Fix is a line that makes the repository or the machine ready: what to install, or what to type.
+// Fix is a line that makes the repository or the machine ready: what to install, or what to type, with no text the repository chose.
 func (e *NotReady) Fix() string {
 	switch e.Reason {
 	case TooOld:
@@ -197,7 +197,7 @@ func (e *NotReady) Fix() string {
 	case NoRepository:
 		return "run on the work tree of a repository this user owns"
 	case FilterConfig:
-		return fmt.Sprintf("git config --show-origin --get-all %q, and unset it where it is set", e.Found)
+		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|process)$', and unset each local or worktree one in the file it names`
 	case NoIdentity:
 		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
 	}

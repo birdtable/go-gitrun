@@ -16,24 +16,29 @@ import (
 
 // TestStatusRefusesAFilterTheRepositoryDefines: a clean or process filter that the repository's own
 // configuration defines, in its local file, behind a local include.path, or in a linked worktree's
-// config.worktree, makes Status a *NotReady, FilterConfig, whose Found and Fix name the key. The
-// planted program never runs, and git status never starts.
+// config.worktree, makes Status a *NotReady, FilterConfig, whose Found names the key. Its Fix is
+// the one fixed line, with no text of the repository's: a driver named with $( and a backtick
+// gives a Fix that holds neither. The planted program never runs, and git status never starts.
 //
 // What it costs when this fails: an agent writes filter.x.clean into its clone's config and names
-// x in an attribute, and the caller's status runs that program on the caller's account.
+// x in an attribute, and the caller's status runs that program on the caller's account; or it
+// names the driver $(...), and the Fix the operator types runs what the name holds.
 func TestStatusRefusesAFilterTheRepositoryDefines(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, key string }{
-		{"local, clean", "filter.x.clean"},
-		{"local, process", "filter.x.process"},
-		{"include.path", "filter.x.clean"},
-		{"a linked worktree's config.worktree", "filter.x.clean"},
+	fix := (&NotReady{Reason: FilterConfig}).Fix()
+	for _, c := range []struct{ name, driver, variable string }{
+		{"local, clean", "x", "clean"},
+		{"local, process", "x", "process"},
+		{"include.path", "x", "clean"},
+		{"a linked worktree's config.worktree", "x", "clean"},
+		{"a driver named with $( and a backtick", "$(id)`id`", "clean"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			repo, prog, mark := planted(t)
-			writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n", 0o600)
-			set := fmt.Sprintf("[filter \"x\"]\n\t%s = %s\n", strings.TrimPrefix(c.key, "filter.x."), slash(prog))
+			key := "filter." + c.driver + "." + c.variable
+			writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* filter="+c.driver+"\n", 0o600)
+			set := fmt.Sprintf("[filter %q]\n\t%s = %s\n", c.driver, c.variable, slash(prog))
 			root := repo
 			switch c.name {
 			case "include.path":
@@ -49,8 +54,11 @@ func TestStatusRefusesAFilterTheRepositoryDefines(t *testing.T) {
 			st, err := newGit(t, gittest.GitPath(t), r).Status(t.Context(), root)
 			noMark(t, c.name, mark, err)
 			nr, ok := errors.AsType[*NotReady](err)
-			if !ok || nr.Reason != FilterConfig || nr.Found != c.key || !strings.Contains(nr.Fix(), c.key) {
-				t.Fatalf("Status: %+v, %v, want a *NotReady, FilterConfig, whose Found and Fix name %s", st, err, c.key)
+			if !ok || nr.Reason != FilterConfig || nr.Found != key {
+				t.Fatalf("Status: %+v, %v, want a *NotReady, FilterConfig, whose Found is %s", st, err, key)
+			}
+			if got := nr.Fix(); got != fix || strings.Contains(got, "$(") || strings.Contains(got, "`") {
+				t.Errorf("Fix %q: want the fixed line %q, with no $( and no backtick", got, fix)
 			}
 			if slices.Contains(r.verbs(), "status") {
 				t.Errorf("git status ran after the filter was found: %q", r.verbs())
