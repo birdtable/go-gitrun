@@ -152,7 +152,7 @@ func subcommands() []string {
 	return []string{
 		"init", "fetch", "config", "version", "rev-parse", "rev-list", "merge-base", "ls-tree", "ls-files",
 		"cat-file", "for-each-ref", "hash-object", "read-tree", "update-index", "write-tree", "commit-tree",
-		"update-ref", "tag",
+		"update-ref", "tag", "status",
 	}
 }
 

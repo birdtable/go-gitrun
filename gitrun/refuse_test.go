@@ -156,6 +156,7 @@ func TestEveryVerbGitrunDoesNotRunStartsNothing(t *testing.T) {
 		"an option before the verb":         args(Word("--git-dir=/x"), Word("rev-parse")),
 		"-C before the verb":                args(Word("-C"), Word("/x"), Word("rev-parse")),
 		"push":                              args(Word("push")),
+		"status without Writes":             with(func(v *Verb) { v.Name, v.Args = "status", verbStatus().Args }),
 		"an alias":                          args(Word("lg")),
 		"a git-<name> program":              args(Word("x-y")),
 		"a slot for the subcommand":         args(Slot(Rev())),
