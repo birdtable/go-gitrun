@@ -12,7 +12,7 @@ anything starts and run the same way once they pass. There is no second path to 
 A Verb without Writes runs only a subcommand that, with the options the table names refused,
 writes nothing and runs no hook. This is a list of what is allowed, not of what is refused: every
 other subcommand on gitrun's list (init, fetch, clone, ls-remote, config, hash-object, read-tree,
-update-index, write-tree, commit-tree, update-ref, tag, worktree, merge) needs Writes, and
+update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge) needs Writes, and
 diff-tree and blame run only as gitrun's own closed verbs, so one gitrun's list gains is held to
 Writes until it is shown to read ([How a subcommand joins the list](#how-a-subcommand-joins-the-list)).
 
@@ -238,7 +238,7 @@ them through the auto maintenance a fetch ends in.
 | `gc.recentObjectsHook` | gc.auto=0 and maintenance.auto=false, pinned, and both off the caller's `-c` list, so no write ends in auto maintenance; the key takes several values, and a `-c` adds to the repository's rather than replacing them, so no pin of its own could stand; neither gc nor maintenance is on gitrun's list; a caller's fetch ends in auto maintenance, which can run it | fetch |
 | `diff.<driver>.textconv` | cat-file `--textconv` refused on every verb; blame runs only as Blame's closed verb, with `--no-textconv`, since blame runs it by default, and diff-tree only as Changed's, with `--name-only` and `--no-textconv`; no diff or log subcommand is on the list | read |
 | `trailer.<key>.cmd`, `trailer.<key>.command` | tag `--trailer` refused on every verb; no commit or interpret-trailers subcommand is on the list | read |
-| `filter.<driver>.clean`, `filter.<driver>.smudge`, `filter.<driver>.process` | not held: a Writes verb runs them where git does (update-index, read-tree -u, and the checkout of worktree add, merge `--ff-only` and clone); ls-files `-m` and cat-file `--filters` are refused without Writes, and WorkObjects hashes with `--no-filters`; a caller reads Programs before a checkout verb in a clone another program can write, and refuses it on a key of this Use | checkout |
+| `filter.<driver>.clean`, `filter.<driver>.smudge`, `filter.<driver>.process` | not held: a Writes verb runs them where git does (update-index, read-tree -u, status, and the checkout of worktree add, merge `--ff-only` and clone); ls-files `-m` and cat-file `--filters` are refused without Writes, WorkObjects hashes with `--no-filters`, and Status is NotReady, FilterConfig, where the repository's own configuration sets a clean or process filter; a caller reads Programs before a checkout verb in a clone another program can write, and refuses it on a key of this Use | checkout |
 | `man.viewer`, `man.<tool>.cmd`, `man.<tool>.path`, `help.browser`, `web.browser`, `browser.<tool>.cmd`, `browser.<tool>.path` | `--help` and its kin refused; help and instaweb are not on the list | read |
 | `core.sshCommand`, `core.askPass` | no transport without Transports; on a Transports verb, reset before the verb's own `-c` pairs | fetch |
 | `credential.*` | no transport without Transports; on a Transports verb, credential.helper is reset before the verb's own `-c` pairs, and credential.<url>.helper and the rest are not held; Programs answers each value as `""`, since a helper line can hold a password | fetch |
@@ -331,10 +331,13 @@ an error and nothing, and an empty list, never nil, for none.
 | `Blame(root, rev, path)` | the listing, then blame --line-porcelain --no-textconv --ignore-revs-file= `<commit>` -- `<path>` | each line of the file at rev with the commit that last changed it, its path there and its numbers; blame's textconv, which it runs by default, is off, and no blame.ignoreRevsFile is read; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
 | `Worktrees(root)` | worktree list --porcelain -z, word for word | each work tree, the main one first, as git lists it |
 | `RemoteURL(root, name)` | config -z --get-regexp `^remote\..+\.url$`, word for word | the url of the remote name as its first remote.<name>.url sets it, with no user name or password: the url configured, which url.<base>.insteadOf does not rewrite, as git remote get-url's would be; a remote named only in .git/remotes or .git/branches is not read; none is a `*fs.PathError` matching fs.ErrNotExist; the name never enters git's argv |
+| `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
 
-Every method but Who, Programs, Merging's read of the file, WorkObjects, Worktrees and RemoteURL reads objects, so it runs only on a
+Every method but Who, Programs, Merging's read of the file, WorkObjects, Status, Worktrees and RemoteURL reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
-`*NotReady` with its Reason. A cat-file never takes `--filters` or `--textconv`, and no ls-files
+`*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
+status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
+whole work tree. A cat-file never takes `--filters` or `--textconv`, and no ls-files
 takes `-m`.
 
 Changed, Blame and RemoteURL refuse a revision, a path or a name that starts with `-`, and
@@ -364,6 +367,20 @@ holds the row red on a planted import of each.
 hash-object is off the read list, so WorkObjects is a Writes verb, with an empty hooks folder made
 for the run and removed after, rather than a read the list grows to take: `--no-filters` reads no
 attribute, and no `-w` writes nothing, but the list stays what holds a read to writing nothing.
+
+status is off the read list too: git status runs the clean filter of any driver an attribute
+names, and no pin takes a filter back, since the repository picks the driver's name. So a caller's
+status runs only with Writes, and Status's own runs with Writes, through the same empty hooks
+folder as WorkObjects, after Programs' read finds no `filter.<driver>.clean` or
+`filter.<driver>.process` of the local or worktree scope (include.path followed). One found is a
+`*NotReady`, FilterConfig, whose Found is the key and whose Fix names it, and git status never
+starts. A filter of the account's, under WithHome, or of the system's runs as git runs it: those
+are the account's and the machine's, which the caller trusts, and LFS's is one. On git 2.54 and
+later a configuration naming a hook is NotReady, HookConfig, as for every Writes verb. The prefix's
+`--no-optional-locks` keeps git from writing a refreshed index back, so the index file's bytes are
+as they were, and `core.fsmonitor=false` runs no fsmonitor. What is written between Programs' read
+and the status, a filter among it, is not held: Status answers the configuration that one read
+found.
 
 A Verb with `Bare` is the caller saying the folder is a bare repository: the run's GIT_DIR is the
 folder, so git never takes one from a tree's text, and gragas' `init --bare` cache works under
@@ -433,6 +450,12 @@ its error.
 | The key table is "Every key whose value git runs", key for key and Use for Use; hooksOff refuses its UseHook rows, so the hook keys a Writes verb is refused on and the ones Programs answers as UseHook are one list | TestTheKeyTableIsTheDocsTable, TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | a row dropped from programKeys; `hook.[<name>.]event` made UseRead | `docs/gitrun.md names merge.<driver>.driver, checkout, which the key table lacks`; `the row "hook.[<name>.]event", read: docs/gitrun.md gives "hook" (true)` and `2.56.0, an event alone: <nil>, want NotReady HookConfig with the version found and a fix` |
 | Merging reads the MERGE_HEAD file through no link and past no cap, and answers only commits it names by their own names | TestMergingReadsTheMergeHeadFile | readMergeHead is os.ReadFile; Merging skips the peel check | `Merging through a link: ["9cef..."], <nil>, want a *Failed`; `Merging of past the cap: <nil>, want a *Failed`; `Merging of a tag's object: <nil>, want a *Failed` |
 | WorkObjects runs no clean filter the attributes name, and hands git only a regular file reached through no link, with no leading double quote | TestWorkObjectsHashesTheWorkTreeAsItIs | verbWork drops `--no-filters`; regularFiles stats through links; regularFiles takes a leading `"` | `WorkObjects: the repository's program ran (".../prog ...")`; `WorkObjects:` with a link's target hashed; `WorkObjects: [], git hash-object failed: git exited 128: "fatal: line is badly quoted"` |
+| Status where the repository's own configuration sets a clean or process filter, in its local file, behind include.path, or in a linked worktree's config.worktree, is a `*NotReady`, FilterConfig, whose Found and Fix name the key; the program never runs and git status never starts | TestStatusRefusesAFilterTheRepositoryDefines | Status skips the refusal; Status reads the local scope alone | `local, clean: the repository's program ran (".../prog ...")`, and the same of the process, the include.path and the worktree; `a linked worktree's config.worktree: the repository's program ran (".../prog ...")` |
+| Status counts what git status counts where an attribute names a driver no configuration defines, nil Ahead and Behind with no upstream; under a planted core.fsmonitor and a post-index-change hook neither runs, and the index file's bytes are unchanged though a staged file's time moved | TestStatusCountsWhatGitStatusCounts | the prefix drops `core.fsmonitor=false`; the prefix drops `--no-optional-locks`; that and status with no empty hooks folder | `Status under a planted fsmonitor and post-index-change hook: the repository's program ran (".../prog ...")`; `the index file changed under Status (<nil>)`; `...: the repository's program ran ("post-index-change\n")` and the index line |
+| A branch two commits behind its upstream is Behind 2, Ahead 0, and branch.ab's counts are read in git's order | TestStatusCountsAgainstTheUpstream, TestStatusReadsWhatGitStatusPrints | the header swaps Ahead and Behind | `Status: upstream "up", Ahead 2, Behind 0, <nil>, want upstream up, Ahead 0 and Behind 2` |
+| The account's filter runs under WithHome, and not without | TestStatusRunsTheAccountsFilterUnderWithHome | verbStatus with NoAccount | `the account's filter did not run under WithHome: stat .../mark: no such file or directory` |
+| parseStatus reads a rename's second path, skips a header it does not know, and refuses an entry, a header's count or an ending git does not print | TestStatusReadsWhatGitStatusPrints | a rename reads no second path | `parseStatus: {...}, an entry git does not print: "old"`; `parseStatus("2 R. N... 100644 100644 100644 a a R100 new\x00"): {...Staged:1...}, want an error` |
+| A caller's status, Status's own words, without Writes is ErrUnknownVerb | TestEveryVerbGitrunDoesNotRunStartsNothing | status on the read list | `status without Writes: gitrun: the values or the input do not fit the verb: "status": 1 values for 0 slots, want ErrUnknownVerb` |
 | Without Bare a folder holding a bare repository's files reads no configuration of it; with Bare it is read as one | TestBareIsTheCallerSayingSo | env sets no GIT_DIR for Bare | `rev-parse with Bare: "", git exited 128: "fatal: cannot use bare repository '...' (safe.bareRepository is 'explicit')"` |
 | The tree cache holds the last 64 commits' listings and evicts the oldest | TestTheTreeCacheHoldsAtMostItsCap | put never evicts | `the first commit read was listed 0 times, want once, as the cache holds 64` |
 | The read API is safe for concurrent use | TestTheReadsRunFromManyGoroutines, under -race | cache.get takes no lock | `WARNING: DATA RACE` |
@@ -451,3 +474,4 @@ its error.
 | Blame runs no textconv | TestBlameAndChangedRunNoDiffProgram | no `--no-textconv` on blame | `Blame with diff.x.textconv: the repository's program ran` |
 | Changed names a rename as both its paths, as `diff --name-only --no-renames` | TestTheReadersAnswerWhatGitPrints | diff-tree takes `-M` for `--no-renames` | `Changed side <oid> = ["a.txt" "d/b2.txt"], want ["a.txt" "b.txt" "d/b2.txt"]` |
 | RemoteURL answers the url configured, with no user name or password, not insteadOf's | TestTheReadersAnswerWhatGitPrints | RemoteURL keeps the userinfo | `RemoteURL account = "https://user:pw@example.com/a.git", want it with no user name or password` |
+| clone, ls-remote, worktree and merge run only with Writes, each in its own form | TestEveryVerbGitrunDoesNotRunStartsNothing | reads takes the four | `merge --ff-only without Writes: <nil>, want ErrUnknownVerb` |

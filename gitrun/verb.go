@@ -164,7 +164,7 @@ func subcommands() []string {
 	return []string{
 		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
 		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
-		"write-tree", "commit-tree", "update-ref", "tag", "worktree", "merge", "diff-tree", "blame",
+		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
 	}
 }
 
