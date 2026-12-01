@@ -1,11 +1,9 @@
 package gitrun
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -50,13 +48,8 @@ func initEmpty(d string) bool {
 	if err != nil || !fi.IsDir() {
 		return false
 	}
-	f, err := os.Open(d) //nolint:gosec // a git dir init would take, opened only to ask for one name
-	if err != nil {
-		return false
-	}
-	_, err = f.Readdirnames(1)
-	cerr := f.Close()
-	return errors.Is(err, io.EOF) && cerr == nil
+	names, err := os.ReadDir(d)
+	return err == nil && len(names) == 0
 }
 
 // initDirs is each git dir init, run in dir with words, may take, or why gitrun does not read them
@@ -135,20 +128,19 @@ func (g *Git) homeBranch(ctx context.Context, path, dir string) (string, error) 
 		return "", err
 	}
 	out, err := g.start(ctx, path, dir, read, Input{}, argv(read, Input{}, rest, false))
-	if ex, ok := errors.AsType[*Exited](err); ok && ex.Code == 1 && len(ex.Stderr) == 0 {
-		return "", nil
+	vals, err := configKeys(out, err)
+	if err != nil || len(vals) == 0 {
+		return "", err
 	}
-	if err != nil {
-		return "", &Failed{What: "git config could not be read", Err: err}
-	}
-	val, ok := bytes.CutSuffix(out, []byte{0})
-	if !ok || bytes.IndexByte(val, 0) >= 0 {
+	if len(vals) > 1 {
 		return "", &Failed{What: "git config printed what it does not print", Err: errors.New("not one value ended by NUL")}
 	}
-	if err := checkRev(string(val)); err != nil {
+	// the whole value, not configKeys' first line of it: a newline in it is no Rev, and refused
+	val := string(out[:len(out)-1])
+	if err := checkRev(val); err != nil {
 		return "", fmt.Errorf("the home's init.defaultBranch: %w", err)
 	}
-	return string(val), nil
+	return val, nil
 }
 
 // verbBranch reads the last init.defaultBranch of the home's own configuration, NUL-ended (-z). It
