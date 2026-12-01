@@ -56,6 +56,9 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 	if err := fits(v, in); err != nil {
 		return nil, err
 	}
+	if v.Login && g.home == nil {
+		return nil, fmt.Errorf("%w: %q: Login logs in as the account, and a Git made without WithHome has none", errSlots, v.Name)
+	}
 	rest, err := fill(v, vals)
 	if err != nil {
 		return nil, err
@@ -72,6 +75,11 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 	}
 	if rest[i] == "init" && g.home != nil && !v.NoAccount && !v.NoHome && in.Home == (Value{}) {
 		if in.branch, err = g.homeBranch(ctx, path, dir); err != nil {
+			return nil, err
+		}
+	}
+	if v.Login {
+		if in.login, err = g.homeHelpers(ctx, path, dir, v); err != nil {
 			return nil, err
 		}
 	}
@@ -129,8 +137,12 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		}
 	}
 	if len(v.Transports) > 0 {
-		resets = []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + os.DevNull}
+		resets = transportResets()
 		after = []string{"--upload-pack=git-upload-pack"}
+	}
+	var login []string
+	if v.Login {
+		login, _ = loginPairs(in)
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
@@ -140,7 +152,12 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 			branch = []string{"-c", "init.defaultBranch=" + in.branch}
 		}
 	}
-	return slices.Concat(resets, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
+	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
+}
+
+// transportResets is the -c pairs a Transports verb's run starts with (argv).
+func transportResets() []string {
+	return []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + os.DevNull}
 }
 
 // hookEvents is every hook event githooks(5) names for git 2.56.
@@ -177,7 +194,7 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}
 	res, err := proc.Run(ctx, c)
-	g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, args...), Env: env, Dir: dir, Code: res.Code})
+	g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
 	return result(ctx, wait, res, err)
 }
 
