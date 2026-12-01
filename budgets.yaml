@@ -1,5 +1,7 @@
-# These rows are go-proc's, as its budgets.yaml had them at the commit this module was seeded from:
-# a follow-up remeasures each one on go-gitrun's own runs, and the figures below are go-proc's until then.
+# These rows are go-proc's, as its budgets.yaml had them at the commit this module was seeded from.
+# pre-commit's are to be remeasured on go-gitrun's own runs, warm, on a quiet Mac, and stay go-proc's
+# until then; release's stay go-proc's, as a hosted runner's release tier has no budget and its job's
+# timeout-minutes is its cap. The push tier's hang guard, at the foot of this file, is go-gitrun's own measure.
 # Each tier's budget and measured floor, in seconds. The budget is a fixed ceiling: commit 2 s,
 # release 20 s;
 # it stands over any rule of floor times a factor. The floor is the least of
