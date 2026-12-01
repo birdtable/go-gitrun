@@ -223,7 +223,7 @@ func (g *Git) Programs(ctx context.Context, root string) ([]Setting, error) {
 
 // verbPrograms lists every key of the configuration with the scope git read it from,
 // NUL-separated (-z), so a value holds no line that reads as another key. It is one of the config
-// verbs that run without Writes (ownConfig).
+// verbs that run without Writes (closed).
 func verbPrograms() Verb {
 	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing}
 }

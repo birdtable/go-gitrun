@@ -22,17 +22,29 @@ import (
 //     http.extraHeader, http.cookieFile, http.lowSpeedLimit and http.lowSpeedTime. No other key:
 //     not one gitrun pins (gc.auto and maintenance.auto among them), and no include.path or
 //     includeIf.<condition>.path, which would set any key from a file;
-//   - the subcommand is a Word, one of init, fetch, config, version, rev-parse, rev-list,
-//     merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree, update-index,
-//     write-tree, commit-tree, update-ref and tag: git's own commands, which no alias and no
-//     git-<name> program on a search path can stand in for;
+//   - the subcommand is a Word, one of init, fetch, clone, ls-remote, config, version, rev-parse,
+//     rev-list, merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree,
+//     update-index, write-tree, commit-tree, update-ref, tag, worktree, merge, diff-tree and blame:
+//     git's own commands, which no alias and no git-<name> program on a search path can stand in
+//     for;
 //   - without Writes, the subcommand is one that writes nothing and runs no program: version,
 //     rev-parse, rev-list (without --output or --show-signature), merge-base, ls-tree, ls-files
 //     (without -m or --modified, which runs the clean filter the repository's attributes name to
 //     compare a file with the index), cat-file (without --filters) and for-each-ref;
 //     and no Word, slot's fixed text or written value holds %G, %(signature or %(*signature, which
 //     verify a signature. Every other subcommand needs Writes, config among them: git takes
-//     config's action anywhere, so config -z a.b c --get sets a.b;
+//     config's action anywhere, so config -z a.b c --get sets a.b. gitrun's own closed verbs (the
+//     config reads, worktree list, and diff-tree's and blame's reads) run without it, each matched
+//     argument for argument;
+//   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without; a
+//     worktree's next word is add or move, and it ends in its only --, then a Path slot and at most
+//     one more argument for add, or two Path slots for move; a merge's next word is --ff-only, so
+//     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
+//   - with Writes or without, nothing after clone can reach git as --upload-pack, --config,
+//     --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, nor a word
+//     of one - holding u or c; nothing after ls-remote as --upload-pack or --exec; nothing after
+//     merge as --ff, --strategy, --strategy-option, --autostash, --abort, --quit or --continue, nor
+//     a word of one - holding s or X. Each is refused whole, cut short, negated or with =;
 //   - no Word is empty or holds a NUL, and none after the subcommand is -C, --git-dir, --work-tree,
 //     --exec-path, --namespace or --config-env, alone or with =;
 //   - nothing after the subcommand can reach git as --help, -h, help, --man, --web or --info: git
@@ -42,7 +54,7 @@ import (
 //     --trailer: each runs a program the repository's configuration names under a name of its own
 //     (diff.<driver>.textconv, trailer.<key>.cmd), which no pin can stand over;
 //   - every Slot and Joined names a Kind;
-//   - Transports is empty but for a Writes fetch, and each name in it is a transport's: a letter,
+//   - Transports is empty but for a Writes fetch, clone or ls-remote, and each name in it is a transport's: a letter,
 //     then letters, digits, +, - and ., at most 32, lower case, and not ext, which runs the
 //     command its address names.
 //
@@ -85,9 +97,9 @@ type Verb struct {
 	Bare bool
 	// Transports is the transports a Writes verb may reach a remote by, as git names them (file,
 	// https, ssh), set as GIT_ALLOW_PROTOCOL, which git puts over every protocol.* key of any
-	// configuration; every other run's names none. A fetch alone takes it. gitrun pins what the
-	// repository could name for the transport: --upload-pack=git-upload-pack after fetch, over any
-	// remote.<name or url>.uploadpack; credential.helper= (a reset), core.sshCommand=ssh and
+	// configuration; every other run's names none. A fetch, a clone or an ls-remote alone takes it.
+	// gitrun pins what the repository could name for the transport: --upload-pack=git-upload-pack
+	// after the subcommand, over any remote.<name or url>.uploadpack; credential.helper= (a reset), core.sshCommand=ssh and
 	// core.askPass the null device before the verb's -c pairs, so a caller's own helper or ssh
 	// command comes after; GIT_ASKPASS and SSH_ASKPASS the null device, under GIT_TERMINAL_PROMPT=0;
 	// GIT_PROXY_COMMAND empty, over core.gitProxy. It cannot pin url.<base>.insteadOf, pushInsteadOf
@@ -150,11 +162,14 @@ type Input struct {
 // subcommands is the git commands a Verb may run.
 func subcommands() []string {
 	return []string{
-		"init", "fetch", "config", "version", "rev-parse", "rev-list", "merge-base", "ls-tree", "ls-files",
-		"cat-file", "for-each-ref", "hash-object", "read-tree", "update-index", "write-tree", "commit-tree",
-		"update-ref", "tag", "status",
+		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
+		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
+		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
 	}
 }
+
+// transporting is the subcommands a Verb with Transports runs: each reaches a remote.
+func transporting() []string { return []string{"fetch", "clone", "ls-remote"} }
 
 // reads is the subcommands a caller's Verb runs without Writes: each writes nothing of the
 // repository and runs no hook or program, whatever its arguments, but the options writers names,
@@ -212,6 +227,72 @@ func repoPrograms(sub string) []string {
 	return nil
 }
 
+// refusedOptions is the long options of sub that gitrun refuses with Writes or without, whole, cut short,
+// negated (--no-) or with =, and the short options it refuses anywhere in a word of one -, since
+// one that takes a value takes the rest of its word:
+//   - clone's --upload-pack (-u), run for the remote's end in place of gitrun's pin; --config (-c),
+//     which sets any key of the new repository; --recurse-submodules and --recursive, which clone
+//     and check out each submodule .gitmodules names; --template, whose folder's config and hooks
+//     become the new repository's; --separate-git-dir, a git dir no Path slot holds; and
+//     --bundle-uri, an address the repository argument is not;
+//   - ls-remote's --upload-pack and --exec, its other name;
+//   - merge's --ff, whose --no-ff, after --ff-only, makes a merge commit by a strategy; --strategy
+//     (-s), which runs git-merge-<strategy> from a search path; --strategy-option (-X); --autostash,
+//     whose stash, applied back, merges content; and --abort, --quit and --continue, which run
+//     another step than the fast-forward.
+func refusedOptions(sub string) (long []string, short string) {
+	switch sub {
+	case "clone":
+		return []string{"--upload-pack", "--config", "--recurse-submodules", "--recursive", "--template", "--separate-git-dir", "--bundle-uri"}, "uc"
+	case "ls-remote":
+		return []string{"--upload-pack", "--exec"}, ""
+	case "merge":
+		return []string{"--ff", "--strategy", "--strategy-option", "--autostash", "--abort", "--quit", "--continue"}, "sX"
+	}
+	return nil, ""
+}
+
+// form is why v, whose subcommand is at i, is in no form a caller's Verb of its subcommand runs
+// in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs; a worktree's
+// next word is add or move, and it ends in its only --, then a Path slot and at most one more
+// argument for add, or two Path slots for move; a merge's next word is --ff-only, so no option
+// before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
+func form(v Verb, i int) string {
+	sub, rest := v.Args[i].word, v.Args[i+1:]
+	n, path := len(rest), Slot(Path())
+	dashes := func(j int) bool { return j >= 0 && slices.Index(rest, Word("--")) == j }
+	first := func(w string) bool { return n > 0 && rest[0] == Word(w) }
+	// Each form reads rest only past a -- found at an index of it, so no index is out of range.
+	add := first("add") && (dashes(n-2) && rest[n-1] == path || dashes(n-3) && rest[n-2] == path)
+	move := first("move") && dashes(n-3) && rest[n-2] == path && rest[n-1] == path
+	clone := dashes(n-3) && rest[n-1] == path
+	switch {
+	case isClosed(v):
+	case sub == "diff-tree", sub == "blame":
+		return sub + " runs only as one of gitrun's own closed verbs"
+	case sub == "worktree" && !add && !move:
+		return "a worktree is add -- <Path> [<commit>] or move -- <Path> <Path>"
+	case sub == "merge" && !first("--ff-only"):
+		return "a merge is --ff-only, its first word"
+	case sub == "clone" && !clone:
+		return "a clone ends in --, the repository and a Path slot"
+	}
+	return ""
+}
+
+// shortIn is whether a can reach git as a word of one - holding any of letters: a Word of one -,
+// or a slot whose fixed text is one - and more, which a value could go on to complete.
+func shortIn(a Arg, letters string) bool {
+	t := a.word
+	if a.slot {
+		t = a.pre
+	}
+	if letters == "" || t == "" || t[0] != '-' || strings.HasPrefix(t, "--") {
+		return false
+	}
+	return a.slot || strings.ContainsAny(t[1:], letters)
+}
+
 // shortWriters is the short options of sub, a subcommand on reads, that run a program, which no
 // Verb without Writes carries alone or in a cluster: ls-files -m and -dm alike.
 func shortWriters(sub string) string {
@@ -229,23 +310,33 @@ func verifiers() []string { return []string{"%G", "%(signature", "%(*signature"}
 // no Verb carries; helps adds -h and help.
 func helpers() []string { return []string{"--help", "--man", "--web", "--info"} }
 
-// ownConfig is the Args of gitrun's own config verbs, which run without Writes.
-func ownConfig() [][]Arg { return [][]Arg{verbPromisor().Args, verbWho().Args, verbPrograms().Args} }
+// closed is the Args of gitrun's own verbs that run without Writes though their subcommand is off
+// reads: the config reads, worktree list, and the reads of diff-tree and blame, which no caller's
+// Verb runs otherwise (form). A Verb is one only when its Args are one's, argument for argument,
+// each slot's kind and fixed text among them.
+func closed() [][]Arg {
+	return [][]Arg{
+		verbPromisor().Args, verbWho().Args, verbPrograms().Args, verbRemoteURLs().Args, verbWorktrees().Args,
+		verbChanged().Args, verbBlame().Args,
+	}
+}
+
+// isClosed is whether v's Args are those of one of gitrun's closed verbs.
+func isClosed(v Verb) bool {
+	return slices.ContainsFunc(closed(), func(own []Arg) bool { return slices.Equal(v.Args, own) })
+}
 
 // readOnly is why v, whose subcommand is at i, can write the repository or run a hook, or "" when it
 // can do neither. Every subcommand off reads is taken to write, so one gitrun's list gains is held to
 // Writes until it is shown to read.
 func readOnly(v Verb, i int) string {
 	sub := v.Args[i].word
-	if sub == "config" {
-		for _, own := range ownConfig() {
-			if slices.EqualFunc(v.Args, own, func(a, b Arg) bool { return !a.slot && !b.slot && a.word == b.word }) {
-				return ""
-			}
-		}
+	switch {
+	case isClosed(v):
+		return ""
+	case sub == "config":
 		return "config takes its action anywhere among its arguments, so it runs only with Writes"
-	}
-	if !slices.Contains(reads(), sub) {
+	case !slices.Contains(reads(), sub):
 		return fmt.Sprintf("%q can write the repository or run a hook, so it runs only with Writes", sub)
 	}
 	for _, a := range v.Args[i+1:] {
@@ -387,8 +478,11 @@ func held(v Verb) error {
 	if sub := v.Args[i]; sub.slot || !slices.Contains(subcommands(), sub.word) {
 		return refuse(fmt.Sprintf("%q is not a subcommand gitrun runs, or not the first argument after -c", clip(sub.word)))
 	}
-	if len(v.Transports) > 0 && v.Args[i].word != "fetch" {
-		return refuse("Transports is for fetch alone")
+	if len(v.Transports) > 0 && !slices.Contains(transporting(), v.Args[i].word) {
+		return refuse("Transports is for fetch, clone and ls-remote alone")
+	}
+	if why = form(v, i); why != "" {
+		return refuse(why)
 	}
 	if why = readOnly(v, i); !v.Writes && why != "" {
 		return refuse(why)
@@ -434,6 +528,15 @@ func argHeld(sub string, a Arg) string {
 		if mayBe(a, opt) {
 			return fmt.Sprintf("%s %s runs a program the repository's configuration names, with Writes or without", sub, opt)
 		}
+	}
+	long, short := refusedOptions(sub)
+	for _, opt := range long {
+		if mayBe(a, opt) || mayBe(a, "--no-"+opt[2:]) {
+			return fmt.Sprintf("%s %s is refused, with Writes or without", sub, opt)
+		}
+	}
+	if shortIn(a, short) {
+		return fmt.Sprintf("%q could be %s's -%s, refused with Writes or without", clip(a.word+a.pre), sub, short)
 	}
 	return ""
 }
