@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Verb.Deadline`, a Writes verb''s own deadline for a clone or a worktree add of a large repository, from 10 seconds to the new `MaxDeadline` (15 minutes), shortened as `WithDeadline` shortens every run (the Deadline times its value over 10 seconds); a Deadline on a verb without Writes, on a Long verb or out of that range is `ErrUnknownVerb`. A Deadline run that is ended gets 5 seconds between SIGTERM and the kill where go-proc holds a grace (Unix), so git removes its locks and a clone its half-made folder; on Windows it is killed at once, as before. A zero Deadline runs as before.'
-time: 2026-12-01T08:00:00.000000+00:00

@@ -1,3 +1,0 @@
-kind: Security
-body: 'gitrun: a verb whose `Transports` names `file` runs only on a git with the fix for a local fetch or clone (2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1 or 2.45.1 or later on its line, or 2.46 or later), and is otherwise a `*NotReady` with the new Reason `FileTransport`, naming the version found and the fixed releases, with only `git version` run. A verb whose Transports names no `file` is unchanged.'
-time: 2026-12-01T08:30:00.000000+00:00
