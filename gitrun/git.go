@@ -16,6 +16,7 @@ package gitrun
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -37,9 +38,10 @@ type Git struct {
 	wait  time.Duration
 	onRun func(Ran)
 
-	// mu guards the band: the path whose version was read, and what it read.
+	// mu guards the band: the path and file whose version was read, and what it read.
 	mu       sync.Mutex
 	bandPath string
+	bandFile os.FileInfo
 	found    version
 
 	// trees is the listings of the commits last read, by the commit's object name, each a

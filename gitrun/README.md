@@ -58,8 +58,8 @@ A verb of yours runs only git's own commands from a fixed list. Without `Writes`
 those that write nothing and run no hook, a closed list of reads; every other needs `Writes`,
 which points `core.hooksPath` at an empty folder of yours and turns off every hook event, so no
 hook in the repository's hooks folder runs. git 2.54 and later also run a hook a configuration
-names, and no setting takes one back, so there a `Writes` verb first reads the configuration as
-its run would, and one that names any `hook.<name>.command` or `hook.<name>.event` is
+names, and no setting takes one back, so a `Writes` verb first reads the configuration as its
+run would, and on such a git one that names any `hook.<name>.command` or `hook.<name>.event` is
 `NotReady`, `HookConfig`, and starts nothing. `WorkObjects`, which fires no hook, runs without it.
 `Run` refuses an option that moves the repository, `--help` and its kin, and a `-c` on any key off
 a short list, which takes none of the keys gitrun pins, `gc.auto` and `maintenance.auto` among them.
