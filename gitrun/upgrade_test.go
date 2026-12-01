@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/birdtable/go-testkit/fake"
 )
@@ -43,5 +44,61 @@ func TestAGitUpgradedInPlaceHasItsHookKeysRead(t *testing.T) {
 	}
 	if got, want := r.verbs(), []string{"version", "update-ref", "version", "config-hooks"}; !slices.Equal(got, want) {
 		t.Errorf("the runs were %q, want %q", got, want)
+	}
+}
+
+// TestTheBandsFileIsTheSameOnlyUnchanged: the file the version was read from is the same only when
+// it is one file, of one size and one modification time; and never when either was not stat'ed.
+//
+// What it costs when this fails: a git rewritten in place, or replaced by a file of the same size
+// and time, keeps the version read before; or the version is read for every run.
+func TestTheBandsFileIsTheSameOnlyUnchanged(t *testing.T) {
+	t.Parallel()
+	stat := func(f string) os.FileInfo {
+		t.Helper()
+		fi, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi
+	}
+	file := func(data string) (string, os.FileInfo) {
+		t.Helper()
+		f := filepath.Join(t.TempDir(), "git")
+		if err := os.WriteFile(f, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return f, stat(f)
+	}
+	at := func(f string, fi os.FileInfo) os.FileInfo {
+		t.Helper()
+		if err := os.Chtimes(f, fi.ModTime(), fi.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		return stat(f)
+	}
+	f, before := file("2.53")
+	if !sameFile(stat(f), before) {
+		t.Error("the file unchanged is not the same")
+	}
+	if sameFile(nil, before) || sameFile(before, nil) {
+		t.Error("a file not stat'ed is the same")
+	}
+	other, _ := file("2.56")
+	if sameFile(at(other, before), before) {
+		t.Error("another file of the same size and time is the same")
+	}
+	if err := os.WriteFile(f, []byte("2.56.0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if sameFile(at(f, before), before) {
+		t.Error("the file rewritten to another size, at the same time, is the same")
+	}
+	g, before := file("2.53")
+	if err := os.Chtimes(g, before.ModTime(), before.ModTime().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if sameFile(stat(g), before) {
+		t.Error("the file of the same size at another time is the same")
 	}
 }

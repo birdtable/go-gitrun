@@ -173,10 +173,9 @@ func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
 }
 
 // sameFile is whether now and before are one file unchanged: the same file, size and modification
-// time. A file not stat'ed, now or before, is never the same.
+// time. A file not stat'ed, now or before, is never the same: os.SameFile answers false for nil.
 func sameFile(now, before os.FileInfo) bool {
-	return now != nil && before != nil && os.SameFile(now, before) && now.Size() == before.Size() &&
-		now.ModTime().Equal(before.ModTime())
+	return os.SameFile(now, before) && now.Size() == before.Size() && now.ModTime().Equal(before.ModTime())
 }
 
 // noPromisor is nil when the repository's configuration and the account's name no promisor remote,
