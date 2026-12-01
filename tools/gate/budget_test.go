@@ -20,8 +20,11 @@ func TestBudgetRefusesATierStepOrRunItDoesNotKnow(t *testing.T) {
 		{"budget"}, {"budget", "pre-commit"}, {"budget", "nope", "start", "1"}, {"budget", "", "start", "1"},
 		{"budget", "pre-commit", "stop", "1"}, {"budget", "pre-commit", "start"}, {"budget", "release", "end"},
 		{"budget", "pre-commit", "start", "0"}, {"budget", "pre-commit", "start", "012"}, {"budget", "pre-commit", "start", "x1"},
-		{"budget", "pre-commit", "end", "-1"}, {"budget", "pre-commit", "start", "1", "2"}, {"budget", "pre-push", "start", "1"}, {"budget", "pre-commit", "cpu"},
+		{"budget", "pre-commit", "end", "-1"}, {"budget", "pre-commit", "start", "1", "2"}, {"budget", "pre-push", "start", "1"}, {"budget", "release", "cpu"},
 		{"budget", "pre-commit", "start", "1 2"}, {"budget", "pre-commit", "end", "../1"}, {"budget", "pre-commit", "start", "18446744073709551616"},
+		{"budget", "release", "start", "0"}, {"budget", "release", "start", "012"}, {"budget", "release", "end", "../1"}, {"budget", "release", "start", "1", "2"},
+		{"budget", "pre-commit", "start", "1"}, {"budget", "pre-commit", "end", "1"}, {"budget", "pre-commit", "cpu", "1"},
+		{"budget", "pre-commit", "cpu", "--", "true"}, {"budget", "pre-commit", "cpu", ""}, {"budget", "pre-push", "cpu"},
 	} {
 		var out, errs bytes.Buffer
 		if code := run(context.Background(), args, &out, &errs); code != 2 {
@@ -148,14 +151,12 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 		hosted     bool
 		row        string // the row hatch names, or "" for a host with none
 	}{
-		{"pre-commit", "darwin-arm64", false, "pre-commit-budget"},
 		{"release", "darwin-arm64", false, "release-budget"},
 		{"release", "linux-amd64", false, "release-budget-session"},
 		{"release", "windows-amd64", false, "release-budget-session"},
 		{"release", "linux-amd64", true, ""},
 		{"release", "darwin-arm64", true, ""},
-		{"pre-commit", "darwin-arm64", true, ""},
-		{"pre-commit", "windows-amd64", false, ""},
+		{"release", "windows-arm64", false, ""},
 	} {
 		for _, limit := range []int{1, 100} {
 			t.Run(fmt.Sprintf("%s-%s-hosted-%v-%d", c.tier, c.host, c.hosted, limit), func(t *testing.T) {
@@ -195,14 +196,14 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 func TestBudgetEndWithNoStartIsRed(t *testing.T) {
 	t.Parallel()
 	b, out, errs := testBudgeter(t, "darwin-arm64", false, budgets(t, 100))
-	if err := b.run(context.Background(), []string{"pre-commit", "end", "7"}); !errors.Is(err, errRed) || !strings.Contains(errs.String(), "has no start to time from") {
+	if err := b.run(context.Background(), []string{"release", "end", "7"}); !errors.Is(err, errRed) || !strings.Contains(errs.String(), "has no start to time from") {
 		t.Errorf("end with no start is %v, and want red: %s%s", err, out, errs)
 	}
-	f := filepath.Join(b.starts, "pre-commit.7")
+	f := filepath.Join(b.starts, "release.7")
 	if err := os.WriteFile(f, fmt.Appendf(nil, "%d\n", time.Now().Unix()+3600), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.run(context.Background(), []string{"pre-commit", "end", "7"}); !errors.Is(err, errRed) || !strings.Contains(errs.String(), "after now") {
+	if err := b.run(context.Background(), []string{"release", "end", "7"}); !errors.Is(err, errRed) || !strings.Contains(errs.String(), "after now") {
 		t.Errorf("end from a start after now is %v, and want red: %s%s", err, out, errs)
 	}
 }
