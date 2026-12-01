@@ -1,28 +1,44 @@
-# These rows are go-proc's, as its budgets.yaml had them at the commit this module was seeded from.
-# pre-commit's are to be remeasured on go-gitrun's own runs, warm, on a quiet Mac, and stay go-proc's
-# until then; release's stay go-proc's, as a hosted runner's release tier has no budget and its job's
-# timeout-minutes is its cap. The push tier's hang guard, at the foot of this file, is go-gitrun's own measure.
-# Each tier's budget and measured floor, in seconds. The budget is a fixed ceiling: commit 2 s,
-# release 20 s;
-# it stands over any rule of floor times a factor. The floor is the least of
-# three runs of the tier on a quiet host of the kind named below, from a fresh clone, through the slot, and is
-# kept beside its budget as the proof there is room. A tier that runs past its budget on that kind of host fails.
-# The release tier on a Linux or Windows amd64 release session (GITHUB_ACTIONS unset) has its own budget, release-budget-session.
-# On any other kind of host no budget applies, and the time is printed.
-# A hosted runner (GITHUB_ACTIONS set) has no budget, whatever its kind of host, macOS's darwin-arm64 too: its
-# speed varies with its queue and cache, so its run is held by its job's timeout-minutes alone.
-# The host is <os>-<arch> as Go names them. tools/gate's budget step reads the one host line, and hatch budget
-# reads a budget row through its --row, a key, a colon, a space and whole seconds; so the shape is narrow: a
-# comment line, or a key, a colon and a number.
-# The push tier has no row: it is hatch leak, which tests nothing, and the tests and checks it ran are CI's.
-# Its hang guard, the Taskfile's pre-push timeout of 4m, was measured cold, as a limit that only guards
-# against hangs is, on darwin-arm64 at main 19b210d: three pushes of a go.mod change, so hatch leak
-# builds and vets ./..., each from a fresh clone and an empty build cache, through the slot: 11.05,
-# 10.69 and 13.48 s, at a load of 38.4 to 40.5 read before each, above the 15 cores, so a quiet host is
-# faster. Ten times 13.48 s with half again is 202 s, rounded up to a whole minute, 4m.
+# Each tier's budget and measured floor, in seconds, read by tools/gate's budget step.
+#
+# pre-commit is judged by the CPU time of its members, user plus system, held to pre-commit-cpu-limit:
+# wall time counts every other job on the host, and CPU time near enough does not. The limit is twice
+# the CPU floor, rounded up to whole seconds (TestThePreCommitCPULimitIsTwiceItsFloor). Its wall row,
+# pre-commit-budget, is a hang guard alone: a commit past it within its CPU limit passes, saying so,
+# and hatch kills members still running at 10 times it, up to 40 times at a load above the CPU count.
+# With the 1-minute load read just before the members above the CPU count, a CPU time over the limit
+# is void, saying so, and the tier is its members' result.
+#
+# release is judged by wall time: release-budget, 20 s, a fixed ceiling over any rule of floor times a
+# factor, fails at any load. These two rows are go-proc's, as its budgets.yaml had them at the commit
+# this module was seeded from. The release tier on a Linux or Windows amd64 release session
+# (GITHUB_ACTIONS unset) has its own budget, release-budget-session.
+#
+# On any other kind of host no budget applies, and the time is printed. A hosted runner (GITHUB_ACTIONS
+# set) has no budget, whatever its kind of host, macOS's darwin-arm64 too: its speed varies with its
+# queue and cache, so its run is held by its job's timeout-minutes alone.
+#
+# The host is <os>-<arch> as Go names them. tools/gate's budget step reads the one host line, and hatch
+# budget reads a row through its --row or --cpu-row, a key, a colon, a space and whole seconds; so the
+# shape is narrow: a comment line, or a key, a colon and a number, and a floor, with its decimals, is no
+# row to it.
 host: darwin-arm64
-pre-commit-floor: 1.18
-pre-commit-budget: 2
+# pre-commit's CPU floor is the least of three runs, each from a fresh clone and an empty build and
+# lint cache, through the slot, at main 14fbfcc on 1 Dec 2026: 394.76, 393.56 and 392.98 s, timed
+# over the whole command, the build of task and of tools/gate in it, at a load of 78.6, 59.8 and 74.9
+# read before each.
+pre-commit-cpu-floor: 392.98
+pre-commit-cpu-limit: 786
+# Its hang guard: the slowest wall time of those runs, 68.66 s, with half again, rounded up to whole
+# seconds, so hatch kills at ten times it, 1030 s.
+pre-commit-budget: 103
 release-floor: 11.32
 release-budget: 20
 release-budget-session: 60
+#
+# The push tier has no row: it is hatch leak, which tests nothing, and the tests and checks it ran are
+# CI's. Its hang guard, the Taskfile's pre-push timeout of 4m, was measured cold, as a limit that only
+# guards against hangs is, on darwin-arm64 at main 19b210d: three pushes of a go.mod change, so hatch
+# leak builds and vets ./..., each from a fresh clone and an empty build cache, through the slot: 11.05,
+# 10.69 and 13.48 s, at a load of 38.4 to 40.5 read before each, above the 15 cores. Ten times 13.48 s
+# with half again is 202 s, rounded up to a whole minute, 4m. Their CPU time, user plus system, was
+# 49.88, 49.09 and 52.23 s; no step judges it, as hooks/pre-push runs hatch leak under hatch hook alone.

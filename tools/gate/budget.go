@@ -20,21 +20,31 @@ import (
 // The budget step of each tier, which was gate/budget.sh. Taskfile.yml calls it with the tier and
 // the step in literal words:
 //
-//	budget pre-commit start $$
-//	budget pre-commit end $$
+//	budget pre-commit cpu
+//	budget release start $$
+//	budget release end $$
 //
-// pre-commit and release start and end with it. start reads the 1-minute load with hatch, then
-// writes the tier's start in seconds and that load to .task/budget/<tier>.<run>. The run is go-task's
-// own pid, $$ in its interpreter: every command of one run has it, no run beside it does, and no
-// caller's environment sets it, so two runs of one tier in one tree each time themselves. end reads
-// that file, removes it, and has `hatch budget` (tools/hatch.mod) hold the elapsed seconds to the
-// tier's budget in budgets.yaml. hatch holds no policy, so this file holds go-gitrun's: which row
-// applies on this kind of host, and that a pre-commit whose load at its start was above 15 passes
-// past its budget, saying so. A release past its budget fails at any load.
+// pre-commit is judged by the CPU time of its members, user plus system, and not by wall time: wall
+// time counts every other job on the host, and CPU time near enough does not. cpu runs the members,
+// `task pre-commit-members`, under `hatch budget --cpu` (tools/hatch.mod), which runs them in a tree
+// of its own and holds that tree's CPU time to pre-commit-cpu-limit in budgets.yaml. pre-commit-budget,
+// the wall row, is then a hang guard alone: hatch kills members still running at 10 times it, more at
+// a load above the CPU count, and a pre-commit past it within its CPU limit passes, saying so. hatch
+// reads the 1-minute load just before the members start, and a CPU time over the limit at a load
+// above the CPU count is void, saying so, and the tier is its members' result.
+//
+// release starts and ends with the step. start reads the 1-minute load with hatch, then writes the
+// tier's start in seconds and that load to .task/budget/<tier>.<run>. The run is go-task's own pid, $$
+// in its interpreter: every command of one run has it, no run beside it does, and no caller's
+// environment sets it, so two runs of one tier in one tree each time themselves. end reads that file,
+// removes it, and has `hatch budget` hold the elapsed seconds to the tier's budget in budgets.yaml.
+// hatch holds no policy, so this file holds go-gitrun's: which row applies on this kind of host, and
+// that a release past its budget fails at any load.
 //
 // Nothing here is taken from a Task var or the caller's environment: a start or load kept in a var
 // would be whatever the caller's environment said, as `LOAD=16 git push`. The tier, the step and the
-// run are the Taskfile's words and go-task's pid. GITHUB_ACTIONS is read, as the one name from the
+// run are the Taskfile's words and go-task's pid, and the members cpu runs are this file's command,
+// never an argument's. GITHUB_ACTIONS is read, as the one name from the
 // environment that decides anything: it marks a hosted runner, whose job's timeout holds it, so no
 // row applies there, for any tier, on any kind of host: not the named host's, though a hosted macOS
 // runner is darwin-arm64 too, and not a release session's.
@@ -42,25 +52,40 @@ import (
 // budgetTiers are the tiers the step times.
 func budgetTiers() []string { return []string{"pre-commit", "release"} }
 
+// cpuTier is the tier judged by its members' CPU time, by cpu; the others start and end.
+const cpuTier = "pre-commit"
+
+// membersCommand is the command cpu runs a tier's members by: go-task's run of <tier>-members, with
+// no colour, which go-task turns on where CI is set and whose open code would start hatch's line.
+func membersCommand(tier string) []string {
+	return []string{"go", "tool", "-modfile=tools/task.mod", "task", "--color=false", tier + "-members"}
+}
+
 // sessionHosts are the kinds of host a release session runs on, where a release off a hosted runner
 // is held to release-budget-session.
 func sessionHosts() []string { return []string{"linux-amd64", "windows-amd64"} }
 
 // The rows hatch reads in budgets.yaml: a key, a colon, a space and whole seconds. A row's id is its
 // key.
+// A tier judged by CPU time names both of its rows by the tier, as hatch takes one id for both: the
+// wall row is <tier>-budget and the CPU row <tier>-cpu-limit.
 const (
-	wallRow = `^(?P<id>[a-z-]+): (?P<limit>[0-9]+)$`
-	advice  = "a tier over its budget is a speed bug to find; budgets.yaml has the budgets"
+	wallRow    = `^(?P<id>[a-z-]+): (?P<limit>[0-9]+)$`
+	cpuWallRow = `^(?P<id>[a-z-]+)-budget: (?P<limit>[0-9]+)$`
+	cpuRow     = `^(?P<id>[a-z-]+)-cpu-limit: (?P<limit>[0-9]+)$`
+	advice     = "a tier over its budget is a speed bug to find; budgets.yaml has the budgets"
+	cpuAdvice  = "a tier over its CPU limit is a speed bug to find; budgets.yaml has its CPU floor beside the limit"
 )
 
 // budgeter is one budget step's world: where it reads and writes, and the kind of host it runs on.
 // budgetStep fills it from the machine; a test, from its own.
 type budgeter struct {
-	top     string // the repository's top: hatch runs there
-	budgets string // budgets.yaml, under top or absolute
-	starts  string // the folder of the start files, under top or absolute
-	host    string // the kind of host, <os>-<arch> as Go names them
-	hosted  bool   // GITHUB_ACTIONS is set: a hosted runner
+	top     string                     // the repository's top: hatch runs there
+	budgets string                     // budgets.yaml, under top or absolute
+	starts  string                     // the folder of the start files, under top or absolute
+	host    string                     // the kind of host, <os>-<arch> as Go names them
+	hosted  bool                       // GITHUB_ACTIONS is set: a hosted runner
+	members func(tier string) []string // the command a tier's members run by
 	now     func() time.Time
 	stdout  io.Writer
 	stderr  io.Writer
@@ -74,6 +99,7 @@ func budgetStep(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		starts:  filepath.Join(".task", "budget"),
 		host:    runtime.GOOS + "-" + runtime.GOARCH,
 		hosted:  os.Getenv("GITHUB_ACTIONS") != "",
+		members: membersCommand,
 		now:     time.Now,
 		stdout:  stdout,
 		stderr:  stderr,
@@ -93,32 +119,46 @@ func (b *budgeter) run(ctx context.Context, args []string) error {
 		}
 	}
 	if tier == "" {
-		fmt.Fprintf(b.stderr, "gate: budget takes a tier, pre-commit or release, then start or end with the run, and was given %q\n", args)
+		fmt.Fprintf(b.stderr, "gate: budget takes a tier, pre-commit then cpu, or release then start or end with the run, and was given %q\n", args)
 		return errUsage
 	}
 	which := args[1]
-	switch which {
-	case "start", "end":
-		// The run is go-task's pid, one argument of whole digits that fits 64 bits. Joined, two
-		// arguments hold a space, which wholeNumber refuses as it refuses a leading 0, so 0 is no run.
-		var run uint64
-		if rest := strings.Join(args[2:], " "); wholeNumber(rest) {
-			if n, err := strconv.ParseUint(rest, 10, 64); err == nil {
-				run = n
-			}
-		}
-		if run == 0 {
-			fmt.Fprintf(b.stderr, "gate: budget %s %s takes the run, go-task's pid ($$), and was given %q\n", tier, which, args[2:])
+	if tier == cpuTier {
+		if which != "cpu" || len(args) != 2 {
+			fmt.Fprintf(b.stderr, "gate: budget %s takes cpu and nothing more, as its members' CPU time judges it, and was given %q\n", tier, args[1:])
 			return errUsage
 		}
-		f := filepath.Join(b.starts, tier+"."+strconv.FormatUint(run, 10))
-		if which == "start" {
-			return b.start(ctx, f)
-		}
-		return b.end(ctx, tier, f)
+		return b.cpu(ctx, tier)
 	}
-	fmt.Fprintf(b.stderr, "gate: budget's step is %q, and wants start or end\n", which)
-	return errUsage
+	if which != "start" && which != "end" {
+		fmt.Fprintf(b.stderr, "gate: budget's step is %q, and wants start or end\n", which)
+		return errUsage
+	}
+	f, ok := b.startFile(tier, which, args[2:])
+	if !ok {
+		return errUsage
+	}
+	if which == "start" {
+		return b.start(ctx, f)
+	}
+	return b.end(ctx, tier, f)
+}
+
+// startFile is the start file of tier's run, given as rest: go-task's pid, one argument of whole
+// digits that fits 64 bits. Joined, two arguments hold a space, which wholeNumber refuses as it refuses
+// a leading 0, so 0 is no run. Its name is made of the step's own words and the run as a number.
+func (b *budgeter) startFile(tier, which string, rest []string) (string, bool) {
+	var run uint64
+	if joined := strings.Join(rest, " "); wholeNumber(joined) {
+		if n, err := strconv.ParseUint(joined, 10, 64); err == nil {
+			run = n
+		}
+	}
+	if run == 0 {
+		fmt.Fprintf(b.stderr, "gate: budget %s %s takes the run, go-task's pid ($$), and was given %q\n", tier, which, rest)
+		return "", false
+	}
+	return filepath.Join(b.starts, tier+"."+strconv.FormatUint(run, 10)), true
 }
 
 // wholeNumber is whether s is whole digits with no leading 0, which a shell's $(( )) and hatch's
@@ -243,10 +283,35 @@ func endArgs(budgets, tier, row string, start int64, load string) []string {
 	if load != "" {
 		args = append(args, "--load-before", load)
 	}
-	if tier == "pre-commit" {
-		args = append(args, "--limit", "15", "--loaded-when", "before", "--excused", "passed at the load it started at")
-	}
 	return append(args, "--advice", advice)
+}
+
+// cpuArgs are hatch budget's arguments to run members as tier, from start, and hold their CPU time
+// to the tier's CPU row, its wall row a hang guard.
+func cpuArgs(budgets, tier string, start int64, members []string) []string {
+	args := []string{"--budgets", budgets, "--row", cpuWallRow, "--tier", tier, "--since", strconv.FormatInt(start, 10),
+		"--window", "1", "--noun", tier, "--advice", cpuAdvice, "--cpu", "--cpu-row", cpuRow, "--"}
+	return append(args, members...)
+}
+
+// cpu runs tier's members and, on a kind of host with a row, holds their CPU time to it with hatch.
+// Where no row applies it runs them itself and prints the time, and the tier is their result.
+func (b *budgeter) cpu(ctx context.Context, tier string) error {
+	start := b.now().Unix()
+	named, err := b.named()
+	if err != nil {
+		return err
+	}
+	members := b.members(tier)
+	if endRow(tier, b.host, named, b.hosted) != "" {
+		return b.hatch(ctx, b.stdout, cpuArgs(b.budgets, tier, start, members)...)
+	}
+	c := command(ctx, nil, members[0], members[1:]...)
+	c.Dir = b.top
+	c.Stdout, c.Stderr = child(b.stdout), child(b.stderr)
+	err = exited(c.Run())
+	fmt.Fprintf(b.stdout, "%s took %ds; %s, so none applies\n", tier, b.now().Unix()-start, b.noBudget())
+	return err
 }
 
 // end reads the start file f, removes it, and holds the tier's elapsed seconds to its row.
