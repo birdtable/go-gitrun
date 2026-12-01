@@ -239,21 +239,28 @@ func (g *Git) Base(ctx context.Context, root, a, b string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	base, err := s.base(ctx, a, b, ca, cb)
+	return base.text, err
+}
+
+// base is the one merge base of the commits ca and cb, which a and b named: none or more than one
+// is a *NoBase.
+func (s *session) base(ctx context.Context, a, b string, ca, cb Value) (Value, error) {
 	out, err := s.run(ctx, verbBase(), Input{}, ca, cb)
 	if silent(err) {
-		return "", &NoBase{A: a, B: b}
+		return Value{}, &NoBase{A: a, B: b}
 	}
 	if err != nil {
-		return "", s.lacking(ctx, "git merge-base failed", err)
+		return Value{}, s.lacking(ctx, "git merge-base failed", err)
 	}
 	bases, err := parseBases(out)
 	if err != nil {
-		return "", &Failed{What: "git merge-base printed what it does not print", Err: err}
+		return Value{}, &Failed{What: "git merge-base printed what it does not print", Err: err}
 	}
 	if len(bases) != 1 {
-		return "", &NoBase{A: a, B: b, Bases: len(bases)}
+		return Value{}, &NoBase{A: a, B: b, Bases: len(bases)}
 	}
-	return bases[0].text, nil
+	return bases[0], nil
 }
 
 // Entries answers the regular files, the links and the submodules of the tree of the commit rev

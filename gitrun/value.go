@@ -16,6 +16,7 @@ const (
 	kindOID
 	kindPath
 	kindTag
+	kindTreePath
 )
 
 // custom is a caller's kind: its name, for an error, its check, and how a value is written at its
@@ -49,6 +50,10 @@ func Path() Kind { return Kind{builtin: kindPath} }
 // TagName is the kind of the name of one tag: a Rev that is not HEAD or @ and does not start with
 // refs/, so it names a tag and never a ref of another kind.
 func TagName() Kind { return Kind{builtin: kindTag} }
+
+// treePath is the kind of a path of a tree, as Entry's Path is, checkTreePath's: gitrun's own, so
+// verbBlame's slot is matched argument for argument among the closed verbs (closed).
+func treePath() Kind { return Kind{builtin: kindTreePath} }
 
 // NewKind is a kind of the caller's own, named name in an error. check refuses a text that is not
 // of the kind; a nil check refuses every text. Whatever check says, a text that is empty or holds a
@@ -103,6 +108,11 @@ func (k Kind) check(s string) error {
 		return checkPath(s)
 	case k.builtin == kindTag:
 		return checkTag(s)
+	case k.builtin == kindTreePath:
+		if err := checkTreePath(s); err != nil {
+			return fmt.Errorf("%w: %w", errValue, err)
+		}
+		return nil
 	case k.custom == nil:
 		return fmt.Errorf("%w: the zero Kind takes no value", errValue)
 	case s == "" || strings.IndexByte(s, 0) >= 0:

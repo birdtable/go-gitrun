@@ -305,7 +305,7 @@ func TestTagsPeelEachToItsCommit(t *testing.T) {
 
 // TestWhoReadsTheIdentity: no identity, and half of one, are a *NotReady, NoIdentity, naming what is
 // missing; both halves answer them. config runs without Writes only as gitrun's own verb word for
-// word, so the same words with one more are refused. Planted failure: verbWho taken off ownConfig.
+// word, so the same words with one more are refused. Planted failure: verbWho taken off closed.
 func TestWhoReadsTheIdentity(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t, map[string]string{"a.txt": "a\n"})
