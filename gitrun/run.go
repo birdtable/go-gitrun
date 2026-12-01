@@ -21,7 +21,9 @@ import (
 // that is no Path (ErrBadPath), an Input the verb does not take or values that do not fit its slots
 // (ErrSlots), and a value its slot does not take (ErrValue); a WithCheck error is answered as the
 // check gave it. An Objects verb runs only once Ready is nil in dir, and answers Ready's error
-// otherwise. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
+// otherwise. A verb whose Transports names file runs only on a git with the fix for a local fetch
+// or clone, read by its version first, and is a *NotReady, FileTransport, on any other, having run
+// nothing else. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
 // nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
@@ -68,6 +70,9 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 	}
 	path, err := g.program(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := g.fileReady(ctx, path, dir, v); err != nil {
 		return nil, err
 	}
 	if rest[i] == "init" && g.home != nil && !v.NoAccount && !v.NoHome && in.Home == (Value{}) {

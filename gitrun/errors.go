@@ -140,10 +140,17 @@ const (
 	// (filter.<driver>.clean or filter.<driver>.process), which git status runs for a path an
 	// attribute names it for, and no pin can take back.
 	FilterConfig
+	// FileTransport is a git without its fix for a local fetch or clone, for a verb whose
+	// Transports names file: such a git runs upload-pack in the repository fetched from and reads
+	// that repository's configuration whoever owns it, so a partial clone there can fetch lazily
+	// and run its own hooks, with none of gitrun's pins. The fix is in 2.39.4, 2.40.2, 2.41.1,
+	// 2.42.2, 2.43.4, 2.44.1 and 2.45.1 (git's Documentation/RelNotes for each), and in 2.46 and
+	// later; 2.38 has no release with it.
+	FileTransport
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
-// for TooOld, PartialClone and HookConfig, the path found, for InitGitDir, and the key found, for
+// for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir, and the key found, for
 // FilterConfig; Missing is the configuration missing, for NoIdentity.
 type NotReady struct {
 	Reason  Reason
@@ -155,6 +162,8 @@ func (e *NotReady) Error() string {
 	switch e.Reason {
 	case TooOld:
 		return fmt.Sprintf("git %q is older than 2.38, which gitrun's reads need", e.Found)
+	case FileTransport:
+		return fmt.Sprintf("git %q lacks the fix for a local fetch or clone that a verb whose Transports names file needs, which is in %s and 2.46 or later", e.Found, fileFixes)
 	case PartialClone:
 		return fmt.Sprintf("the repository names a promisor remote, and git %q would fetch a missing object from it; git 2.44 or newer reads a partial clone without fetching", e.Found)
 	case Shallow:
@@ -182,6 +191,8 @@ func (e *NotReady) Fix() string {
 	switch e.Reason {
 	case TooOld:
 		return "install git 2.38 or later"
+	case FileTransport:
+		return "install git 2.46 or later, or the latest release of the installed git's line (" + fileFixes + ")"
 	case PartialClone:
 		return "install git 2.44 or later"
 	case HookConfig:

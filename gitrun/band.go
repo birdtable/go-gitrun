@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 )
 
@@ -149,6 +150,46 @@ func (g *Git) ready(ctx context.Context, path, dir string, bare bool) (band, err
 		// --no-lazy-fetch holds a promisor off, so the configuration is not read.
 	}
 	return bandNoLazy, nil
+}
+
+// fileFixes is the first release of each line of git from 2.39 to 2.45 with the fix FileTransport
+// needs, as git's Documentation/RelNotes for that release gives it, and fileFixedIn reads it so.
+// 2.46 and later have it from their first release, and 2.38 in none.
+const fileFixes = "2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1, 2.45.1"
+
+// fileFixedIn is whether v has the fix FileTransport needs.
+func fileFixedIn(v version) bool {
+	if v.major != 2 || v.minor >= 46 {
+		return v.major >= 2
+	}
+	switch v.minor {
+	case 39, 43:
+		return v.patch >= 4
+	case 40, 42:
+		return v.patch >= 2
+	case 41, 44, 45:
+		return v.patch >= 1
+	}
+	return false
+}
+
+// fileReady is nil unless v's Transports names file, which lets git fetch from a repository on
+// this system, and the git at path, by its version as Ready keeps it, lacks the fix for such a
+// fetch: then a *NotReady, FileTransport. It keys on the transport, not on the remote's words, as
+// GIT_ALLOW_PROTOCOL does: a remote's name, or a url.<base>.insteadOf the repository sets, can
+// make any remote a local path.
+func (g *Git) fileReady(ctx context.Context, path, dir string, v Verb) error {
+	if !slices.Contains(v.Transports, "file") {
+		return nil
+	}
+	found, err := g.version(ctx, path, dir)
+	if err != nil {
+		return err
+	}
+	if !fileFixedIn(found) {
+		return &NotReady{Reason: FileTransport, Found: found.text}
+	}
+	return nil
 }
 
 // version is the version of the git at path, read once for the path last read and its file as
