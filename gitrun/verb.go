@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -54,6 +55,8 @@ import (
 //     --trailer: each runs a program the repository's configuration names under a name of its own
 //     (diff.<driver>.textconv, trailer.<key>.cmd), which no pin can stand over;
 //   - every Slot and Joined names a Kind;
+//   - Deadline is zero, or the verb has Writes, is not Long, and Deadline is from 10 seconds to
+//     MaxDeadline;
 //   - Transports is empty but for a Writes fetch, clone or ls-remote, and each name in it is a transport's: a letter,
 //     then letters, digits, +, - and ., at most 32, lower case, and not ext, which runs the
 //     command its address names.
@@ -90,6 +93,15 @@ type Verb struct {
 	NoAccount, NoHome bool
 	// Long is a verb whose deadline is twelve times the Git's, as a fetch's is.
 	Long bool
+	// Deadline is a Writes verb's own deadline, for a run the caller knows is slow, such as a clone
+	// or a worktree add of a large repository: from 10 seconds to MaxDeadline, and shortened as
+	// WithDeadline shortens every run, to Deadline times the Git's deadline over 10 seconds. Zero
+	// is the Git's deadline, twelve times it for a Long verb. A run with a Deadline that is ended,
+	// at its deadline or by its context, is given a grace of 5 seconds where proc holds one (on
+	// Unix): git is sent SIGTERM and has that long to remove its locks, and a clone its half-made
+	// folder, before it is killed. Where proc holds none (on Windows, for a run without a terminal)
+	// it is killed at once, as every other run is.
+	Deadline time.Duration
 	// Bare is the caller saying the folder is a bare repository: the run's GIT_DIR is its folder,
 	// so git never takes one from a tree's text. Without Bare, a folder holding a bare
 	// repository's files is no repository to git (safe.bareRepository=explicit), and no
@@ -465,6 +477,9 @@ func held(v Verb) error {
 	if v.Max < 1 || v.Max > maxListing+blobHeader {
 		return refuse(fmt.Sprintf("the cap %d is outside 1 to %d", v.Max, maxListing+blobHeader))
 	}
+	if why := deadlineHeld(v); why != "" {
+		return refuse(why)
+	}
 	if why := transportsHeld(v); why != "" {
 		return refuse(why)
 	}
@@ -493,6 +508,24 @@ func held(v Verb) error {
 		}
 	}
 	return nil
+}
+
+// MaxDeadline is the longest Deadline a Verb may have: a clone of a large repository's time.
+const MaxDeadline = 15 * time.Minute
+
+// deadlineHeld is why v's Deadline breaks Verb's rules, or "" when it does not.
+func deadlineHeld(v Verb) string {
+	switch {
+	case v.Deadline == 0:
+		return ""
+	case !v.Writes:
+		return "a Deadline is a Writes verb's alone"
+	case v.Long:
+		return "a Long verb takes no Deadline"
+	case v.Deadline < deadline || v.Deadline > MaxDeadline:
+		return fmt.Sprintf("the Deadline %s is outside %s to %s", v.Deadline, deadline, MaxDeadline)
+	}
+	return ""
 }
 
 // transportsHeld is why v's Transports break Verb's rules, or "" when they do not.

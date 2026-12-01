@@ -180,7 +180,12 @@ Each run is:
   GIT_INDEX_FILE for an Index verb; GIT_DIR the folder for a Bare verb; then Input.Env;
 - through proc.Run, in a process tree of its own that is killed whole when the run ends, with a
   deadline (10 s, or what WithDeadline sets, and twelve times it for a Long verb), stdout capped at
-  the verb's Max and stderr at 4 KiB.
+  the verb's Max and stderr at 4 KiB. A Writes verb that is not Long may set its own Deadline, from
+  10 s to MaxDeadline (15 minutes), for a clone or a worktree add of a large repository; WithDeadline
+  shortens it too, to the Deadline times WithDeadline's value over 10 s. A Deadline run that is
+  ended is given 5 s between SIGTERM and the kill where proc holds a grace (Unix), so git removes its
+  locks and a clone its half-made folder; on Windows, where proc holds none for a run without a
+  terminal, it is killed at once, as every other run is.
 
 What git printed past a cap is ErrPastCap, never the output cut short; a run past its deadline is
 ErrDeadline; an exit other than 0 is an *Exited, whose text quotes git's stderr.
@@ -435,6 +440,9 @@ its error.
 | A version git does not print, or a version or promisor read that fails, is Failed, and no verb that reads objects runs | TestAVersionGitDoesNotPrintIsFailed, TestAPromisorReadThatFailsIsFailed | parseVersion takes `2.47` | `<line>: <nil>, want *Failed` |
 | A hung git ends at the deadline | TestAHungGitEndsAtTheDeadline | the Timeout is not passed to proc | the test times out |
 | A verb whose Transports names file, on a git below the first fixed release of its line (2.38 and before, 2.39.3, 2.43.3, 2.44.0, 2.45.0 and the rest, Apple's and Windows' builds among them), is NotReady, FileTransport, naming the version and the fixed releases, with `git version` alone run, for a file:// remote, a local path and an https one; on a fixed release it runs; a verb whose Transports names https alone runs on every one | TestAFileTransportRunsOnlyOnAGitWithTheLocalFetchFix | fileReady answers nil; Run does not call fileReady; the 2.39 floor at 2.39.3 | `git 2.30.9, an https remote, Transports file: <nil>, want a *NotReady, FileTransport, found "2.30.9"`; `git 2.30.9, a file:// remote, Transports file: <nil>, want ...`; `git 2.39.3, a file:// remote, Transports file: <nil>, want a *NotReady, FileTransport, found "2.39.3"` |
+| A Deadline is the run's deadline, shortened by WithDeadline | TestADeadlineVerbEndsAtItsDeadlineScaled | start takes the Git's deadline for a Deadline verb | `a hung git under Deadline 5m and WithDeadline(100ms) ended after 155.351834ms, want from 3s and well before 120s` |
+| A Deadline is a Writes verb's alone, not a Long verb's, and from 10 s to MaxDeadline | TestADeadlineOutOfBoundsStartsNothing | held skips deadlineHeld | `a Deadline of 1m without Writes: <nil>, want ErrUnknownVerb` and `the observer saw 1 runs, want none` |
+| A Deadline run ended at its deadline is sent SIGTERM and given its grace where proc holds one | TestADeadlineVerbIsGivenItsStopGrace | start runs a Deadline verb with no Grace | `a Deadline run, grace held here true: the git's SIGTERM mark written false, want true` |
 | Output past a cap is ErrPastCap | TestAGitThatPrintsPastItsCapFails | result returns the cut stdout | `stdout past the cap: 1024 bytes, <nil>` |
 | git's stderr is quoted in an error | TestAnExitIsExitedWithGitsWordsQuoted | Exited.Error prints %s | `the error carries git's words as "...\x1b..."` |
 | The prefix comes after the verb's -c pairs, hooksPath and every hook event off on a write | TestTheArgvIsThePrefixThenTheVerb | prefix drops --no-replace-objects | `git was run with [...], want [...]` |
