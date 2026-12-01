@@ -122,6 +122,17 @@ gragas' own cache, never a tree from a pull request. A caller that did not write
 as one whose clone others can write, reads its program keys with Programs, below, and refuses the
 fetch or the checkout on one; gitrun holds no key the more for it.
 
+A verb whose Transports names `file` runs only on a git with the fix for a local fetch or clone:
+2.39.4, 2.40.2, 2.41.1, 2.42.2, 2.43.4, 2.44.1 or 2.45.1 or later on its line, or 2.46 or later, as
+git's own release notes for each give it (`Documentation/RelNotes/<version>.txt` in git's
+repository). A git without it runs upload-pack in the repository fetched from and reads that
+repository's configuration whoever owns it, so a partial clone there can fetch lazily and run its
+hooks, out of reach of every pin above. On any other git the verb is a `*NotReady`, FileTransport,
+naming the version found and the fixed releases, with `git version` alone run. 2.38 has no fixed
+release, so all of it is refused. The check keys on the transport, as GIT_ALLOW_PROTOCOL does, not
+on the remote's words: a remote's name, or a `url.<base>.insteadOf`, can make any remote a local
+path. A verb whose Transports names no `file` runs on any git.
+
 The format check is not the guard against a signature's program: the pins of the gpg programs
 below are, and the check refuses the forms it can name.
 
@@ -439,6 +450,7 @@ its error.
 | WorkObjects runs past the hook read on 2.54 and 2.56 in a repository naming a hook; a caller's verb of its words is refused | TestWorkObjectsRunsPastTheHookRead | verbWork without noHook | `"git version 2.54.0\n": WorkObjects the configuration names a hook (...), the runs ["config-hooks" "version"], want its hash-object run and no hook read` |
 | A version git does not print, or a version or promisor read that fails, is Failed, and no verb that reads objects runs | TestAVersionGitDoesNotPrintIsFailed, TestAPromisorReadThatFailsIsFailed | parseVersion takes `2.47` | `<line>: <nil>, want *Failed` |
 | A hung git ends at the deadline | TestAHungGitEndsAtTheDeadline | the Timeout is not passed to proc | the test times out |
+| A verb whose Transports names file, on a git below the first fixed release of its line (2.38 and before, 2.39.3, 2.43.3, 2.44.0, 2.45.0 and the rest, Apple's and Windows' builds among them), is NotReady, FileTransport, naming the version and the fixed releases, with `git version` alone run, for a file:// remote, a local path and an https one; on a fixed release it runs; a verb whose Transports names https alone runs on every one | TestAFileTransportRunsOnlyOnAGitWithTheLocalFetchFix | fileReady answers nil; Run does not call fileReady; the 2.39 floor at 2.39.3 | `git 2.30.9, an https remote, Transports file: <nil>, want a *NotReady, FileTransport, found "2.30.9"`; `git 2.30.9, a file:// remote, Transports file: <nil>, want ...`; `git 2.39.3, a file:// remote, Transports file: <nil>, want a *NotReady, FileTransport, found "2.39.3"` |
 | A Deadline is the run's deadline, shortened by WithDeadline | TestADeadlineVerbEndsAtItsDeadlineScaled | start takes the Git's deadline for a Deadline verb | `a hung git under Deadline 5m and WithDeadline(100ms) ended after 155.351834ms, want from 3s and well before 120s` |
 | A Deadline is a Writes verb's alone, not a Long verb's, and from 10 s to MaxDeadline | TestADeadlineOutOfBoundsStartsNothing | held skips deadlineHeld | `a Deadline of 1m without Writes: <nil>, want ErrUnknownVerb` and `the observer saw 1 runs, want none` |
 | A Deadline run ended at its deadline is sent SIGTERM and given its grace where proc holds one | TestADeadlineVerbIsGivenItsStopGrace | start runs a Deadline verb with no Grace | `a Deadline run, grace held here true: the git's SIGTERM mark written false, want true` |

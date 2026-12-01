@@ -21,7 +21,9 @@ import (
 // that is no Path (ErrBadPath), an Input the verb does not take or values that do not fit its slots
 // (ErrSlots), and a value its slot does not take (ErrValue); a WithCheck error is answered as the
 // check gave it. An Objects verb runs only once Ready is nil in dir, and answers Ready's error
-// otherwise. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
+// otherwise. A verb whose Transports names file runs only on a git with the fix for a local fetch
+// or clone, read by its version first, and is a *NotReady, FileTransport, on any other, having run
+// nothing else. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
 // nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
@@ -73,6 +75,9 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 	if err != nil {
 		return nil, err
 	}
+	if err := g.fileReady(ctx, path, dir, v); err != nil {
+		return nil, err
+	}
 	if rest[i] == "init" && g.home != nil && !v.NoAccount && !v.NoHome && in.Home == (Value{}) {
 		if in.branch, err = g.homeBranch(ctx, path, dir); err != nil {
 			return nil, err
@@ -83,15 +88,25 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 			return nil, err
 		}
 	}
-	noLazy := false
-	if v.Objects {
-		b, err := g.ready(ctx, path, dir, v.Bare)
-		if err != nil {
-			return nil, err
-		}
-		noLazy = b == bandNoLazy
+	noLazy, err := g.noLazyFetch(ctx, path, dir, v)
+	if err != nil {
+		return nil, err
 	}
 	return g.start(ctx, path, dir, v, in, argv(v, in, rest, noLazy))
+}
+
+// noLazyFetch says whether a run of v at dir takes --no-lazy-fetch: v reads objects and ready finds
+// the git at path in bandNoLazy. A verb that reads objects runs only once ready allows it; one that
+// reads none asks ready nothing.
+func (g *Git) noLazyFetch(ctx context.Context, path, dir string, v Verb) (bool, error) {
+	if !v.Objects {
+		return false, nil
+	}
+	b, err := g.ready(ctx, path, dir, v.Bare)
+	if err != nil {
+		return false, err
+	}
+	return b == bandNoLazy, nil
 }
 
 // own runs one of gitrun's own verbs, which take no value, no input and read no object, at path,
