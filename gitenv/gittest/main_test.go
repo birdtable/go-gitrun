@@ -11,6 +11,9 @@ import (
 // TestMain starts the tests from the environment testkit.Main makes: no GIT_ variable, no setting of
 // the person's, and the home, temp and XDG_ folders beneath one removed after the run.
 func TestMain(m *testing.M) {
+	if code, ok := standIn(); ok { // a copy of this binary run as git, by TestASecondPairRunsNoGit
+		os.Exit(code)
+	}
 	// go-gitrun's policy: a go a test starts reads no workspace. testkit pins none, so it is set here and kept.
 	if err := os.Setenv("GOWORK", "off"); err != nil {
 		panic(err)
