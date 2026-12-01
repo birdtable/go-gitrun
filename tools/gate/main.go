@@ -4,22 +4,20 @@
 //
 //	go -C tools/gate run . -top <the repository's top> <step> [arguments]
 //
-// and its steps are lint, layers, test-short and notice-check, each the member of that name;
+// and its steps are lint, layers and notice-check, each the member of that name;
 // lint-gate and build, the gate-lint member and
 // the build member's build of the gate itself; and budget, each tier's budget step (budget.go says
 // how). A step's exit is 0 when it holds, 1 when it does not or could not finish, or when a line it
 // wrote was not written, and 2 for arguments it does not take. It is a module of its own, as the
-// tools are, so that go-gitrun's go.mod, its layer rows and task size leave it out; the push tier's
-// gate-vet, build and gate-lint members read it for each system as vet, build and lint read the
+// tools are, so that go-gitrun's go.mod, its layer rows and task size leave it out; the release tier's
+// and CI's gate-vet, build and gate-lint members read it for each system as vet, build and lint read the
 // module, by the top's .golangci.yml. Its own test is task taskfile's: Taskfile.yml calls Go, by
 // go-testkit's taskfile check.
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,8 +25,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -51,7 +47,6 @@ func steps() map[string]step {
 		"lint":         lintStep,
 		"lint-gate":    lintGateStep,
 		"layers":       layersStep,
-		"test-short":   testShortStep,
 		"notice-check": noticeStep,
 		"build":        buildStep,
 		"budget":       budgetStep,
@@ -134,7 +129,7 @@ func runStep(ctx context.Context, all map[string]step, args []string, stdout, st
 		args = args[2:]
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "gate: a step is the first argument: lint, layers, test-short, notice-check, lint-gate, build or budget")
+		fmt.Fprintln(stderr, "gate: a step is the first argument: lint, layers, notice-check, lint-gate, build or budget")
 		return 2
 	}
 	s, ok := all[args[0]]
@@ -292,131 +287,6 @@ func buildStep(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	fmt.Fprintf(stdout, "build %s: built for %s\n", gateDir, strings.Join(targets, ", "))
-	return nil
-}
-
-// goraceTests is GORACE for the tests: atexit_sleep_ms=0 after whatever the caller's GORACE holds,
-// since the tests start their race-built binary as their helpers, and each helper's exit would
-// otherwise be held a second.
-func goraceTests() string {
-	if g := os.Getenv("GORACE"); g != "" {
-		return g + " atexit_sleep_ms=0"
-	}
-	return "atexit_sleep_ms=0"
-}
-
-// event is the part of one line of go test's JSON a step reads.
-type event struct {
-	Action  string
-	Package string
-	Test    string
-	Output  string
-}
-
-// key is a test by package and name.
-type key struct{ pkg, test string }
-
-func (k key) String() string { return k.pkg + " " + k.test }
-
-// events reads go test's JSON, one event a line. A line that is not an event stops it: gotestsum
-// wrote the file, so a line it could not have written means the file is not what the step reads.
-func events(r io.Reader) ([]event, error) {
-	var evs []event
-	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for n := 1; sc.Scan(); n++ {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		var e event
-		if err := json.Unmarshal(line, &e); err != nil {
-			return nil, fmt.Errorf("line %d of go test's JSON: %w", n, err)
-		}
-		evs = append(evs, e)
-	}
-	return evs, sc.Err()
-}
-
-// releaseTier is the line a test prints, through t.Skip, to say it runs in the release tier: its
-// file and line as testing writes them, then "release tier: ".
-var releaseTier = regexp.MustCompile(`^    [^"]*_test\.go:[0-9]+: release tier: `)
-
-// skipped is each test that skipped, by package and name, sorted. With marked, only the ones whose
-// own output holds no line that says it runs in the release tier.
-func skipped(evs []event, marked bool) []key {
-	skip := map[key]bool{}
-	said := map[key]bool{}
-	for _, e := range evs {
-		if e.Test == "" {
-			continue
-		}
-		k := key{e.Package, e.Test}
-		switch e.Action {
-		case "skip":
-			skip[k] = true
-		case "output":
-			if releaseTier.MatchString(e.Output) {
-				said[k] = true
-			}
-		}
-	}
-	var out []key
-	for k := range skip {
-		if !marked || !said[k] {
-			out = append(out, k)
-		}
-	}
-	slices.SortFunc(out, func(a, b key) int { return strings.Compare(a.String(), b.String()) })
-	return out
-}
-
-// gotestsum runs gotestsum, pinned in tools/gotestsum.mod, with its JSON in a folder of the system's
-// temporary folder, never the module, as a file the run writes in the module's tree changes what the
-// tests read and go test then runs their packages again. prefix comes before go tool, and args are
-// go test's. It gives the JSON's events once the run has passed.
-func gotestsum(ctx context.Context, stdout, stderr io.Writer, prefix []string, args ...string) ([]event, error) {
-	dir, err := os.MkdirTemp("", "go-gitrun-gate-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil {
-			fmt.Fprintf(stderr, "gate: the tests' folder is left behind: %v\n", err)
-		}
-	}()
-	f := filepath.Join(dir, "tests.json")
-	argv := append(slices.Clone(prefix), "go", "tool", "-modfile=tools/gotestsum.mod", "gotestsum", "--format", "testname", "--jsonfile", f, "--")
-	argv = append(argv, args...)
-	c := command(ctx, []string{"CGO_ENABLED=1", "GORACE=" + goraceTests()}, argv[0], argv[1:]...)
-	c.Stdout, c.Stderr = child(stdout), child(stderr)
-	if err := c.Run(); err != nil {
-		return nil, errRed
-	}
-	j, err := os.ReadFile(filepath.Clean(f))
-	if err != nil {
-		return nil, err
-	}
-	return events(bytes.NewReader(j))
-}
-
-// testShortStep is the push tier's suite, -race and -short, from the test cache where nothing
-// changed. A skip passes only where the test's own output says it runs in the release tier.
-func testShortStep(ctx context.Context, args []string, stdout, stderr io.Writer) error {
-	if err := noArgs("test-short", args, stderr); err != nil {
-		return err
-	}
-	evs, err := gotestsum(ctx, stdout, stderr, nil, "-race", "-short", "./...")
-	if err != nil {
-		return err
-	}
-	if bad := skipped(evs, true); len(bad) != 0 {
-		fmt.Fprintln(stdout, "a test skipped that does not say it runs in the release tier; a skip is a failure here:")
-		for _, k := range bad {
-			fmt.Fprintln(stdout, k)
-		}
-		return errRed
-	}
 	return nil
 }
 

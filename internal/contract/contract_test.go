@@ -226,7 +226,7 @@ func scan(pkg, test string) (held, error) {
 }
 
 // unguardedSkips is where body calls a Skip, Skipf or SkipNow outside the body of an if whose
-// condition is testing.Short() alone: that skip is the push tier's -short run's, and the release
+// condition is testing.Short() alone: that skip is a -short run's, and the release
 // tier, which proves a tag, runs with no -short and fails on any skip. Any other condition is not
 // read, so a skip under it counts on every system the file builds for. A skip in a helper the test
 // calls is not seen here; the release tier's red on any skip holds that one.
