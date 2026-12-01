@@ -18,23 +18,31 @@ by `go tool` on first use, so nothing is installed on your machine.
 ```sh
 git clone https://github.com/birdtable/go-gitrun && cd go-gitrun
 go tool -modfile=tools/task.mod task hooks      # installs the git hooks
-go tool -modfile=tools/task.mod task pre-push   # build, lint, short tests, API check
+go tool -modfile=tools/task.mod task release    # every test and every check, as CI runs them
 ```
 
 `go tool -modfile=tools/task.mod task` lists every task. The three tiers:
 
 - `pre-commit` runs on each commit: formatting, vet, lint and the fastest tests.
-- `pre-push` runs on each push: the build for every system, the short tests, `task api`,
-  which holds the exported names to `api/`, and `task notice-check`, which holds `NOTICE` to the
-  modules of the build: a change to `go.mod` names its module in `NOTICE` too.
+- `pre-push` runs on each push and tests nothing: it is `hatch leak`, which checks what the push
+  would publish (a change to `hooks/`, private names and paths, secrets) and builds and vets the
+  changed packages.
 - `release` runs every test and every check, the module audit and licences among them.
+
+CI runs the tests with the race detector, `govulncheck`, lint, `task api` (which holds the exported
+names to `api/`), the size ceiling, the layers, `task notice-check` (which holds `NOTICE` to the
+modules of the build, so a change to `go.mod` names its module in `NOTICE` too) and the release
+tier's other checks, for Linux, macOS and Windows, for every pull request (`.github/workflows/test.yml`;
+`task ci` is its checks job). The tests run on each of the three; govulncheck and the checks run on
+Linux with `GOOS` set for each system, and the checks on Windows too.
 
 The tests run git itself, so you need git on your `PATH` too.
 
 ## Pull requests
 
 - Keep a pull request to one change, and say in its description what it changes and why.
-- Run `task pre-push` before you push. The hooks run it for you once `task hooks` is set up.
+- The hook runs `task pre-push`'s check on each push once `task hooks` is set up. A pull request
+  lands when CI is green on Linux, macOS and Windows.
 - `task hooks` makes git run the hooks in `hooks/` as the checked-out tree has them, so check out
   someone else's pull request only in a clone where `task hooks` hasn't run, or read it on GitHub.
 - A change a user would notice gets a changelog entry: `go tool -modfile=tools/changie.mod changie new`.

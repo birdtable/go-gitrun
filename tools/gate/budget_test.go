@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,10 +17,10 @@ import (
 func TestBudgetRefusesATierStepOrRunItDoesNotKnow(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{
-		{"budget"}, {"budget", "pre-commit"}, {"budget", "nope", "start", "1"}, {"budget", "", "cpu"},
+		{"budget"}, {"budget", "pre-commit"}, {"budget", "nope", "start", "1"}, {"budget", "", "start", "1"},
 		{"budget", "pre-commit", "stop", "1"}, {"budget", "pre-commit", "start"}, {"budget", "release", "end"},
 		{"budget", "pre-commit", "start", "0"}, {"budget", "pre-commit", "start", "012"}, {"budget", "pre-commit", "start", "x1"},
-		{"budget", "pre-commit", "end", "-1"}, {"budget", "pre-commit", "start", "1", "2"}, {"budget", "pre-push", "cpu", "1"},
+		{"budget", "pre-commit", "end", "-1"}, {"budget", "pre-commit", "start", "1", "2"}, {"budget", "pre-push", "start", "1"}, {"budget", "pre-commit", "cpu"},
 		{"budget", "pre-commit", "start", "1 2"}, {"budget", "pre-commit", "end", "../1"}, {"budget", "pre-commit", "start", "18446744073709551616"},
 	} {
 		var out, errs bytes.Buffer
@@ -32,7 +31,8 @@ func TestBudgetRefusesATierStepOrRunItDoesNotKnow(t *testing.T) {
 }
 
 // What it costs when this fails: a tier is held to another kind of host's budget, a release session
-// goes unheld, or a hosted runner, whose job's timeout holds it, fails on a session's budget.
+// goes unheld, or a hosted runner, whose job's timeout holds it, fails on a session's budget or, as a
+// hosted macOS runner is darwin-arm64, on the named host's.
 func TestEndRowIsTheHostsOwn(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -42,7 +42,10 @@ func TestEndRowIsTheHostsOwn(t *testing.T) {
 	}{
 		{"pre-commit", "darwin-arm64", false, "pre-commit-budget"},
 		{"release", "darwin-arm64", false, "release-budget"},
-		{"release", "darwin-arm64", true, "release-budget"},
+		{"release", "darwin-arm64", true, ""},
+		{"pre-commit", "darwin-arm64", true, ""},
+		{"pre-push", "darwin-arm64", true, ""},
+		{"release", "linux-arm64", true, ""},
 		{"release", "linux-amd64", false, "release-budget-session"},
 		{"release", "windows-amd64", false, "release-budget-session"},
 		{"release", "linux-amd64", true, ""},
@@ -105,12 +108,12 @@ func TestFileHostWantsOneHostLine(t *testing.T) {
 	}
 }
 
-// budgets writes a budgets.yaml for the darwin-arm64 host with every wall row at wall seconds and the
-// push tier's CPU row at cpu seconds, and gives its path.
-func budgets(t *testing.T, wall, cpu int) string {
+// budgets writes a budgets.yaml for the darwin-arm64 host with every row at wall seconds, and gives
+// its path.
+func budgets(t *testing.T, wall int) string {
 	t.Helper()
 	f := filepath.Join(t.TempDir(), "budgets.yaml")
-	data := fmt.Sprintf("# a test's\nhost: darwin-arm64\npre-commit-budget: %[1]d\npre-push-budget: %[1]d\nrelease-budget: %[1]d\nrelease-budget-session: %[1]d\npre-push-cpu_limit: %[2]d\n", wall, cpu)
+	data := fmt.Sprintf("# a test's\nhost: darwin-arm64\npre-commit-budget: %[1]d\nrelease-budget: %[1]d\nrelease-budget-session: %[1]d\n", wall)
 	if err := os.WriteFile(f, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +121,7 @@ func budgets(t *testing.T, wall, cpu int) string {
 }
 
 // testBudgeter is a budgeter on host at the repository's top, with budgets as its budgets.yaml,
-// starts in a folder of its own, and `go env GOOS` as every tier's members.
+// and starts in a folder of its own.
 func testBudgeter(t *testing.T, host string, hosted bool, budgets string) (*budgeter, *bytes.Buffer, *bytes.Buffer) {
 	t.Helper()
 	var out, errs bytes.Buffer
@@ -128,7 +131,6 @@ func testBudgeter(t *testing.T, host string, hosted bool, budgets string) (*budg
 		starts:  t.TempDir(),
 		host:    host,
 		hosted:  hosted,
-		members: func(string) []string { return []string{"go", "env", "GOOS"} },
 		now:     time.Now,
 		stdout:  &out,
 		stderr:  &errs,
@@ -151,12 +153,17 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 		{"release", "linux-amd64", false, "release-budget-session"},
 		{"release", "windows-amd64", false, "release-budget-session"},
 		{"release", "linux-amd64", true, ""},
+		{"release", "darwin-arm64", true, ""},
+		{"pre-commit", "darwin-arm64", true, ""},
 		{"pre-commit", "windows-amd64", false, ""},
 	} {
 		for _, limit := range []int{1, 100} {
 			t.Run(fmt.Sprintf("%s-%s-hosted-%v-%d", c.tier, c.host, c.hosted, limit), func(t *testing.T) {
 				t.Parallel()
-				b, out, errs := testBudgeter(t, c.host, c.hosted, budgets(t, limit, 100))
+				b, out, errs := testBudgeter(t, c.host, c.hosted, budgets(t, limit))
+				// As start does, read the load first, so hatch's first build, cold on a hosted runner,
+				// is not inside the 5 seconds timed.
+				b.load(context.Background())
 				f := filepath.Join(b.starts, c.tier+".7")
 				if err := os.WriteFile(f, fmt.Appendf(nil, "%d\n", time.Now().Unix()-5), 0o600); err != nil {
 					t.Fatal(err)
@@ -166,8 +173,8 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 				if red != errors.Is(err, errRed) || (!red && err != nil) {
 					t.Errorf("end is %v, and want red %v: %s%s", err, red, out, errs)
 				}
-				if c.row == "" && !strings.Contains(out.String(), "no budget for this kind of host ("+c.host+")") {
-					t.Errorf("end on %s printed %q, and want the time with no budget", c.host, out)
+				if c.row == "" && !strings.Contains(out.String(), noBudgetLine(c.host, c.hosted)) {
+					t.Errorf("end on %s, hosted %v, printed %q, and want the time with no budget: %q", c.host, c.hosted, out, noBudgetLine(c.host, c.hosted))
 				}
 				if c.row != "" && !strings.Contains(out.String()+errs.String(), c.row) {
 					t.Errorf("end on %s printed %s%s, and want row %s", c.host, out, errs, c.row)
@@ -187,7 +194,7 @@ func TestBudgetEndIsRedOverTheBudgetAndGreenInside(t *testing.T) {
 // read, passes on no time at all.
 func TestBudgetEndWithNoStartIsRed(t *testing.T) {
 	t.Parallel()
-	b, out, errs := testBudgeter(t, "darwin-arm64", false, budgets(t, 100, 100))
+	b, out, errs := testBudgeter(t, "darwin-arm64", false, budgets(t, 100))
 	if err := b.run(context.Background(), []string{"pre-commit", "end", "7"}); !errors.Is(err, errRed) || !strings.Contains(errs.String(), "has no start to time from") {
 		t.Errorf("end with no start is %v, and want red: %s%s", err, out, errs)
 	}
@@ -203,7 +210,7 @@ func TestBudgetEndWithNoStartIsRed(t *testing.T) {
 // What it costs when this fails: start writes a start end cannot read, or one in another run's file.
 func TestBudgetStartWritesTheRunsOwnStart(t *testing.T) {
 	t.Parallel()
-	b, out, errs := testBudgeter(t, "darwin-arm64", false, budgets(t, 100, 100))
+	b, out, errs := testBudgeter(t, "darwin-arm64", false, budgets(t, 100))
 	b.starts = filepath.Join(b.starts, "budget")
 	before := time.Now().Unix()
 	if err := b.run(context.Background(), []string{"release", "start", "42"}); err != nil {
@@ -219,39 +226,11 @@ func TestBudgetStartWritesTheRunsOwnStart(t *testing.T) {
 	}
 }
 
-// What it costs when this fails: a push over its CPU row passes, one under it fails, or a red says
-// nothing of a cold build cache. Each row is a real hatch budget --cpu over `go env GOOS`, against a
-// CPU row of 0 and of 100; on a kind of host with no row the members run alone.
-func TestBudgetCPUIsRedOverItsRowAndNamesAColdCache(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		host  string
-		limit int
-		red   bool
-	}{
-		{"darwin-arm64", 0, true},
-		{"darwin-arm64", 100, false},
-		{"linux-amd64", 0, false},
-		{"windows-amd64", 0, false},
-	} {
-		t.Run(c.host+"-"+strconv.Itoa(c.limit), func(t *testing.T) {
-			t.Parallel()
-			b, out, errs := testBudgeter(t, c.host, false, budgets(t, 10, c.limit))
-			err := b.run(context.Background(), []string{"pre-push", "cpu"})
-			if c.red != errors.Is(err, errRed) || (!c.red && err != nil) {
-				t.Errorf("cpu is %v, and want red %v: %s%s", err, c.red, out, errs)
-			}
-			if got := strings.Contains(errs.String(), "a cold build cache can explain it"); got != c.red {
-				t.Errorf("cpu named a cold cache %v, and want %v: %s", got, c.red, errs)
-			}
-			if c.host != "darwin-arm64" && !strings.Contains(out.String(), "no budget for this kind of host ("+c.host+")") {
-				t.Errorf("cpu on %s printed %q, and want the time with no budget", c.host, out)
-			}
-		})
+// noBudgetLine is what a step that applied no row prints of why, written out here, not taken from
+// the step: on a hosted runner, that it is one; elsewhere, the kind of host.
+func noBudgetLine(host string, hosted bool) string {
+	if hosted {
+		return "no budget on a hosted runner (GITHUB_ACTIONS is set)"
 	}
-	b, out, errs := testBudgeter(t, "linux-amd64", false, budgets(t, 10, 100))
-	b.members = func(string) []string { return []string{"go", "nope"} }
-	if err := b.run(context.Background(), []string{"pre-push", "cpu"}); !errors.Is(err, errRed) {
-		t.Errorf("cpu with failing members on a host with no budget is %v, and want red: %s%s", err, out, errs)
-	}
+	return "no budget for this kind of host (" + host + ")"
 }
