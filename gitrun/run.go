@@ -88,15 +88,25 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 			return nil, err
 		}
 	}
-	noLazy := false
-	if v.Objects {
-		b, err := g.ready(ctx, path, dir, v.Bare)
-		if err != nil {
-			return nil, err
-		}
-		noLazy = b == bandNoLazy
+	noLazy, err := g.noLazyFetch(ctx, path, dir, v)
+	if err != nil {
+		return nil, err
 	}
 	return g.start(ctx, path, dir, v, in, argv(v, in, rest, noLazy))
+}
+
+// noLazyFetch says whether a run of v at dir takes --no-lazy-fetch: v reads objects and ready finds
+// the git at path in bandNoLazy. A verb that reads objects runs only once ready allows it; one that
+// reads none asks ready nothing.
+func (g *Git) noLazyFetch(ctx context.Context, path, dir string, v Verb) (bool, error) {
+	if !v.Objects {
+		return false, nil
+	}
+	b, err := g.ready(ctx, path, dir, v.Bare)
+	if err != nil {
+		return false, err
+	}
+	return b == bandNoLazy, nil
 }
 
 // own runs one of gitrun's own verbs, which take no value, no input and read no object, at path,
