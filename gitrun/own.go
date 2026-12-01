@@ -6,7 +6,7 @@ package gitrun
 // its object name.
 
 // verbWho reads user.name and user.email, NUL-separated (-z), so a value holds no line that reads
-// as another key. It is one of the config verbs that run without Writes (ownConfig).
+// as another key. It is one of the config verbs that run without Writes (closed).
 func verbWho() Verb {
 	return Verb{Name: "config-identity", Args: words("config", "-z", "--get-regexp", `^user\.(name|email)$`), Max: maxStdout}
 }
@@ -135,4 +135,43 @@ func verbCommits() Verb {
 // without the hook read, on every git Ready passes.
 func verbWork() Verb {
 	return Verb{Name: "work-objects", Args: words("hash-object", "--no-filters", "--stdin-paths"), Max: maxListing, Stdin: true, Writes: true, noHook: true}
+}
+
+// verbChanged lists the paths that differ between two commits' trees, every folder down (-r),
+// NUL-ended, a rename as its two paths (--no-renames). --name-only prints no content, and
+// --no-ext-diff and --no-textconv keep it so: no program the repository names runs. It is one of
+// the closed verbs: diff-tree runs no other way (form).
+func verbChanged() Verb {
+	return Verb{
+		Name:    "changed-paths",
+		Args:    append(words("diff-tree", "-r", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--no-textconv", "--end-of-options"), Slot(OID()), Slot(OID())),
+		Max:     maxListing,
+		Objects: true,
+	}
+}
+
+// verbBlame names, for each line of a file in a commit, the commit that last changed it, each line
+// with its full header (--line-porcelain). --no-textconv reads the file as stored, so no program
+// the repository's attributes name runs; an empty --ignore-revs-file= drops blame.ignoreRevsFile's.
+// blame takes no --end-of-options before its --, so the commit is an OID slot, which no - starts,
+// and the path a slot after --. It is one of the closed verbs: blame runs no other way (form).
+func verbBlame() Verb {
+	return Verb{
+		Name:    "blame-lines",
+		Args:    append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(treePath())),
+		Max:     maxListing,
+		Objects: true,
+	}
+}
+
+// verbWorktrees lists the repository's work trees, NUL-ended. It is one of the closed verbs: a
+// caller's worktree is add or move (form).
+func verbWorktrees() Verb {
+	return Verb{Name: "worktree-list", Args: words("worktree", "list", "--porcelain", "-z"), Max: maxListing}
+}
+
+// verbRemoteURLs reads every remote's url, NUL-separated (-z). It is one of the config verbs that
+// run without Writes (closed).
+func verbRemoteURLs() Verb {
+	return Verb{Name: "config-remote-urls", Args: words("config", "-z", "--get-regexp", `^remote\..+\.url$`), Max: maxStdout}
 }

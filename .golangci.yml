@@ -302,11 +302,22 @@ linters:
         # gitenv and every other package keep no import of it, and a caller of them builds none. Its files are inline, never a list, so the layers task reads none of them as
         # layers-no-row's. task layers holds it red on the planted import of gate/layers/testdata/gitenv,
         # and the planted gitrun takes go-files with no want.
+        # Its one exception is files-gittest's: gitenv/gittest, a package for tests only, copies a tree
+        # with go-files' filestest, a package for tests only, and imports nothing else of go-files.
         files-gitrun:
-          files: ["$all", "!**/gitrun/*.go"]
+          files: ["$all", "!**/gitrun/*.go", "!**/gitenv/gittest/*.go"]
           deny:
             - pkg: github.com/birdtable/go-files
               desc: "files-gitrun: go-files is imported by gitrun alone, so proc and gitenv keep no import of it"
+        # files-gittest: task layers holds it red on the planted import of go-files' confine in
+        # gate/layers/testdata/gitenv/gittest, and the planted filestest beside it takes no want.
+        files-gittest:
+          files: ["**/gitenv/gittest/*.go"]
+          list-mode: lax
+          allow: [github.com/birdtable/go-files/filestest$]
+          deny:
+            - pkg: github.com/birdtable/go-files
+              desc: "files-gittest: gitenv/gittest imports go-files' filestest alone, a package for tests only as it is"
 
     dupl:
       threshold: 60 # code.duplication.1

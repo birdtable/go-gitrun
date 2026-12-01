@@ -28,11 +28,23 @@ import (
 // read checks a signature with whatever program the repository names.
 func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	t.Parallel()
+	// a subcommand with a caller's form runs in it; diff-tree and blame have none, and their
+	// closed verbs are their readers' tests'
+	forms := map[string][]Arg{
+		"clone":    append(words("clone", "--", "x"), Slot(Path())),
+		"worktree": append(words("worktree", "add", "--"), Slot(Path())),
+		"merge":    words("merge", "--ff-only"),
+	}
 	var refused []Verb
 	for _, sub := range subcommands() {
-		if !slices.Contains(reads(), sub) {
-			refused = append(refused, Verb{Name: sub, Args: words(sub), Max: maxStdout})
+		if sub == "diff-tree" || sub == "blame" || slices.Contains(reads(), sub) {
+			continue
 		}
+		args, ok := forms[sub]
+		if !ok {
+			args = words(sub)
+		}
+		refused = append(refused, Verb{Name: sub, Args: args, Max: maxStdout})
 	}
 	verb := func(sub string, args ...Arg) Verb {
 		return Verb{Name: sub, Args: append([]Arg{Word(sub)}, args...), Max: maxStdout}
@@ -42,6 +54,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("config", Word("--type=bool"), Word("a.b"), Word("true"), Word("--get")),
 		verb("config", Word("a.b"), Word("c"), Word("--get")),
 		verb("config", Word("--list")),
+		verb("config", Word("--list"), Word("--show-scope")),
+		verb("config", Word("--list"), Word("--show-scope"), Word("-z"), Word("a.b"), Word("c")),
+		verb("config", Word("--list"), Word("--show-scope"), Joined("-z", Rev())),
 		verb("config", Word("--get"), Word("a.b")),
 		verb("config", Word("-z"), Word("--get-regexp"), Word(`^user\.`)),
 		verb("config", Word("-z"), Word("--get-regexp"), Word(`^(extensions\.partialclone|remote\..+\.(promisor|partialclonefilter))$`), Word("x")),
@@ -78,6 +93,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	)
 	allowed := []Verb{
 		{Name: "config-promisor", Args: verbPromisor().Args, Max: maxStdout},
+		{Name: "config-programs", Args: verbPrograms().Args, Max: maxListing},
+		{Name: "config-remote-urls", Args: verbRemoteURLs().Args, Max: maxStdout},
+		{Name: "worktree-list", Args: verbWorktrees().Args, Max: maxStdout},
 		verb("rev-list", Word("--objects"), Word("--"), Slot(Rev())),
 		verb("rev-list", Joined("^", Rev())),
 		verb("rev-list", Word("--format=%H %P %g"), Word("HEAD")),

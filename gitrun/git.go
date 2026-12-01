@@ -80,7 +80,8 @@ func WithHome(dir string) Option {
 }
 
 // WithDeadline shortens the deadline of every run, 10 seconds without it, to d; a Long verb's is
-// twelve times d. New refuses a d that is not above 0 and at most 10 seconds.
+// twelve times d, and a verb with a Deadline has its Deadline times d over 10 seconds. New refuses a
+// d that is not above 0 and at most 10 seconds.
 func WithDeadline(d time.Duration) Option {
 	return func(o *options) { o.wait = d }
 }

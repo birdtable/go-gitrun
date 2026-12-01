@@ -132,11 +132,19 @@ const (
 	// empty folder: init reads a config or a commondir it finds there as the new repository's, and
 	// runs a hook it names.
 	InitGitDir
+	// NoRepository is a folder where git read no repository's configuration: none is there, a
+	// bare one is and was not read as Bare, or one another user owns is, whose files git does not
+	// read.
+	NoRepository
+	// FilterConfig is a repository whose own configuration defines a clean or process filter
+	// (filter.<driver>.clean or filter.<driver>.process), which git status runs for a path an
+	// attribute names it for, and no pin can take back.
+	FilterConfig
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
-// for TooOld, PartialClone and HookConfig, and the path found, for InitGitDir; Missing is the
-// configuration missing, for NoIdentity.
+// for TooOld, PartialClone and HookConfig, the path found, for InitGitDir, and the key found, for
+// FilterConfig; Missing is the configuration missing, for NoIdentity.
 type NotReady struct {
 	Reason  Reason
 	Found   string
@@ -161,11 +169,15 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the configuration names a hook (hook.<name>.command or hook.<name>.event), which git %q runs and no setting of gitrun's turns off", e.Found)
 	case InitGitDir:
 		return fmt.Sprintf("init's git dir %q is already there, and is no empty folder; init would read what it holds as the new repository's", e.Found)
+	case NoRepository:
+		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, or another user owns it"
+	case FilterConfig:
+		return fmt.Sprintf("the repository's configuration sets %q, a filter program git status would run and no setting of gitrun's turns off", e.Found)
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
 
-// Fix is a line that makes the repository or the machine ready: what to install, or what to type.
+// Fix is a line that makes the repository or the machine ready: what to install, or what to type, with no text the repository chose.
 func (e *NotReady) Fix() string {
 	switch e.Reason {
 	case TooOld:
@@ -182,6 +194,10 @@ func (e *NotReady) Fix() string {
 		return "run in the top folder of the repository, or run git init in this folder"
 	case MergeInProgress:
 		return "git merge --continue, or git merge --abort"
+	case NoRepository:
+		return "run on the work tree of a repository this user owns"
+	case FilterConfig:
+		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|process)$', and unset each local or worktree one in the file it names`
 	case NoIdentity:
 		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
 	}

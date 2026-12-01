@@ -11,9 +11,10 @@ anything starts and run the same way once they pass. There is no second path to 
 
 A Verb without Writes runs only a subcommand that, with the options the table names refused,
 writes nothing and runs no hook. This is a list of what is allowed, not of what is refused: every
-other subcommand on gitrun's list (init, fetch, config, hash-object, read-tree, update-index,
-write-tree, commit-tree, update-ref, tag) needs Writes, so one gitrun's list gains is held to
-Writes until it is shown to read.
+other subcommand on gitrun's list (init, fetch, clone, ls-remote, config, hash-object, read-tree,
+update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge) needs Writes, and
+diff-tree and blame run only as gitrun's own closed verbs, so one gitrun's list gains is held to
+Writes until it is shown to read ([How a subcommand joins the list](#how-a-subcommand-joins-the-list)).
 
 | Subcommand | Why it writes nothing without Writes |
 |---|---|
@@ -34,8 +35,13 @@ that checks a signature, `%G` in rev-list's or `%(signature` or `%(*signature` i
 or a slot's fixed text, and a value that writes one with its slot's fixed text is ErrValue. config is not on the list: git takes its action
 anywhere among its arguments, so `config -z a.b c --get` sets `a.b`, and no check of where its
 options stand tells a read from a write. A caller's config needs Writes; gitrun's own
-two config reads, the promisor read and Who's identity read, run without it as closed config verbs,
-each matched word for word.
+four config reads, the promisor read, Who's identity read, Programs' read of the program keys and
+RemoteURL's read of the remotes' urls, run without it as closed config verbs, each matched word
+for word, as do Worktrees' `worktree list --porcelain -z`, Changed's diff-tree and Blame's blame
+(the readers, below). A caller's own Run of one of
+them is no boundary: `config --list --show-scope -z` run by a caller answers every key and value,
+an extraHeader's token among them, as the caller could read the same files itself; what Programs
+takes out, it takes out of what it hands on.
 
 On every verb, with or without Writes:
 
@@ -54,20 +60,56 @@ On every verb, with or without Writes:
 - `--help`, `-h`, `help`, `--man`, `--web` and `--info` after the subcommand are refused, whole,
   cut short or at a slot a value could complete to one, since git turns `--help` into
   `git help`, which starts the man viewer the repository's configuration names;
-- a Verb takes a transport only when it is a fetch with Writes and names it in Transports (a
-  lower-case letter, then letters, digits, `+`, `.` or `-`, at most 32, and never `ext`); no other
-  run reaches a remote.
+- a Verb takes a transport only when it is a fetch, a clone or an ls-remote with Writes and names
+  it in Transports (a lower-case letter, then letters, digits, `+`, `.` or `-`, at most 32, and
+  never `ext`); no other run reaches a remote;
+- the new subcommands run only in their forms, and without the options refused for each, whole,
+  cut short, negated, with `=`, at a slot a value could complete to one, and, for a short option,
+  alone, in a cluster of one `-` or at a slot whose fixed text is one leading `-`:
+  - clone ends in its only `--`, the repository and a Path slot, the folder it makes; its
+    `--upload-pack` (`-u`), `--config` (`-c`), `--recurse-submodules`, `--recursive`,
+    `--template`, `--separate-git-dir` and `--bundle-uri` are refused: the first runs a program
+    of the caller's verb's choosing for the remote's end, the second sets a hook or a filter in
+    the new repository before its checkout, the next two clone and check out what a remote's
+    `.gitmodules` names, and the last three put a folder's config or a remote's bundle in. gitrun
+    adds `--template=` after clone, as after init. `--reference-if-able` is allowed;
+  - ls-remote's `--upload-pack` and `--exec`, its other name, are refused;
+  - a worktree's next word is `add` or `move`, and it ends in its only `--`, then a Path slot and
+    at most one more argument for add, or two Path slots for move: no `remove`, `prune`, `repair`
+    or `lock` runs, and a caller's `list` neither (Worktrees reads it);
+  - a merge's next word is `--ff-only`, so no option before it takes it as its value, and its
+    `--ff` (and so `--no-ff`), `--strategy` (`-s`), `--strategy-option` (`-X`), `--autostash`,
+    `--abort`, `--quit` and `--continue` are refused; gitrun adds `--no-autostash` after merge, over
+    `merge.autoStash`, so no stash is applied back through the repository's merge driver;
+  - diff-tree and blame run only as gitrun's own closed verbs, Changed's and Blame's, word for
+    word and slot kind for slot kind, with Writes or without.
 
-A Transports fetch runs none of the programs the repository's configuration could name for its
+A checkout, worktree add's, merge --ff-only's and clone's, writes the work tree through the filters
+the repository's attributes and configuration name (`filter.<driver>.clean`, `.smudge` and
+`.process`), which gitrun does not hold (the key table). A caller that runs worktree add or merge
+--ff-only in a clone whose configuration another program can write reads its program keys with
+Programs first, and refuses the verb on any key of Use UseCheckout.
+
+A Transports verb runs none of the programs the repository's configuration could name for its
 transport that gitrun can pin:
 
-- `--upload-pack=git-upload-pack` after `fetch`, over `remote.<name>.uploadpack` and
-  `remote.<url>.uploadpack` alike: a `-c` of the key would not win, since git takes the first
-  uploadpack it is given, the repository's, so the pin is fetch's own option, and a caller's `-c`
-  of a `remote.` key is refused;
+- `--upload-pack=git-upload-pack` after the subcommand, `fetch`, `clone` or `ls-remote`, over
+  `remote.<name>.uploadpack` and `remote.<url>.uploadpack` alike: a `-c` of the key would not win,
+  since git takes the first uploadpack it is given, the repository's, so the pin is the
+  subcommand's own option, and a caller's `-c` of a `remote.` key is refused;
 - `-c credential.helper=`, which empties git's list of helpers, `-c core.sshCommand=ssh` and
   `-c core.askPass=<null device>`, before the verb's own `-c` pairs, so a caller that needs a
   helper or an ssh command names it with its own `-c`, after the reset;
+- with Login, the account's own helpers, after the resets and before the verb's `-c` pairs:
+  before the run, gitrun reads each `credential.helper` and `credential.<url>.helper` key of the
+  account's global configuration, under WithHome, its includes not followed, and gives each back
+  as `-c <key>=<value>`, in git's order, so the account's helpers run and the repository's stay
+  reset. A Login verb on a Git made without WithHome, or with NoAccount, NoHome or Input.Home, is
+  ErrSlots; Login on a verb with no Transports is ErrUnknownVerb; an entry git prints with no
+  value, or a key that holds an `=` (a `-c` pair is cut at its first), is a `*Failed`, and no
+  run starts. The observer's Ran.Argv shows each such pair's key with no user or password, as
+  Programs answers it, and `<from the account>` for its value, which can hold a password; git's
+  own stderr, which an `*Exited` quotes, may still name a helper git cannot start;
 - GIT_ASKPASS and SSH_ASKPASS the null device, under gitenv's GIT_TERMINAL_PROMPT=0, so a prompt
   for a user name or a password runs nothing and fails.
 - GIT_PROXY_COMMAND empty, which git reads before any configuration and then takes no
@@ -76,7 +118,9 @@ transport that gitrun can pin:
 
 It cannot pin `url.<base>.insteadOf` and `pushInsteadOf`, which rewrite the address, or
 `credential.<url>.*`. A Transports verb is for a repository whose config the caller wrote, such as
-gragas' own cache, never a tree from a pull request.
+gragas' own cache, never a tree from a pull request. A caller that did not write the config, such
+as one whose clone others can write, reads its program keys with Programs, below, and refuses the
+fetch or the checkout on one; gitrun holds no key the more for it.
 
 The format check is not the guard against a signature's program: the pins of the gpg programs
 below are, and the check refuses the forms it can name.
@@ -84,7 +128,7 @@ below are, and the check refuses the forms it can name.
 Each run is:
 
 - the git at the path given to New, or the one WithCheck answers, never one found on PATH;
-- a Transports fetch's resets (above), then the verb's `-c` pairs, then `--no-replace-objects -c core.commitGraph=false --no-optional-locks
+- a Transports verb's resets (above), then a Login verb's helper pairs, then the verb's `-c` pairs, then `--no-replace-objects -c core.commitGraph=false --no-optional-locks
   -c core.fsmonitor=false -c advice.graftFileDeprecated=false -c protocol.allow=never
   -c safe.bareRepository=explicit -c gc.auto=0 -c maintenance.auto=false`, then core.editor,
   sequence.editor, gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program,
@@ -104,10 +148,10 @@ Each run is:
   finds reaches the argv, and gitrun's own hash-object for WorkObjects, which fires no hook
   event, runs without it. The read and the verb are two processes, so a hook key written to the
   configuration after the read and before the verb starts is not seen;
-- `--upload-pack=git-upload-pack` after the subcommand of a Transports fetch, and `--template=`
-  after init, which copies no template, so no config of a folder `init.templateDir`,
-  `GIT_TEMPLATE_DIR` or git's own templates name becomes the new repository's: the hook read runs
-  before init and cannot see one;
+- `--upload-pack=git-upload-pack` after the subcommand of a Transports verb; `--template=` after
+  init and clone (after the upload-pack pin), which copies no template, so no config of a folder
+  `init.templateDir`, `GIT_TEMPLATE_DIR` or git's own templates name becomes the new repository's:
+  the hook read runs before them and cannot see one; and `--no-autostash` after merge;
 - for init, before anything starts, a git dir that is already there and is no empty folder (a link
   is none) is NotReady, InitGitDir: init would read what it holds, a `config` (with a HEAD or
   without) or a `commondir` naming another git dir's, as the new repository's, and the hook read,
@@ -130,51 +174,107 @@ Each run is:
 - in an environment of gitenv.Env over the system's own part (proc.SystemEnv), with
   GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL the verb's Transports joined by `:`
   or `-`, which names none, GIT_NO_LAZY_FETCH=1, and GIT_EDITOR and GIT_SEQUENCE_EDITOR the null
-  device, and GIT_ASKPASS and SSH_ASKPASS the null device and GIT_PROXY_COMMAND empty on a Transports fetch, then the home: WithHome's folder, or Input.Home
+  device, and GIT_ASKPASS and SSH_ASKPASS the null device and GIT_PROXY_COMMAND empty on a Transports verb, then the home: WithHome's folder, or Input.Home
   under gitenv.NoHome for a NoHome verb or a Writes verb handed one; GIT_CONFIG_GLOBAL the null device for a NoAccount verb and for init;
   GIT_INDEX_FILE for an Index verb; GIT_DIR the folder for a Bare verb; then Input.Env;
 - through proc.Run, in a process tree of its own that is killed whole when the run ends, with a
   deadline (10 s, or what WithDeadline sets, and twelve times it for a Long verb), stdout capped at
-  the verb's Max and stderr at 4 KiB.
+  the verb's Max and stderr at 4 KiB. A Writes verb that is not Long may set its own Deadline, from
+  10 s to MaxDeadline (15 minutes), for a clone or a worktree add of a large repository; WithDeadline
+  shortens it too, to the Deadline times WithDeadline's value over 10 s. A Deadline run that is
+  ended is given 5 s between SIGTERM and the kill where proc holds a grace (Unix), so git removes its
+  locks and a clone its half-made folder; on Windows, where proc holds none for a run without a
+  terminal, it is killed at once, as every other run is.
 
 What git printed past a cap is ErrPastCap, never the output cut short; a run past its deadline is
 ErrDeadline; an exit other than 0 is an *Exited, whose text quotes git's stderr.
 
+## How a subcommand joins the list
+
+The list of subcommands is what gitrun allows, so each one it gains grows what a caller's Verb can
+reach. A subcommand joins on these rules, and on no fewer:
+
+1. It is git's own built-in, never a script, a helper or an alias, so the word names one program
+   whatever the repository's configuration says.
+2. It joins as Writes-only: it runs only under Writes, with the hooks folder pinned and the hook
+   read before it.
+3. It joins reads (the table under One set of rules) only when no option of it writes or runs a
+   program, and each option that does is added to the refused long options, the refused short
+   letters or the program-running options first, with a refusal test of each.
+4. A subcommand whose action cannot be told from its arguments (config, which takes its action
+   anywhere among them) runs only as a closed verb of gitrun's own, matched word for word and slot
+   kind for slot kind, behind a typed method; no caller's Verb of it runs without Writes.
+5. Every row of "Every key whose value git runs" gets an answer for it: pinned, refused, out of
+   reach, or not held. Each answer has a test that runs a real git with a program planted for
+   every key of the table, in the repository's configuration and attributes, its hooks folders and
+   a template, each leaving a mark that names its key: no mark is left but a not-held key's.
+6. A subcommand that reaches a remote takes Transports, with the upload-pack pin and the resets
+   above, and `ext` stays refused.
+
+The subcommands that joined under these rules:
+
+| Subcommand | Runs as | Holds |
+|---|---|---|
+| clone | Writes, Transports; `... -- <repository> <Path>` | `--upload-pack=git-upload-pack` and `--template=` added; `-u`, `-c`, `--recurse-submodules`, `--recursive`, `--template`, `--separate-git-dir`, `--bundle-uri` refused |
+| ls-remote | Writes, Transports | `--upload-pack=git-upload-pack` added; `--upload-pack` and `--exec` refused |
+| worktree | Writes; `add ... -- <Path> [<commit>]`, `move ... -- <Path> <Path>` | no other action; the checkout's filters are not held (below) |
+| merge | Writes; `--ff-only ...` | `--no-autostash` added; `--ff`, `--no-ff`, `-s`, `-X`, `--autostash`, `--abort`, `--quit`, `--continue` refused |
+| diff-tree | Changed's closed verb alone | `--name-only --no-renames --no-ext-diff --no-textconv`, two object names |
+| blame | Blame's closed verb alone | `--line-porcelain --no-textconv --ignore-revs-file=`, an object name and a tree's path |
+
+worktree add, merge `--ff-only` and clone each check out a tree, through filters gitrun does not
+hold: the caller's Programs read comes first (under One set of rules).
+
 ## Every key whose value git runs
 
-Each key of git 2.56.0's configuration whose value git runs as a program or a shell line, and what
-holds it off a run of gitrun's. A pin is the null device for a key that takes one value, the last
-given, so gitrun's `-c`, after the repository's and the verb's, stands; running the null device
-fails and starts nothing. Out of reach means no subcommand gitrun runs, with the options it takes,
-reads the key.
+Each key of git 2.56.0's configuration whose value git runs as a program or a shell line, or that
+names where a fetch goes, through what or as whom, and what holds it off a run of gitrun's. A pin
+is the null device for a key that takes one value, the last given, so gitrun's `-c`, after the
+repository's and the verb's, stands; running the null device fails and starts nothing. Out of reach
+means no subcommand gitrun runs, with the options it takes, reads the key.
 
-| Key | Held by |
-|---|---|
-| core.editor, sequence.editor | pinned, and GIT_EDITOR and GIT_SEQUENCE_EDITOR, which git reads first, the null device |
-| gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program, gpg.ssh.defaultKeyCommand | pinned; a format that checks a signature is refused besides |
-| core.alternateRefsCommand | pinned: git runs it through the shell for rev-list `--alternate-refs`, an `--alternate-refs` line on rev-list `--stdin`, and a fetch's negotiation, where the repository has an alternate |
-| core.fsmonitor | pinned to false |
-| core.hooksPath, and the hooks folder | pinned to Input.Hooks on a Writes verb; a verb without Writes runs only reads, which run no hook |
-| hook.<name>.command (git 2.54 and later) | refused: a Writes verb on 2.54 and later whose configuration names any hook.<name>.command or hook.<name>.event is NotReady, HookConfig; `hook.<event>.enabled=false` for every event, which git 2.55 and later read, is a second guard |
-| gc.recentObjectsHook | gc.auto=0 and maintenance.auto=false, pinned, and both off the caller's `-c` list, so no write ends in auto maintenance; the key takes several values, and a `-c` adds to the repository's rather than replacing them, so no pin of its own could stand; neither gc nor maintenance is on gitrun's list |
-| diff.<driver>.textconv | cat-file `--textconv` refused on every verb; no diff, log or blame subcommand is on the list |
-| trailer.<key>.cmd, trailer.<key>.command | tag `--trailer` refused on every verb; no commit or interpret-trailers subcommand is on the list |
-| filter.<driver>.clean, .smudge, .process | not held: a Writes verb runs them where git does (update-index, read-tree -u); ls-files `-m` and cat-file `--filters` are refused without Writes, and WorkObjects hashes with `--no-filters` |
-| man.viewer, man.<tool>.cmd, man.<tool>.path, help.browser, web.browser, browser.<tool>.cmd, browser.<tool>.path | `--help` and its kin refused; help and instaweb are not on the list |
-| core.sshCommand, core.askPass, credential.helper | no transport without Transports; on a Transports fetch, reset before the verb's own `-c` pairs |
-| core.gitProxy | GIT_PROXY_COMMAND empty on a Transports fetch; no transport without one |
-| remote.<name>.uploadpack | `--upload-pack=git-upload-pack` on a Transports fetch |
-| init.templateDir, GIT_TEMPLATE_DIR, and a template's config | `--template=` after init, which copies no template; init's `--template` and `--no-template` refused on every verb; init reads no home configuration |
-| hook.<name>.command in a config already at init's git dir, or a common dir's its commondir names, or in a home's include | init's git dir already there, and no empty folder, is NotReady, InitGitDir; init runs with no home or system configuration |
-| remote.<name>.vcs | GIT_ALLOW_PROTOCOL names no helper but a Transports verb's, and never ext |
-| credential.<url>.helper, url.<base>.insteadOf | not held on a Transports fetch (above); no transport without one |
-| uploadpack.packObjectsHook | out of reach: git reads it only from protected configuration (system, global, the command line), never the repository's, and only upload-pack runs it, on a remote |
-| remote.<name>.receivepack, sendemail.*, imap.tunnel | out of reach: push, send-email and imap-send are not on the list |
-| core.pager, pager.<cmd> | out of reach: git starts a pager only when stdout is a terminal, and a run's stdout is a pipe |
-| diff.external, diff.<driver>.command, diff.tool, difftool.<tool>.cmd, merge.tool, mergetool.<tool>.cmd, interactive.diffFilter | out of reach: no diff, difftool, mergetool or add subcommand is on the list |
-| merge.<driver>.driver | out of reach: no subcommand on the list merges content; read-tree -m merges trees alone |
-| alias.* | out of reach: the subcommand is a word from gitrun's list of git's own commands, which no alias stands in for |
-| submodule.<name>.update, guitool.<name>.cmd | out of reach: submodule and gui are not on the list |
+The keys in code are this table: Programs answers a key of the configuration by the row that names
+it, with the row's Use, and hooksOff refuses the hook rows. A test holds the two equal, key for
+key and Use for Use. A row's key names its section and its name in any case, as git reads them:
+`<x>` is a subsection, any; `[<x>.]` is one or none; a name `<x>` is any name with no subsection;
+and `*` is every key of the section. A url, http or credential key's subsection is an address,
+and Programs answers it with no user name or password. Each key has one Use, and a step runs more
+than its own: a checkout runs the checkout and hook rows, and a fetch the fetch rows, gc's among
+them through the auto maintenance a fetch ends in.
+
+| Key | Held by | Use |
+|---|---|---|
+| `core.editor`, `sequence.editor` | pinned, and GIT_EDITOR and GIT_SEQUENCE_EDITOR, which git reads first, the null device | read |
+| `gpg.*`: gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program, gpg.ssh.defaultKeyCommand | pinned; a format that checks a signature is refused besides | read |
+| `core.alternateRefsCommand` | pinned: git runs it through the shell for rev-list `--alternate-refs`, an `--alternate-refs` line on rev-list `--stdin`, and a fetch's negotiation, where the repository has an alternate | fetch |
+| `core.fsmonitor` | pinned to false, which holds it on the checkout of worktree add, merge `--ff-only` and clone | checkout |
+| `core.hooksPath`, and the hooks folder | pinned to Input.Hooks on a Writes verb; a verb without Writes runs only reads, which run no hook | hook |
+| `hook.[<name>.]command`, `hook.[<name>.]event` (git 2.54 and later) | refused: a Writes verb on 2.54 and later whose configuration names any hook.<name>.command or hook.<name>.event is NotReady, HookConfig; `hook.<event>.enabled=false` for every event, which git 2.55 and later read, is a second guard | hook |
+| `gc.recentObjectsHook` | gc.auto=0 and maintenance.auto=false, pinned, and both off the caller's `-c` list, so no write ends in auto maintenance; the key takes several values, and a `-c` adds to the repository's rather than replacing them, so no pin of its own could stand; neither gc nor maintenance is on gitrun's list; a caller's fetch ends in auto maintenance, which can run it | fetch |
+| `diff.<driver>.textconv` | cat-file `--textconv` refused on every verb; blame runs only as Blame's closed verb, with `--no-textconv`, since blame runs it by default, and diff-tree only as Changed's, with `--name-only` and `--no-textconv`; no diff or log subcommand is on the list | read |
+| `trailer.<key>.cmd`, `trailer.<key>.command` | tag `--trailer` refused on every verb; no commit or interpret-trailers subcommand is on the list | read |
+| `filter.<driver>.clean`, `filter.<driver>.smudge`, `filter.<driver>.process` | not held: a Writes verb runs them where git does (update-index, read-tree -u, status, and the checkout of worktree add, merge `--ff-only` and clone); ls-files `-m` and cat-file `--filters` are refused without Writes, WorkObjects hashes with `--no-filters`, and Status is NotReady, FilterConfig, where the repository's own configuration sets a clean or process filter; a caller reads Programs before a checkout verb in a clone another program can write, and refuses it on a key of this Use | checkout |
+| `man.viewer`, `man.<tool>.cmd`, `man.<tool>.path`, `help.browser`, `web.browser`, `browser.<tool>.cmd`, `browser.<tool>.path` | `--help` and its kin refused; help and instaweb are not on the list | read |
+| `core.sshCommand`, `core.askPass` | no transport without Transports; on a Transports verb, reset before the verb's own `-c` pairs | fetch |
+| `credential.*` | no transport without Transports; on a Transports verb, credential.helper is reset before the verb's own `-c` pairs, and credential.<url>.helper and the rest are not held; Programs answers each value as `""`, since a helper line can hold a password | fetch |
+| `core.gitProxy` | GIT_PROXY_COMMAND empty on a Transports verb; no transport without one | fetch |
+| `remote.<name>.url`, `remote.<name>.pushurl` | not held on a Transports verb; no transport without one; Programs answers the address with no user name or password | fetch |
+| `remote.<name>.uploadpack` | `--upload-pack=git-upload-pack` on a Transports verb; clone's `--upload-pack` (`-u`) and ls-remote's `--upload-pack` and `--exec` refused on every verb | fetch |
+| `init.templateDir`, GIT_TEMPLATE_DIR, and a template's config | `--template=` after init and clone, which copies no template; init's `--template` and `--no-template`, and clone's `--template`, refused on every verb; init reads no home configuration | read |
+| hook.<name>.command in a config already at init's git dir, or a common dir's its commondir names, or in a home's include | init's git dir already there, and no empty folder, is NotReady, InitGitDir; init runs with no home or system configuration | hook |
+| `remote.<name>.vcs` | GIT_ALLOW_PROTOCOL names no helper but a Transports verb's, and never ext | fetch |
+| `protocol.[<name>.]allow` | GIT_ALLOW_PROTOCOL, which git reads over every protocol.* key, names no transport without Transports and only the verb's with it; protocol.allow=never is pinned besides | fetch |
+| `url.<base>.insteadOf`, `url.<base>.pushInsteadOf` | not held on a Transports verb; no transport without one; pushInsteadOf is read by a push alone, and push is not on the list; Programs answers the base and the value with no user name or password, and RemoteURL the url configured, not rewritten | fetch |
+| `http.[<url>.]proxy`, `remote.<name>.proxy` | not held on a Transports verb; no transport without one; Programs answers the address with no user name or password | fetch |
+| `http.[<url>.]extraHeader`, `http.[<url>.]cookieFile`, `http.[<url>.]sslCert`, `http.[<url>.]sslKey`, `http.[<url>.]sslCAInfo`, `http.[<url>.]sslCAPath`, `http.[<url>.]pinnedPubkey`, `http.[<url>.]proxySSLCert`, `http.[<url>.]proxySSLKey`, `http.[<url>.]proxySSLCAInfo`, `http.[<url>.]curloptResolve` | not held on a Transports verb; no transport without one; Programs answers an extraHeader with no value, since a header carries a token | fetch |
+| `uploadpack.packObjectsHook` | out of the repository's reach: git reads it only from protected configuration (system, global, the command line), never the repository's, and only upload-pack runs it, for the remote's end; a file:// fetch, clone or ls-remote runs that end here, under the account's own configuration, WithHome's, where the key is the account's to set | read |
+| `remote.<name>.receivepack` | out of reach: push is not on the list | fetch |
+| `sendemail.*`, `imap.tunnel` | out of reach: send-email and imap-send are not on the list | read |
+| `core.pager`, `pager.<cmd>` | out of reach: git starts a pager only when stdout is a terminal, and a run's stdout is a pipe | read |
+| `diff.external`, `diff.<driver>.command`, `diff.tool`, `difftool.<tool>.cmd`, `merge.tool`, `mergetool.<tool>.cmd`, `interactive.diffFilter` | out of reach: diff-tree runs only as Changed's closed verb, with `--name-only` and `--no-ext-diff`, and no diff, difftool, mergetool or add subcommand is on the list | read |
+| `merge.<driver>.driver` | merge runs only with `--ff-only`, which merges no content, and gitrun's `--no-autostash` after it, over merge.autoStash, so no stash is applied back; merge's `--ff` (so `--no-ff`), `--strategy`, `--strategy-option` and `--autostash` refused on every verb; read-tree -m merges trees alone | checkout |
+| `alias.*` | out of reach: the subcommand is a word from gitrun's list of git's own commands, which no alias stands in for | read |
+| `submodule.<name>.update`, `guitool.<name>.cmd` | out of reach: submodule and gui are not on the list, and clone's `--recurse-submodules` and `--recursive` are refused on every verb | read |
 
 ## The bands
 
@@ -213,6 +313,10 @@ answers either all of it or an error and nothing:
 | cat-file --batch, for commits | `[]Message` | each headed by the commit asked for, of the size its line gives; the message as stored: an encoding other than UTF-8 in its header, or a NUL in it, is ErrHidden, as git log would answer less |
 | cat-file --batch, for blobs | `[][]byte` | each headed by the blob its listing names, of the listing's size; a missing one named |
 | config -z, for user.name and user.email | `Identity` | the last of a key set twice; each half one line, its control characters and escape sequences taken out; a key not asked for refused |
+| diff-tree -r --name-only --no-renames -z | `[]string`, Changed's | each path NUL-ended and a path as above; sorted, and none twice |
+| blame --line-porcelain | `[]Line`, Blame's | each line's header of the commit, its number in that commit and in the file, and a count or none; one object name length; numbers of digits, the final ones from 1 with none skipped; a `filename` header, C-quoted or not, a path as above, once for each commit; the text after its tab, as stored |
+| worktree list --porcelain -z | `[]Worktree`, Worktrees' | each record ended by an empty field; a field git prints and no other: `worktree`, an absolute, clean path, `HEAD` of one object name length, `branch` in UTF-8 with no control character, `bare`, `detached`, `locked` and `prunable` with a reason or none |
+| config -z --get-regexp for `^remote\..+\.url$` | a url, RemoteURL's | only keys of that form; the first url of the name asked for, UTF-8, with no user name or password, and its control characters and escape sequences taken out |
 
 A path any of them answers is relative and slash-separated, UTF-8, at most 4096 bytes, with no
 empty, `.`, `..` or `.git` part in any case, and no control character or backslash.
@@ -235,23 +339,67 @@ an error and nothing, and an empty list, never nil, for none.
 | `Blob(root, rev, path)`, `Blobs(root, rev, paths)` | the listing, then cat-file blob, or cat-file --batch for many | each file's bytes by its listed object; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
 | `Tags(root)` | for-each-ref refs/tags/ | each tag with the commit it names, through tag objects |
 | `Who(root)` | config -z --get-regexp, word for word | user.name and user.email; one missing is NotReady, NoIdentity |
+| `Programs(root)` | config --list --show-scope -z, word for word | each key of the configuration git reads at root that a row of "Every key whose value git runs" names, in git's order: the scope git read it from (system, global, local or worktree; one behind include.path is the including scope's), the key as git prints it, the value cleaned as Who's is, and the row's Use; no row of the command scope, which holds gitrun's own pins; an extraHeader's and a credential key's value is `""`; a url, http or credential key's subsection, and a proxy's, a remote's url and pushurl and a url key's value, have no user or password; a read with no local row is a `*NotReady`, NoRepository; no other key, so no other value, is answered |
 | `Merging(root)` | rev-parse --git-path MERGE_HEAD, then a read of that file | the commits of a merge in progress, each resolved; never a rev named MERGE_HEAD |
 | `WorkObjects(root, paths)` | hash-object --no-filters --stdin-paths, no -w | each work-tree file's object name as its bytes are, `""` for a path that is no regular file reached through no link |
+| `Changed(root, base, head)` | merge-base --all, then diff-tree -r --name-only --no-renames -z --no-ext-diff --no-textconv | the paths that differ between the one merge base of base and head and head, as git diff --name-only base...head names them with renames off: a rename as both its paths; none or many bases is a `*NoBase` |
+| `Blame(root, rev, path)` | the listing, then blame --line-porcelain --no-textconv --ignore-revs-file= `<commit>` -- `<path>` | each line of the file at rev with the commit that last changed it, its path there and its numbers; blame's textconv, which it runs by default, is off, and no blame.ignoreRevsFile is read; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
+| `Worktrees(root)` | worktree list --porcelain -z, word for word | each work tree, the main one first, as git lists it |
+| `RemoteURL(root, name)` | config -z --get-regexp `^remote\..+\.url$`, word for word | the url of the remote name as its first remote.<name>.url sets it, with no user name or password: the url configured, which url.<base>.insteadOf does not rewrite, as git remote get-url's would be; a remote named only in .git/remotes or .git/branches is not read; none is a `*fs.PathError` matching fs.ErrNotExist; the name never enters git's argv |
+| `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
 
-Every method but Who, Merging's read of the file and WorkObjects reads objects, so it runs only on a
+Every method but Who, Programs, Merging's read of the file, WorkObjects, Status, Worktrees and RemoteURL reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
-`*NotReady` with its Reason. A cat-file never takes `--filters` or `--textconv`, and no ls-files
+`*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
+status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
+whole work tree. A cat-file never takes `--filters` or `--textconv`, and no ls-files
 takes `-m`.
+
+Changed, Blame and RemoteURL refuse a revision, a path or a name that starts with `-`, and
+RemoteURL an empty name, with ErrValue before anything starts, as git could read it as an option.
+Changed and Blame resolve each revision to its commit first, so only an object name reaches
+diff-tree or blame, through an OID slot; Blame's path goes through a slot whose kind is a tree's
+path, and is one the listing names. Blame's verb has no `--end-of-options`, which git 2.56's
+blame fails on before a `--` ("bad revision"), so the object name its slot takes is the guard.
+
+Programs reads `git version` first, and on a git before 2.38, below the 2.26 that `--show-scope`
+needs among them, is a `*NotReady`, TooOld, with nothing else run. Its cap is 4 MiB, and a
+configuration that prints past it is ErrPastCap, never a short list. A read with no row of the
+local scope, where init and clone write core.repositoryformatversion, read no repository's
+configuration: git, exiting 0, found none at root, or a bare one, which Programs reads as none, or
+one another user owns, whose local file git does not read. That is a `*NotReady`, NoRepository,
+never an empty list. It answers the configuration
+as that one read found it: what is written between the read and a later run, the caller's own
+fetch or checkout among them, is not held, as the hook read before a Writes verb holds only its
+own run.
 
 Merging reads the file git names through a root at its folder, with go-files' confine.ReadCapped:
 a regular file of at most 64 KiB, reached through no link at its name. WorkObjects looks at each
 path with confine.NoLinks before it hands git any. go-files is gitrun's alone: depguard's
 files-gitrun row refuses it to every other package, proc and gitenv among them, and task layers
-holds the row red on a planted import of each.
+holds the row red on a planted import of each. Its one exception is gitenv/gittest, a package for
+tests only, whose Pair copies a tree with go-files' filestest, a package for tests only: the
+files-gittest row lets it import filestest and nothing else of go-files, and task layers holds that
+row red on a planted import of confine there, so no caller of proc, gitenv or gitrun's code builds
+filestest.
 
 hash-object is off the read list, so WorkObjects is a Writes verb, with an empty hooks folder made
 for the run and removed after, rather than a read the list grows to take: `--no-filters` reads no
 attribute, and no `-w` writes nothing, but the list stays what holds a read to writing nothing.
+
+status is off the read list too: git status runs the clean filter of any driver an attribute
+names, and no pin takes a filter back, since the repository picks the driver's name. So a caller's
+status runs only with Writes, and Status's own runs with Writes, through the same empty hooks
+folder as WorkObjects, after Programs' read finds no `filter.<driver>.clean` or
+`filter.<driver>.process` of the local or worktree scope (include.path followed). One found is a
+`*NotReady`, FilterConfig, whose Found names the key and whose Fix is one fixed line, with no
+text the repository chose, and git status never starts. A filter of the account's, under WithHome, or of the system's runs as git runs it: those
+are the account's and the machine's, which the caller trusts, and LFS's is one. On git 2.54 and
+later a configuration naming a hook is NotReady, HookConfig, as for every Writes verb. The prefix's
+`--no-optional-locks` keeps git from writing a refreshed index back, so the index file's bytes are
+as they were, and `core.fsmonitor=false` runs no fsmonitor. What is written between Programs' read
+and the status, a filter among it, is not held: Status answers the configuration that one read
+found.
 
 A Verb with `Bare` is the caller saying the folder is a bare repository: the run's GIT_DIR is the
 folder, so git never takes one from a tree's text, and gragas' `init --bare` cache works under
@@ -274,6 +422,7 @@ its error.
 | A real git in a repository whose configuration or attributes name a program starts none and reaches no remote: no lazy fetch without Objects, no remote-object-info, no man viewer, no gpg program (`%(*signature)` on a tag of a signed commit among the ways), no clean filter, no editor, no bare repository's configuration found in the folder, no core.alternateRefsCommand (rev-list `--alternate-refs` with Objects and without, and an `--alternate-refs` line on `--stdin`), and under Writes no hook a configuration names (update-ref's reference-transaction): a named hook, and a command or `parallel = true` under the event's own name beside one, are NotReady, HookConfig, on 2.54 and later, and a repository with no hook key runs, and init runs no hook a home's `init.templateDir` copies in, nor one a home's `includeIf "gitdir:"` of the new folder names, and runs on the home's `init.defaultBranch`, one that is no Rev being ErrBadRev with no folder made; init where a folder's `.git/config` names a hook, from its parent or in it, or a `.git` holding only `commondir` names a common dir whose config does, from its parent or in it, is NotReady, InitGitDir; the promisor read finds a bare repository's promisor for a Bare verb | TestNoRepositoryConfigurationStartsAProgramOrReachesARemote | helps answers false; nullPrograms drops core.alternateRefsCommand; hooksOff answers nil before the read; noPromisor drops Bare; env gives init the home's configuration (no `isInit`); argv drops the `init.defaultBranch` pair; homeBranch checks no Rev; initReady answers nil | `rev-parse --help: the repository's program ran`; `rev-list --alternate-refs HEAD, Objects false, stdin "": the repository's program ran`; `a command under the event's name, and a named hook: update-ref refs/heads/probe HEAD under Writes: the repository's program ran`; `a bare repository naming a promisor, read as Bare, on 2.43: <nil>, want NotReady PartialClone`; `init with a home's includeIf gitdir: of the new folder: the repository's program ran`; `init with a home's init.defaultBranch trunk: HEAD "ref: refs/heads/master\n", <nil>, want refs/heads/trunk`; `init with a home's init.defaultBranch -x: <nil>, folder <nil>, want ErrBadRev and no folder`; `init of a folder holding .git/config, from its parent: the repository's program ran`; with initEmpty reading only a config, `init of a folder whose .git holds only commondir, from its parent: the repository's program ran` and `init in a folder whose .git holds only commondir: the repository's program ran` |
 | A Writes init whose git dir is already there and no empty folder (a `config`, HEAD or none, a lone `commondir`, a file, a link) is NotReady, InitGitDir, naming it, and starts no git: the folder the words name (by path, by name, after `--`), the run's folder when they name none, `--bare`'s folder and a Bare verb's, a `--separate-git-dir`'s (whole or with `=`), `-b`'s value (apart or joined) not taken for the folder; words gitrun does not read the folder from (a folder or `--separate-git-dir` out of the run's by `..`, a cut-short or negated option, a cluster, `--bare=`, two folders) are ErrUnknownVerb; an empty folder runs (TestBareIsTheCallerSayingSo's bare init) | TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty | initReady answers nil; initEmpty reads only a config; initEmpty takes a link for a folder; the `..` check removed; initDirs reads an unknown option as known; the one-folder check removed; `-b`'s value not taken; `--bare` and Bare read as a `.git`; the `--separate-git-dir` folder not checked; initEmpty refuses an empty folder | `the folder, by its path, from its parent: <nil>, want a *NotReady, InitGitDir, naming a folder under <dir>, with a fix`; `a .git holding only commondir: <nil>, want a *NotReady, InitGitDir, ...`; `a .git that is a link to an empty folder: <nil>, want a *NotReady, InitGitDir, ...`; `a folder out of the run's: <nil>, want ErrUnknownVerb`; `--quie: <nil>, want ErrUnknownVerb`; `two folders: <nil>, want ErrUnknownVerb`; `-b and its value: gitrun: a verb gitrun does not run: "init": init names more than one folder, want a *NotReady, InitGitDir, ...`; `--bare, the folder itself: <nil>, want a *NotReady, InitGitDir, ...`; `--separate-git-dir: <nil>, want a *NotReady, InitGitDir, ...`; `init --bare: init's git dir "<dir>/cache" is already there, and is no empty folder; ...` |
 | A real git's Transports fetch in a repository whose configuration names a program for the transport starts none: over file, by a remote's URL or name with `remote.<url or name>.uploadpack` planted, it takes git-upload-pack and succeeds, and a `-c` of that key is ErrUnknownVerb; over https, from a server that answers 401, with `core.askPass` and `credential.helper` planted, it fails at the prompt and runs neither; over git, with `core.gitProxy` planted, it connects without it and fails | TestATransportsFetchRunsNoProgramTheRepositoryNamesForItsTransport | argv and env take no Transports pins, as at 288298e; env sets no GIT_PROXY_COMMAND, as at 622ed30 | `fetch file:///...: the repository's program ran ("... prog ..."), want it to take git-upload-pack and succeed`; `fetch from a server that answers 401: the repository's program ran ("... prog get ... prog Username for 'https://127.0.0.1:...'")`; `fetch git://127.0.0.1:9: the repository's program ran (".../prog 127.0.0.1 9\n")` |
+| A real git's Login fetch under WithHome, from a server that answers 401, runs the account's `credential.helper` and fails at the prompt; it runs neither the repository's `credential.helper` nor its `credential.<url>.helper`, nor the account's `credential.<url>.helper` for another address, and without Login runs no helper; Ran.Argv has the resets, the account's pairs as `<from the account>`, then the verb's pairs, and no helper's path; a Login verb without WithHome, or with NoAccount, NoHome or Input.Home, is ErrSlots, one with no Transports ErrUnknownVerb, and a home helper with no value or under a key holding an = a `*Failed`, each starting no fetch | TestALoginFetchRunsTheAccountsHelpersAlone | verbHelpers reads without `--global`; shownArgs shows argv as it is; Run takes a Login verb with no WithHome; fits takes Login with NoAccount, NoHome or a home; transportsHeld takes Login with no Transports; homeHelpers takes an entry with no value, or a key with an = | `a Login fetch: the repository's credential.helper ran (".../prog get\n")`; `a Login fetch: fetch's Ran.Argv names the account's helper: "credential.helper=.../prog"`; `no WithHome: git config could not be read: git exited 128: "fatal: $HOME not set", want gitrun: the values or the input do not fit the verb`; `NoAccount: the fetch started: ["config-helpers" "config-hooks" "fetch"]`; `no Transports: git exited 128: "fatal: transport 'https' not allowed", want gitrun: a verb gitrun does not run`; `a key holding an =: git exited 128: "error: invalid key: credential.https://third.example/?a\nfatal: unable to parse command-line config", want a *Failed` |
 | An Input the verb's flags do not take or need and lack, and an Input.Env entry that is malformed, given twice or names GIT_*, a home, NETRC, LC_ALL or SSH_ASKPASS, is ErrSlots | TestAnInputTheVerbDoesNotTakeStartsNothing | checkEnv lets GIT_DIR through | `<case>: <nil>, want ErrSlots` |
 | A value of another kind, the zero Value, a count of values other than the slots', is ErrSlots; a written value empty, with a NUL, with a leading - at a Slot, or writing `%G`, `%(signature` or `%(*signature` with its slot's fixed text without Writes, is ErrValue; a folder that is no absolute, clean path is ErrBadPath | TestAValueOutsideItsSlotStartsNothing | fill skips the leading - check | `<case>: <nil>, want ErrValue` |
 | A caller's check that errs, or answers a path New refuses, starts nothing | TestACheckThatFailsOrAnswersNoPathStartsNothing | program skips checkProgram on the answer | `a relative answer: <nil>, want ErrProgram` |
@@ -290,6 +439,9 @@ its error.
 | WorkObjects runs past the hook read on 2.54 and 2.56 in a repository naming a hook; a caller's verb of its words is refused | TestWorkObjectsRunsPastTheHookRead | verbWork without noHook | `"git version 2.54.0\n": WorkObjects the configuration names a hook (...), the runs ["config-hooks" "version"], want its hash-object run and no hook read` |
 | A version git does not print, or a version or promisor read that fails, is Failed, and no verb that reads objects runs | TestAVersionGitDoesNotPrintIsFailed, TestAPromisorReadThatFailsIsFailed | parseVersion takes `2.47` | `<line>: <nil>, want *Failed` |
 | A hung git ends at the deadline | TestAHungGitEndsAtTheDeadline | the Timeout is not passed to proc | the test times out |
+| A Deadline is the run's deadline, shortened by WithDeadline | TestADeadlineVerbEndsAtItsDeadlineScaled | start takes the Git's deadline for a Deadline verb | `a hung git under Deadline 5m and WithDeadline(100ms) ended after 155.351834ms, want from 3s and well before 120s` |
+| A Deadline is a Writes verb's alone, not a Long verb's, and from 10 s to MaxDeadline | TestADeadlineOutOfBoundsStartsNothing | held skips deadlineHeld | `a Deadline of 1m without Writes: <nil>, want ErrUnknownVerb` and `the observer saw 1 runs, want none` |
+| A Deadline run ended at its deadline is sent SIGTERM and given its grace where proc holds one | TestADeadlineVerbIsGivenItsStopGrace | start runs a Deadline verb with no Grace | `a Deadline run, grace held here true: the git's SIGTERM mark written false, want true` |
 | Output past a cap is ErrPastCap | TestAGitThatPrintsPastItsCapFails | result returns the cut stdout | `stdout past the cap: 1024 bytes, <nil>` |
 | git's stderr is quoted in an error | TestAnExitIsExitedWithGitsWordsQuoted | Exited.Error prints %s | `the error carries git's words as "...\x1b..."` |
 | The prefix comes after the verb's -c pairs, hooksPath and every hook event off on a write | TestTheArgvIsThePrefixThenTheVerb | prefix drops --no-replace-objects | `git was run with [...], want [...]` |
@@ -309,10 +461,41 @@ its error.
 | Base picks no base of two or more: a `*NoBase` | TestBaseIsTheOneMergeBase | Base takes the first of many | `Base(982b..., 0688...): <nil>, want a *NoBase of 2 bases` |
 | A shallow clone answers no history, and no merge-base, rev-list or cat-file runs | TestAShallowCloneAnswersNoHistory | notShallow answers nil | `Base: <nil>, want a *NotReady, Shallow`; `merge-base ran in a shallow clone` |
 | Files answers no submodule; an index mid-merge, and a root below its work tree's top, are NotReady | TestEntriesListTheTreeAndTheIndex | entries keeps submodules; the unmerged check, and onTop's, never refuse | `Files: [... {Path:sub ... Submodule:true}]`; `Files of an unmerged index: <nil>, want a *NotReady, MergeInProgress`; `Files("") below the top: <nil>, want a *NotReady, BelowTop` |
-| Who runs without Writes only as gitrun's own identity read, word for word | TestWhoReadsTheIdentity | ownConfig leaves out verbWho | `Who: {Name: Email:}, git config could not be read: gitrun: a verb gitrun does not run: "config-identity": ...` |
+| Who runs without Writes only as gitrun's own identity read, word for word | TestWhoReadsTheIdentity | closed leaves out verbWho | `Who: {Name: Email:}, git config could not be read: gitrun: a verb gitrun does not run: "config-identity": ...` |
+| Programs runs without Writes only as gitrun's own read of the program keys, word for word; `config --list --show-scope` with no `-z`, or with words after it, is ErrUnknownVerb | TestProgramsAnswersEachProgramKeyByScopeAndUse, TestAVerbThatCanWriteRunsOnlyWithWrites | closed leaves out verbPrograms | `Programs: [], git config could not be read: gitrun: a verb gitrun does not run: "config-programs": config takes its action anywhere among its arguments, so it runs only with Writes` |
+| Programs answers a key of each Use by the scope git read it from, local, worktree, behind a local include.path and WithHome's global, a key in capitals in git's own case, a value with no escape sequence or newline, and no row of the command scope, though each run carries gitrun's pins | TestProgramsAnswersEachProgramKeyByScopeAndUse | parsePrograms keeps the command scope | `Programs answered {Scope:command Key:core.fsmonitor Value:false Use:checkout}: a pin of gitrun's, or a secret` |
+| Programs answers an extraHeader and a credential key with no value; a url, http or credential key's subsection, and a proxy's, a remote's url and pushurl and a url key's value, with no user or password, an escape sequence in the user's part, or one ending in the @, among them | TestProgramsAnswersEachProgramKeyByScopeAndUse | told answers every value as it is; toldKey answers every key as it is; told runs only after clean; told runs only before clean | `Programs answered {Scope:local Key:http.extraheader Value:Authorization: Bearer ... Use:fetch}: a pin of gitrun's, or a secret`, and the same of the proxies, the remote urls, the pushInsteadOf and the credential helper; `Programs answered {Scope:local Key:url.https://x-access-token:...@example.com/o/.insteadof ...}`, and the same of the http and credential keys; `Programs answered {Scope:local Key:remote.up.proxy Value:http://user:...proxy.example Use:fetch}`; `Programs answered {Scope:local Key:remote.up.url Value:https://user:...@example.com/o/r.git Use:fetch}` |
+| Programs where git reads no repository's configuration, outside any repository, in a bare repository's folder, or (a stand-in printing what git prints there) in one another user owns, is a `*NotReady`, NoRepository, and no list | TestProgramsReadsNoRepositoryAsNone | Programs answers the list whatever its scopes | `Programs outside any repository: [{Scope:global Key:core.pager Value:gpager Use:read}], <nil>, want a *NotReady, NoRepository`, and the same of the bare and the other user's |
+| Programs on a git before 2.38 is a `*NotReady`, TooOld, and only version runs | TestProgramsRunsOnlyOnAGitThatReadsScopes | Programs skips the band check | `Programs on 2.25.0 ran ["version" "config-programs"], want version alone` |
+| Programs past 4 MiB is ErrPastCap and no list; a configuration past 64 KiB and within 4 MiB is answered whole | TestProgramsPastTheCapIsNoShortList | verbPrograms takes maxStdout | `Programs of 65538 bytes: 0 settings, git config could not be read: gitrun: git printed more than its cap, want each` |
+| Programs refuses output git does not print, answering no list: a scope or an entry not ended by NUL, a scope git does not print, an entry with no key, a program key or its value not UTF-8 | TestProgramsRefusesOutputGitDoesNotPrint | parsePrograms takes any scope | `a scope git does not print: [{Scope:unknown Key:core.pager Value:less Use:read}], <nil>, want an error and no list` |
+| A row of the key table names its keys in any case of the section and the name, and no key of another form | TestEachKeyMatchesItsRowAlone | matches ignores whether a key has a subsection | `"remote.<name>.vcs" matches "remote.vcs": true, want false` |
+| The key table is "Every key whose value git runs", key for key and Use for Use; hooksOff refuses its UseHook rows, so the hook keys a Writes verb is refused on and the ones Programs answers as UseHook are one list | TestTheKeyTableIsTheDocsTable, TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | a row dropped from programKeys; `hook.[<name>.]event` made UseRead | `docs/gitrun.md names merge.<driver>.driver, checkout, which the key table lacks`; `the row "hook.[<name>.]event", read: docs/gitrun.md gives "hook" (true)` and `2.56.0, an event alone: <nil>, want NotReady HookConfig with the version found and a fix` |
 | Merging reads the MERGE_HEAD file through no link and past no cap, and answers only commits it names by their own names | TestMergingReadsTheMergeHeadFile | readMergeHead is os.ReadFile; Merging skips the peel check | `Merging through a link: ["9cef..."], <nil>, want a *Failed`; `Merging of past the cap: <nil>, want a *Failed`; `Merging of a tag's object: <nil>, want a *Failed` |
 | WorkObjects runs no clean filter the attributes name, and hands git only a regular file reached through no link, with no leading double quote | TestWorkObjectsHashesTheWorkTreeAsItIs | verbWork drops `--no-filters`; regularFiles stats through links; regularFiles takes a leading `"` | `WorkObjects: the repository's program ran (".../prog ...")`; `WorkObjects:` with a link's target hashed; `WorkObjects: [], git hash-object failed: git exited 128: "fatal: line is badly quoted"` |
+| Status where the repository's own configuration sets a clean or process filter, in its local file, behind include.path, or in a linked worktree's config.worktree, is a `*NotReady`, FilterConfig, whose Found names the key and whose Fix is the fixed line; the program never runs and git status never starts | TestStatusRefusesAFilterTheRepositoryDefines | Status skips the refusal; Status reads the local scope alone | `local, clean: the repository's program ran (".../prog ...")`, and the same of the process, the include.path and the worktree; `a linked worktree's config.worktree: the repository's program ran (".../prog ...")` |
+| Status counts what git status counts where an attribute names a driver no configuration defines, nil Ahead and Behind with no upstream; under a planted core.fsmonitor and a post-index-change hook neither runs, and the index file's bytes are unchanged though a staged file's time moved | TestStatusCountsWhatGitStatusCounts | the prefix drops `core.fsmonitor=false`; the prefix drops `--no-optional-locks`; that and status with no empty hooks folder | `Status under a planted fsmonitor and post-index-change hook: the repository's program ran (".../prog ...")`; `the index file changed under Status (<nil>)`; `...: the repository's program ran ("post-index-change\n")` and the index line |
+| A branch two commits behind its upstream is Behind 2, Ahead 0, and branch.ab's counts are read in git's order | TestStatusCountsAgainstTheUpstream, TestStatusReadsWhatGitStatusPrints | the header swaps Ahead and Behind | `Status: upstream "up", Ahead 2, Behind 0, <nil>, want upstream up, Ahead 0 and Behind 2` |
+| The account's filter runs under WithHome, and not without | TestStatusRunsTheAccountsFilterUnderWithHome | verbStatus with NoAccount | `the account's filter did not run under WithHome: stat .../mark: no such file or directory` |
+| parseStatus reads a rename's second path, skips a header it does not know, and refuses an entry, a header's count or an ending git does not print | TestStatusReadsWhatGitStatusPrints | a rename reads no second path | `parseStatus: {...}, an entry git does not print: "old"`; `parseStatus("2 R. N... 100644 100644 100644 a a R100 new\x00"): {...Staged:1...}, want an error` |
+| A caller's status, Status's own words, without Writes is ErrUnknownVerb | TestEveryVerbGitrunDoesNotRunStartsNothing | status on the read list | `status without Writes: gitrun: the values or the input do not fit the verb: "status": 1 values for 0 slots, want ErrUnknownVerb` |
 | Without Bare a folder holding a bare repository's files reads no configuration of it; with Bare it is read as one | TestBareIsTheCallerSayingSo | env sets no GIT_DIR for Bare | `rev-parse with Bare: "", git exited 128: "fatal: cannot use bare repository '...' (safe.bareRepository is 'explicit')"` |
 | The tree cache holds the last 64 commits' listings and evicts the oldest | TestTheTreeCacheHoldsAtMostItsCap | put never evicts | `the first commit read was listed 0 times, want once, as the cache holds 64` |
 | The read API is safe for concurrent use | TestTheReadsRunFromManyGoroutines, under -race | cache.get takes no lock | `WARNING: DATA RACE` |
 | go-files is imported by gitrun alone | task layers, on the planted imports of gate/layers/testdata/proc and gitenv | the files-gitrun row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/proc/plant.go:6 files-gitrun` and gitenv's under want alone |
+| gitenv/gittest imports go-files' filestest and nothing else of go-files | task layers, on the planted imports of gate/layers/testdata/gitenv/gittest | the files-gittest row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/gitenv/gittest/plant.go:6 files-gittest` under want alone |
+| worktree runs only as add or move, with Path slots after `--` | TestASubcommandOutOfItsFormStartsNothing | form takes any worktree verb | `worktree add, a word for a Path, Writes true: <nil>, want ErrUnknownVerb` and `a subcommand out of its form: git was started` |
+| merge runs only with `--ff-only` | TestASubcommandOutOfItsFormStartsNothing | form takes any merge verb | `merge HEAD, Writes true: <nil>, want ErrUnknownVerb` |
+| clone runs only as `... -- <repository> <Path>` | TestASubcommandOutOfItsFormStartsNothing | form takes any clone verb | `clone with no --, Writes true: ... value 1 is missing or not of its slot's kind, want ErrUnknownVerb` |
+| clone's `--config`, `--recursive`, `--template` and the rest are refused, whole or cut short | TestASubcommandOutOfItsFormStartsNothing | clone's refused long options are none | `clone --config x.y=z, Writes true: <nil>, want ErrUnknownVerb` |
+| a refused short letter is refused in a cluster and joined to its value (`-qs ours`, `-cx.y=z`) | TestASubcommandOutOfItsFormStartsNothing | shortIn takes a letter only alone | `merge --ff-only -qs ours, Writes true: <nil>, want ErrUnknownVerb` |
+| Transports is for fetch, clone and ls-remote alone | TestASubcommandOutOfItsFormStartsNothing | transporting takes every subcommand | `a Transports cat-file, Writes true: <nil>, want ErrUnknownVerb` |
+| diff-tree and blame run only as Changed's and Blame's closed verbs | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |
+| merge `--ff-only` applies no stash merge.autoStash makes | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--no-autostash` after merge | `merge --ff-only, autoStash: the program of "merge.probe.driver" ran` |
+| clone copies no template's config | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--template=` after clone | `a Transports clone: git was run with [...]` and `fatal: transport 'probe' not allowed` |
+| every Transports verb runs with `--upload-pack=git-upload-pack` | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | the pin added for fetch alone | `ls-remote by url: the program of "remote.origin.uploadpack" ran` |
+| a reader's revision, path or name starting with `-` is ErrValue, and nothing starts | TestAReaderHandedADashStartsNothing | dashed refuses only `-x` | `Blame -L1 a.txt: ... "-L1" starts with '-', want ErrValue` and `a reader handed a dash: git was started` |
+| Blame runs no textconv | TestBlameAndChangedRunNoDiffProgram | no `--no-textconv` on blame | `Blame with diff.x.textconv: the repository's program ran` |
+| Changed names a rename as both its paths, as `diff --name-only --no-renames` | TestTheReadersAnswerWhatGitPrints | diff-tree takes `-M` for `--no-renames` | `Changed side <oid> = ["a.txt" "d/b2.txt"], want ["a.txt" "b.txt" "d/b2.txt"]` |
+| RemoteURL answers the url configured, with no user name or password, not insteadOf's | TestTheReadersAnswerWhatGitPrints | RemoteURL keeps the userinfo | `RemoteURL account = "https://user:pw@example.com/a.git", want it with no user name or password` |
+| clone, ls-remote, worktree and merge run only with Writes, each in its own form | TestEveryVerbGitrunDoesNotRunStartsNothing | reads takes the four | `merge --ff-only without Writes: <nil>, want ErrUnknownVerb` |

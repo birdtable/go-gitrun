@@ -1,6 +1,7 @@
 # gittest
 
-The git a test runs: a clean environment, the host's git, and a repository of its own.
+The git a test runs: a clean environment, the host's git, a repository of its own, a remote and its
+clone, and a URL rewrite the product's git reads.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/birdtable/go-gitrun/gitenv/gittest.svg)](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitenv/gittest)
 
@@ -29,6 +30,11 @@ func TestStatus(t *testing.T) {
 - `GitPath(t)`: the absolute path of the host's git. A host with none fails the test.
 - `Repo(t, files, links)`: a repository in a temp folder of the test's own, with the files and
   symbolic links committed once on git's default branch.
+- `Pair(t)`: a bare remote and its clone, each in a temp folder of the test's own, with one empty
+  commit pushed and set as upstream. The first `Pair` of a process makes the pair with git; each
+  copies it, running no git, and points the copy's clone at the copy's remote.
+- `Rewrite(t, home, base, insteadOf)`: a `url.<base>.insteadOf` in `<home>/.gitconfig`, the file a
+  git reads under `gitenv.Home(home)`, so a URL the product's git runs goes to a folder of the test's.
 
 ## Systems
 
