@@ -279,7 +279,11 @@ Merging reads the file git names through a root at its folder, with go-files' co
 a regular file of at most 64 KiB, reached through no link at its name. WorkObjects looks at each
 path with confine.NoLinks before it hands git any. go-files is gitrun's alone: depguard's
 files-gitrun row refuses it to every other package, proc and gitenv among them, and task layers
-holds the row red on a planted import of each.
+holds the row red on a planted import of each. Its one exception is gitenv/gittest, a package for
+tests only, whose Pair copies a tree with go-files' filestest, a package for tests only: the
+files-gittest row lets it import filestest and nothing else of go-files, and task layers holds that
+row red on a planted import of confine there, so no caller of proc, gitenv or gitrun's code builds
+filestest.
 
 hash-object is off the read list, so WorkObjects is a Writes verb, with an empty hooks folder made
 for the run and removed after, rather than a read the list grows to take: `--no-filters` reads no
@@ -357,3 +361,4 @@ its error.
 | The tree cache holds the last 64 commits' listings and evicts the oldest | TestTheTreeCacheHoldsAtMostItsCap | put never evicts | `the first commit read was listed 0 times, want once, as the cache holds 64` |
 | The read API is safe for concurrent use | TestTheReadsRunFromManyGoroutines, under -race | cache.get takes no lock | `WARNING: DATA RACE` |
 | go-files is imported by gitrun alone | task layers, on the planted imports of gate/layers/testdata/proc and gitenv | the files-gitrun row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/proc/plant.go:6 files-gitrun` and gitenv's under want alone |
+| gitenv/gittest imports go-files' filestest and nothing else of go-files | task layers, on the planted imports of gate/layers/testdata/gitenv/gittest | the files-gittest row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/gitenv/gittest/plant.go:6 files-gittest` under want alone |
