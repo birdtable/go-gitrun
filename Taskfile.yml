@@ -265,14 +265,14 @@ tasks:
   # environment would set over the tier's own. pre-commit's one command is the step's cpu, which runs
   # its members, `task pre-commit-members`, under hatch budget --cpu and holds their CPU time to
   # pre-commit-cpu-limit; its wall row is a hang guard alone, at which hatch kills the members 10 to 40
-  # times over, so this timeout, 70m, stands above 40 times it. release starts and ends with the step,
+  # times over, so this timeout, 45m, stands above 40 times it, 44m. release starts and ends with the step,
   # and keeps the start per run, by $$, go-task's own pid, so two runs of one tier each time themselves.
   pre-commit:
     desc: the tier a commit runs
     cmds:
       - cmd: '{{.BUDGET}} pre-commit cpu'
         silent: true
-        timeout: 70m
+        timeout: 45m
 
   # pre-commit-members is not internal, so the step's own run of task can name it; it has no desc, so
   # task --list leaves it out.
