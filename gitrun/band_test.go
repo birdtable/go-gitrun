@@ -142,12 +142,13 @@ func TestABareVerbsBandCheckReadsTheBareRepository(t *testing.T) {
 	}
 }
 
-// TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun: on git 2.54 and later a Writes verb
-// first reads the configuration's hook.* keys, and one that names any hook.<name>.command or
-// hook.<name>.event, a name or none, of any case, is a *NotReady, HookConfig, with the version
-// found and a fix, and nothing but the version and the read starts; with no hook key, or only
-// other hook keys (enabled, parallel, jobs), it runs. Before 2.54 nothing is read, and a verb
-// without Writes reads nothing on any version. Planted failure: hooksOff answering nil.
+// TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun: a Writes verb first reads the
+// configuration's hook.* keys, on every version. One that names any hook.<name>.command or
+// hook.<name>.event, a name or none, of any case, has the version read then: on 2.54 and later the
+// verb is a *NotReady, HookConfig, with the version found and a fix, and nothing but the read and
+// the version starts; before 2.54 it runs. With no hook key, or only other hook keys (enabled,
+// parallel, jobs), it runs with no version read. A verb without Writes reads nothing on any version.
+// Planted failure: hooksOff answering nil.
 //
 // What it costs when this fails: git 2.54 and later run a hook the configuration names
 // (hook.<name>.command for an event its hook.<name>.event names) beside the empty hooks folder,
@@ -178,7 +179,10 @@ func TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun(t *testing.T) {
 		r := &runs{}
 		g := bandGit(t, versioned(t, c.line, c.read...), r)
 		_, err := g.Run(t.Context(), t.TempDir(), write, Input{Hooks: value(t, Path(), t.TempDir())})
-		want := []string{"version", "config-hooks", "update-ref"}
+		want := []string{"config-hooks", "update-ref"}
+		if c.refused || strings.HasPrefix(c.line, "git version 2.53") {
+			want = []string{"config-hooks", "version", "update-ref"}
+		}
 		switch {
 		case c.refused:
 			want = want[:2]
@@ -187,9 +191,6 @@ func TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun(t *testing.T) {
 			}
 		case err != nil:
 			t.Errorf("%s: %v, want a run", c.name, err)
-		}
-		if strings.HasPrefix(c.line, "git version 2.53") {
-			want = []string{"version", "update-ref"}
 		}
 		if got := r.verbs(); !slices.Equal(got, want) {
 			t.Errorf("%s: the runs were %q, want %q", c.name, got, want)
@@ -200,8 +201,7 @@ func TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun(t *testing.T) {
 	}
 }
 
-// TestTheHookReadRunsInTheWritesVerbsOwnEnvironment: the hook read before a Writes verb on 2.54
-// and later has the verb's environment: GIT_DIR at the folder for a Bare verb, no global
+// TestTheHookReadRunsInTheWritesVerbsOwnEnvironment: the hook read before a Writes verb has the verb's environment: GIT_DIR at the folder for a Bare verb, no global
 // configuration for a NoAccount verb, the verb's Input.Home and its Env, so it reads the
 // configuration the verb's git reads. Planted failure: the read taking no Bare, NoAccount or Home.
 //
@@ -230,9 +230,9 @@ func TestTheHookReadRunsInTheWritesVerbsOwnEnvironment(t *testing.T) {
 		if _, err := g.Run(t.Context(), t.TempDir(), v, in); err != nil {
 			t.Fatalf("%s: %v", c.name, err)
 		}
-		if all := r.list(); len(all) != 3 || all[1].Verb != "config-hooks" {
-			t.Errorf("%s: the runs were %q, want the version, the hook read and the verb", c.name, r.verbs())
-		} else if read, verb := all[1].Env, all[2].Env; !slices.Equal(read, verb) {
+		if all := r.list(); len(all) != 2 || all[0].Verb != "config-hooks" {
+			t.Errorf("%s: the runs were %q, want the hook read and the verb", c.name, r.verbs())
+		} else if read, verb := all[0].Env, all[1].Env; !slices.Equal(read, verb) {
 			t.Errorf("%s: the read's environment is not the verb's: %q beside %q", c.name, read[len(read)-2:], verb[len(verb)-2:])
 		}
 	}

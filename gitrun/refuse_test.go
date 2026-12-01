@@ -17,7 +17,7 @@ import (
 func logged(t *testing.T) (path, log string) {
 	t.Helper()
 	log = filepath.Join(t.TempDir(), "log")
-	return standIn(t, fake.AppendArgs(log), fake.When("* version", fake.Out(gitVersion))), log
+	return standIn(t, fake.AppendArgs(log), fake.When("* version", fake.Out(gitVersion)), unhooked()), log
 }
 
 // startedNothing fails t when the stand-in logged a run or the observer saw one.
