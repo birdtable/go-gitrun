@@ -1,0 +1,166 @@
+package gitrun
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/birdtable/go-gitrun/gitenv/gittest"
+)
+
+// TestALoginFetchRunsTheAccountsHelpersAlone: a real git's Login fetch, under WithHome, from a
+// server that answers 401, runs the credential helper the account's own configuration names, and
+// none other:
+//   - the account's credential.helper runs, and the fetch fails at the prompt;
+//   - the repository's credential.helper and credential.<url>.helper do not, nor the account's
+//     credential.<url>.helper for another address;
+//   - the same fetch without Login runs no helper at all;
+//   - the observer's Ran.Argv has the resets, then the account's pair as loginShown, then the
+//     verb's own -c pairs, and no helper's path;
+//   - a Login verb with no WithHome, NoAccount, NoHome or Input.Home is ErrSlots, one with no
+//     Transports ErrUnknownVerb, and the account's helper with no value, or under a key holding an
+//     =, a *Failed: each started no fetch, and ran no helper.
+//
+// What it costs when this fails: a fetch logs in with a program the repository names, or with the
+// account's helper for another address, on the caller's account; or Ran.Argv carries a helper line
+// that holds a password to the caller's log.
+func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="probe"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	git := gittest.GitPath(t)
+	text := NewKind("text", func(string) error { return nil }, nil)
+	hooks := func() Input { return Input{Hooks: value(t, Path(), t.TempDir())} }
+	fetch := func(login bool) Verb {
+		return Verb{
+			Name: "fetch", Max: maxStdout, Writes: true, Transports: []string{"https"}, Login: login,
+			Args: []Arg{Word("-c"), Word("http.sslVerify=false"), Word("fetch"), Slot(text), Word("HEAD")},
+		}
+	}
+	url := value(t, text, srv.URL+"/r.git")
+	// setup is a repository naming helpers B and C, and a home naming A and, for another address,
+	// D, with home's text after; marks is A's, B's, C's and D's, in order.
+	setup := func(t *testing.T, home string) (repo, homeDir string, marks [4]string) {
+		t.Helper()
+		var progs [4]string
+		repo, progs[0], marks[0] = planted(t)
+		for i := 1; i < 4; i++ {
+			_, progs[i], marks[i] = planted(t)
+		}
+		appendConfig(t, repo, fmt.Sprintf("[credential]\n\thelper = %s\n[credential %q]\n\thelper = %s\n", slash(progs[1]), srv.URL, slash(progs[2])))
+		homeDir = t.TempDir()
+		writeFile(t, filepath.Join(homeDir, ".gitconfig"), fmt.Sprintf("[credential]\n\thelper = %s\n[credential \"https://other.example\"]\n\thelper = %s\n%s", slash(progs[0]), slash(progs[3]), home), 0o600)
+		return repo, homeDir, marks
+	}
+	others := func(t *testing.T, what string, marks [4]string, err error) {
+		t.Helper()
+		for i, who := range []string{"the repository's credential.helper", "the repository's credential.<url>.helper", "the account's credential.<url>.helper for another address"} {
+			if b, rerr := os.ReadFile(marks[i+1]); rerr == nil {
+				t.Errorf("%s: %s ran (%q); the run gave %v", what, who, b, err)
+			}
+		}
+	}
+
+	t.Run("the account's helper", func(t *testing.T) {
+		t.Parallel()
+		repo, home, marks := setup(t, "")
+		r := &runs{}
+		g := newGit(t, git, r, WithHome(home))
+		_, err := g.Run(t.Context(), repo, fetch(true), hooks(), url)
+		others(t, "a Login fetch", marks, err)
+		if b, rerr := os.ReadFile(marks[0]); rerr != nil || !strings.Contains(string(b), " get") {
+			t.Errorf("a Login fetch: the account's credential.helper did not run (%q, %v); the run gave %v", b, rerr, err)
+		}
+		if err == nil {
+			t.Error("a Login fetch from a server that answers 401: <nil>, want it to fail at the prompt")
+		}
+		var ran []string
+		for _, x := range r.list() {
+			if x.Verb == "fetch" {
+				ran = x.Argv
+			}
+			for _, a := range x.Argv {
+				if strings.Contains(a, filepath.Dir(marks[0])) || strings.Contains(a, slash(filepath.Dir(marks[0]))) {
+					t.Errorf("a Login fetch: %s's Ran.Argv names the account's helper: %q", x.Verb, a)
+				}
+			}
+		}
+		want := slices.Concat(transportResets(), []string{
+			"-c", "credential.helper=" + loginShown, "-c", "credential.https://other.example.helper=" + loginShown, "-c", "http.sslVerify=false",
+		})
+		if len(ran) < len(want)+1 || !slices.Equal(ran[1:len(want)+1], want) {
+			t.Errorf("a Login fetch: Ran.Argv %q, want %q after git's path", ran, want)
+		}
+	})
+
+	t.Run("no Login", func(t *testing.T) {
+		t.Parallel()
+		repo, home, marks := setup(t, "")
+		g := newGit(t, git, &runs{}, WithHome(home))
+		_, err := g.Run(t.Context(), repo, fetch(false), hooks(), url)
+		others(t, "a fetch without Login", marks, err)
+		noMark(t, "a fetch without Login", marks[0], err)
+	})
+
+	t.Run("refused", func(t *testing.T) {
+		t.Parallel()
+		noTransports := Verb{Name: "fetch", Args: []Arg{Word("fetch"), Slot(text), Word("HEAD")}, Max: maxStdout, Writes: true, Login: true}
+		noAccount, noHome := fetch(true), fetch(true)
+		noAccount.NoAccount, noHome.NoHome = true, true
+		// homed is a Writes verb's Input with a home of the run's own.
+		homed := func(t *testing.T) Input {
+			t.Helper()
+			in := hooks()
+			in.Home = value(t, Path(), t.TempDir())
+			return in
+		}
+		for _, c := range []struct {
+			name    string
+			home    bool
+			homeCfg string
+			v       Verb
+			in      func(t *testing.T) Input
+			want    error
+		}{
+			{"no WithHome", false, "", fetch(true), nil, ErrSlots},
+			{"NoAccount", true, "", noAccount, nil, ErrSlots},
+			{"NoHome", true, "", noHome, homed, ErrSlots},
+			{"Input.Home", true, "", fetch(true), homed, ErrSlots},
+			{"no Transports", true, "", noTransports, nil, ErrUnknownVerb},
+			{"a helper with no value", true, "[credential \"https://third.example\"]\n\thelper\n", fetch(true), nil, nil},
+			{"a key holding an =", true, "[credential \"https://third.example/?a=b\"]\n\thelper = x\n", fetch(true), nil, nil},
+		} {
+			repo, home, marks := setup(t, c.homeCfg)
+			var opts []Option
+			if c.home {
+				opts = append(opts, WithHome(home))
+			}
+			r := &runs{}
+			g := newGit(t, git, r, opts...)
+			in := hooks()
+			if c.in != nil {
+				in = c.in(t)
+			}
+			_, err := g.Run(t.Context(), repo, c.v, in, url)
+			others(t, c.name, marks, err)
+			noMark(t, c.name, marks[0], err)
+			if _, failed := errors.AsType[*Failed](err); c.want == nil && !failed {
+				t.Errorf("%s: %v, want a *Failed", c.name, err)
+			} else if c.want != nil && !errors.Is(err, c.want) {
+				t.Errorf("%s: %v, want %v", c.name, err, c.want)
+			}
+			if slices.Contains(r.verbs(), "fetch") {
+				t.Errorf("%s: the fetch started: %q", c.name, r.verbs())
+			}
+		}
+	})
+}
