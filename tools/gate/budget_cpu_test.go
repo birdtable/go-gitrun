@@ -103,6 +103,9 @@ func TestBudgetCPUJudgesTheMembersCPUTime(t *testing.T) {
 			if !strings.Contains(out.String()+errs.String(), c.says) {
 				t.Errorf("cpu printed %s%s, and want %q", out, errs, c.says)
 			}
+			if note := fmt.Sprintf(cpuNote, "pre-commit"); c.red != strings.Contains(errs.String(), note) {
+				t.Errorf("cpu printed %q, and want the gate's note %q on a red alone", errs, note)
+			}
 		})
 	}
 }
@@ -116,8 +119,8 @@ func TestBudgetCPUOverTheLimitIsRedOrVoidAtLoad(t *testing.T) {
 	err := b.run(context.Background(), []string{"pre-commit", "cpu"})
 	switch {
 	case errors.Is(err, errRed):
-		if !strings.Contains(errs.String(), cpuAdvice) {
-			t.Errorf("a red cpu printed %q, and want the advice", errs)
+		if !strings.Contains(errs.String(), "over its CPU budget") || !strings.Contains(errs.String(), fmt.Sprintf(cpuNote, "pre-commit")) {
+			t.Errorf("a red cpu printed %q, and want hatch's red and the gate's note", errs)
 		}
 	case err == nil:
 		if !strings.Contains(out.String()+errs.String(), "time void") {

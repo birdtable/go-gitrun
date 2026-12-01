@@ -74,8 +74,11 @@ const (
 	cpuWallRow = `^(?P<id>[a-z-]+)-budget: (?P<limit>[0-9]+)$`
 	cpuRow     = `^(?P<id>[a-z-]+)-cpu-limit: (?P<limit>[0-9]+)$`
 	advice     = "a tier over its budget is a speed bug to find; budgets.yaml has the budgets"
-	cpuAdvice  = "a tier over its CPU limit is a speed bug to find; budgets.yaml has its CPU floor beside the limit"
 )
+
+// cpuNote follows a red from hatch budget --cpu, which prints no --advice on a CPU red; the gate says
+// it, as either the members failed or the tier was over its CPU limit, and hatch's lines above say which.
+const cpuNote = "budget: if %[1]s is over its CPU budget above, it is a speed bug to find; budgets.yaml has its CPU floor beside the limit\n"
 
 // budgeter is one budget step's world: where it reads and writes, and the kind of host it runs on.
 // budgetStep fills it from the machine; a test, from its own.
@@ -290,7 +293,7 @@ func endArgs(budgets, tier, row string, start int64, load string) []string {
 // to the tier's CPU row, its wall row a hang guard.
 func cpuArgs(budgets, tier string, start int64, members []string) []string {
 	args := []string{"--budgets", budgets, "--row", cpuWallRow, "--tier", tier, "--since", strconv.FormatInt(start, 10),
-		"--window", "1", "--noun", tier, "--advice", cpuAdvice, "--cpu", "--cpu-row", cpuRow, "--"}
+		"--window", "1", "--noun", tier, "--cpu", "--cpu-row", cpuRow, "--"}
 	return append(args, members...)
 }
 
@@ -304,7 +307,11 @@ func (b *budgeter) cpu(ctx context.Context, tier string) error {
 	}
 	members := b.members(tier)
 	if endRow(tier, b.host, named, b.hosted) != "" {
-		return b.hatch(ctx, b.stdout, cpuArgs(b.budgets, tier, start, members)...)
+		err = b.hatch(ctx, b.stdout, cpuArgs(b.budgets, tier, start, members)...)
+		if errors.Is(err, errRed) {
+			fmt.Fprintf(b.stderr, cpuNote, tier)
+		}
+		return err
 	}
 	c := command(ctx, nil, members[0], members[1:]...)
 	c.Dir = b.top
