@@ -29,6 +29,10 @@ func TestMain(m *testing.M) {
 // --no-lazy-fetch.
 const gitVersion = "git version 2.47.1\n"
 
+// unhooked is the hook read's answer before a Writes verb, from a stand-in whose configuration names
+// no hook: git config finding no key.
+func unhooked() fake.Step { return fake.When(`* config -z --get-regexp ^hook\.`, fake.Exit(1)) }
+
 // standIn is a stand-in for git in a folder of its own, doing steps, and its path.
 func standIn(t *testing.T, steps ...fake.Step) string {
 	t.Helper()

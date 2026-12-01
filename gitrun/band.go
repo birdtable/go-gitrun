@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 )
@@ -69,8 +70,10 @@ func parseVersion(out []byte) (version, error) {
 // repository whose configuration or the account's names a promisor remote, since such a git would
 // fetch a missing object from it (a *NotReady, PartialClone). Ready reads root as a verb without
 // Bare does, so a bare repository's configuration is not read there; Run's own check for a Bare
-// verb reads it with GIT_DIR at the folder, and answers PartialClone for a promisor it names. The version is read once for each
-// path the Git starts. A run that fails is a *Failed; a WithCheck error is answered as it is.
+// verb reads it with GIT_DIR at the folder, and answers PartialClone for a promisor it names. The
+// version is kept for the path and its file, read again when the file changes; a Writes verb's
+// hook read keeps none (Run). A run that fails is a *Failed; a WithCheck error is answered as it
+// is.
 func (g *Git) Ready(ctx context.Context, root string) error {
 	if err := checkPath(root); err != nil {
 		return fmt.Errorf("the root: %w", err)
@@ -84,15 +87,12 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 }
 
 // hooksOff is nil when the git at path runs no hook a configuration names for v, a Writes verb
-// run in dir with in: a git before 2.54, or one whose configuration, read as v's run reads it (its
-// Bare, home and account), names no hook.<name>.command or hook.<name>.event, a name or none, of
-// any value, the keys without which git runs no such hook. Nothing read reaches argv. The read is
-// off ownConfig, so it is started as it is and no caller's verb of its words runs without Writes.
+// run in dir with in: the configuration, read every time as v's run reads it (its Bare, home and
+// account), names no hook.<name>.command or hook.<name>.event, a name or none, of any value; or the
+// git, by a version read then and not kept (a launcher's file stays as the git it starts changes),
+// is before 2.54. Nothing read reaches argv. The read is off ownConfig, so it is started as it is
+// and no caller's verb of its words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
-	found, err := g.version(ctx, path, dir)
-	if err != nil || found.major < 2 || found.major == 2 && found.minor < 54 {
-		return err
-	}
 	read := verbHooks()
 	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
 	rest, err := fill(read, nil)
@@ -102,6 +102,10 @@ func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) 
 	keys, err := configKeys(g.start(ctx, path, dir, read, Input{Home: in.Home, Env: in.Env}, argv(read, Input{}, rest, false)))
 	for _, key := range keys {
 		if k := string(bytes.ToLower(key[bytes.LastIndexByte(key, '.')+1:])); k == "command" || k == "event" {
+			found, err := g.readVersion(ctx, path, dir)
+			if err != nil || !found.atLeast(2, 54) {
+				return err
+			}
 			return &NotReady{Reason: HookConfig, Found: found.text}
 		}
 	}
@@ -146,27 +150,42 @@ func (g *Git) ready(ctx context.Context, path, dir string, bare bool) (band, err
 	return bandNoLazy, nil
 }
 
-// version is the version of the git at path, read once for the path last read. Two runs that find
-// it unread may both read it; each reads the same.
+// version is the version of the git at path, read once for the path last read and its file as
+// stat'ed before the read, so a git upgraded in place is read again, as is a file not stat'ed. Two
+// runs that find it unread may both read it; each reads the same.
 func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
+	file, err := os.Stat(path)
 	g.mu.Lock()
-	known, v := g.bandPath == path, g.found
+	known, v := err == nil && g.bandPath == path && sameFile(file, g.bandFile), g.found
 	g.mu.Unlock()
 	if known {
 		return v, nil
 	}
+	if v, err = g.readVersion(ctx, path, dir); err == nil {
+		g.mu.Lock()
+		g.bandPath, g.bandFile, g.found = path, file, v
+		g.mu.Unlock()
+	}
+	return v, err
+}
+
+// readVersion reads the version of the git at path, and keeps nothing.
+func (g *Git) readVersion(ctx context.Context, path, dir string) (version, error) {
 	out, err := g.own(ctx, path, dir, verbVersion())
 	if err != nil {
 		return version{}, &Failed{What: "git version could not be read", Err: err}
 	}
-	v, err = parseVersion(out)
+	v, err := parseVersion(out)
 	if err != nil {
 		return version{}, &Failed{What: "git version printed what it does not print", Err: err}
 	}
-	g.mu.Lock()
-	g.bandPath, g.found = path, v
-	g.mu.Unlock()
 	return v, nil
+}
+
+// sameFile is whether now and before are one file unchanged: the same file, size and modification
+// time. A file not stat'ed, now or before, is never the same: os.SameFile answers false for nil.
+func sameFile(now, before os.FileInfo) bool {
+	return os.SameFile(now, before) && now.Size() == before.Size() && now.ModTime().Equal(before.ModTime())
 }
 
 // noPromisor is nil when the repository's configuration and the account's name no promisor remote,

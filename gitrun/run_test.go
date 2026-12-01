@@ -154,7 +154,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			slices.Concat(prefix, writes, []string{"init", "--template=", "-q", hooks}),
 		},
 	}
-	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.PrintArgs())
+	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), fake.PrintArgs())
 	for _, c := range cases {
 		r := &runs{}
 		g := newGit(t, path, r)
@@ -180,7 +180,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 func TestStdinReachesOnlyAStdinVerb(t *testing.T) {
 	t.Parallel()
 	read := filepath.Join(t.TempDir(), "stdin")
-	g := newGit(t, standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.ReadStdin(read)), &runs{})
+	g := newGit(t, standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), fake.ReadStdin(read)), &runs{})
 	hash := Verb{Name: "hash-object", Args: words("hash-object", "--stdin"), Max: maxStdout, Stdin: true, Writes: true}
 	hooks := value(t, Path(), t.TempDir())
 	for _, c := range []struct {
@@ -213,7 +213,7 @@ func TestEachVerbFlagSetsItsPartOfTheEnvironment(t *testing.T) {
 	t.Parallel()
 	names := []string{"HOME", "GIT_CONFIG_GLOBAL", "GIT_INDEX_FILE", "EXTRA", "GIT_ALLOW_PROTOCOL", "GIT_TERMINAL_PROMPT", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND"}
 	const noPrompt = "|0|unset|unset|unset"
-	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.PrintEnv(names...))
+	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), fake.PrintEnv(names...))
 	account, empty, index, hooks := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "index"), t.TempDir()
 	home := func(dir string) string {
 		kv, err := gitenv.Home(dir)
