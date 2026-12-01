@@ -20,6 +20,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -56,6 +57,9 @@ type options struct {
 	homeSet  bool
 	wait     time.Duration
 	onRun    func(Ran)
+	// testWait is a test's deadline for a stand-in git, past the 10 seconds a caller may give: only
+	// a _test.go file of this package sets it, and New reads it only under testing.Testing().
+	testWait time.Duration
 }
 
 // WithCheck has f called before every run with the path New was given, and the path f answers is
@@ -134,6 +138,9 @@ func New(path string, opts ...Option) (*Git, error) {
 	}
 	if o.wait <= 0 || o.wait > deadline {
 		return nil, fmt.Errorf("%w: the deadline %s is not above 0 and at most %s", errValue, o.wait, deadline)
+	}
+	if o.testWait > 0 && testing.Testing() {
+		g.wait = o.testWait
 	}
 	if o.homeSet {
 		if err := checkPath(o.home); err != nil {
