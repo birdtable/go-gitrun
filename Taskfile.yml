@@ -243,7 +243,7 @@ tasks:
   # size runs in CI on every pull request as well as the release tier, so a pull
   # request past the ceiling fails at its own head, not at the tag.
   size:
-    desc: print the module's non-test Go lines outside internal/, the runtime packages', testenv's and the total, and fail with the total above the ceiling
+    desc: print the module's non-test Go lines outside internal/, the runtime packages', the test support's (gitenv/gittest) and the total, and fail with the total above the ceiling
     cmds:
       - cmd: CGO_ENABLED=0 go run ./internal/cmd/measure size
         timeout: 2m
