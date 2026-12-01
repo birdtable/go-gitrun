@@ -70,9 +70,16 @@ go-gitrun's direct dependencies, as `go.mod` requires them:
 
 ## Systems
 
-Linux, macOS and Windows, on amd64 and arm64, are built and vetted on every change. The tests run
-on macOS (arm64), Linux (amd64) and Windows (amd64). `gitenv` and `gitrun` refuse nothing by
-system; what `proc` refuses on each system, its docs say.
+| System | In CI |
+|---|---|
+| linux/amd64 | tested (ubuntu-latest) |
+| darwin/arm64 | tested (macos-latest) |
+| windows/amd64 | tested (windows-latest) |
+| linux/arm64 | built and vetted, not tested |
+| darwin/amd64 | built and vetted, not tested |
+| windows/arm64 | built and vetted, not tested |
+
+`gitenv` and `gitrun` refuse nothing by system; what `proc` refuses on each system, its docs say.
 
 ## Stability
 
