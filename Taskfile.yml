@@ -6,7 +6,8 @@ version: "3"
 # and at least three times the member's measured time, so a first run that builds the
 # pinned tool fits too. A member waits only for one it needs; none of these needs
 # another, so none waits. The commit and release tiers' budget step is tools/gate's budget, which has
-# hatch budget hold the tier's elapsed seconds to its budget in budgets.yaml. The push tier tests
+# hatch budget hold the commit tier's CPU time and the release tier's elapsed seconds to their
+# budgets in budgets.yaml. The push tier tests
 # nothing and has no budget: it is hatch leak, what a push would publish, and CI runs the tests and
 # the release tier's checks on every pull request (.github/workflows/test.yml).
 # hatch is pinned in tools/hatch.mod and called through go tool, as
@@ -261,32 +262,36 @@ tasks:
 
   # Each tier's budget step is tools/gate's budget, its tier and step set here in literal words, as
   # tools/gate/budget.go says why: no start, load or tier rides a Task var, which the caller's
-  # environment would set over the tier's own. pre-commit and release start and end with it, and keep
-  # the start per run, by $$, go-task's own pid, so two runs of one tier each time themselves.
+  # environment would set over the tier's own. pre-commit's one command is the step's cpu, which runs
+  # its members, `task pre-commit-members`, under hatch budget --cpu and holds their CPU time to
+  # pre-commit-cpu-limit; its wall row is a hang guard alone, at which hatch kills the members 10 to 40
+  # times over, so this timeout, 45m, stands above 40 times it, 44m. release starts and ends with the step,
+  # and keeps the start per run, by $$, go-task's own pid, so two runs of one tier each time themselves.
   pre-commit:
     desc: the tier a commit runs
     cmds:
-      - cmd: '{{.BUDGET}} pre-commit start $$'
+      - cmd: '{{.BUDGET}} pre-commit cpu'
         silent: true
-        timeout: 1m
-      - task: pre-commit-members
-      - cmd: '{{.BUDGET}} pre-commit end $$'
-        silent: true
-        timeout: 2m
+        timeout: 45m
 
+  # pre-commit-members is not internal, so the step's own run of task can name it; it has no desc, so
+  # task --list leaves it out.
   pre-commit-members:
-    internal: true
     deps: [fmt, vet, lint, workflows, secrets-staged, example, taskfile]
 
   # The push tier guards what leaves and tests nothing. hooks/pre-push runs hatch leak under hatch hook
   # pre-push, once on each tree git pushes; run here by hand, hatch leak reads HEAD against its merge base
   # with origin/main. It runs the hooks diff, public-text, the private names (the list GRAGAS_NAMES_FILE
   # names), the secrets scan, and go build and go vet of the changed packages. It has no budget row.
+  # Its timeout, 4m, is a hang guard set by measure on a cold build cache: ten times the slowest of
+  # three cold pushes, 13.48 s, with half again, rounded up to a whole minute; budgets.yaml gives the
+  # runs. A push's own guards are hatch's defaults, as hooks/pre-push sets neither: hatch hook's
+  # --timeout and hatch leak's, 30m each.
   pre-push:
     desc: the tier a push runs, what would leave and not whether it works; CI runs the tests and checks
     cmds:
       - cmd: '{{.TOOL}}/hatch.mod hatch leak --names-list-env GRAGAS_NAMES_FILE'
-        timeout: 30m
+        timeout: 4m
 
   # ci is what CI's checks job runs on Linux, macOS and Windows for every pull request, in place of the
   # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its
