@@ -230,7 +230,7 @@ func verifiers() []string { return []string{"%G", "%(signature", "%(*signature"}
 func helpers() []string { return []string{"--help", "--man", "--web", "--info"} }
 
 // ownConfig is the Args of gitrun's own config verbs, which run without Writes.
-func ownConfig() [][]Arg { return [][]Arg{verbPromisor().Args, verbWho().Args} }
+func ownConfig() [][]Arg { return [][]Arg{verbPromisor().Args, verbWho().Args, verbPrograms().Args} }
 
 // readOnly is why v, whose subcommand is at i, can write the repository or run a hook, or "" when it
 // can do neither. Every subcommand off reads is taken to write, so one gitrun's list gains is held to

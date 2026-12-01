@@ -42,6 +42,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("config", Word("--type=bool"), Word("a.b"), Word("true"), Word("--get")),
 		verb("config", Word("a.b"), Word("c"), Word("--get")),
 		verb("config", Word("--list")),
+		verb("config", Word("--list"), Word("--show-scope")),
+		verb("config", Word("--list"), Word("--show-scope"), Word("-z"), Word("a.b"), Word("c")),
+		verb("config", Word("--list"), Word("--show-scope"), Joined("-z", Rev())),
 		verb("config", Word("--get"), Word("a.b")),
 		verb("config", Word("-z"), Word("--get-regexp"), Word(`^user\.`)),
 		verb("config", Word("-z"), Word("--get-regexp"), Word(`^(extensions\.partialclone|remote\..+\.(promisor|partialclonefilter))$`), Word("x")),
@@ -78,6 +81,7 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	)
 	allowed := []Verb{
 		{Name: "config-promisor", Args: verbPromisor().Args, Max: maxStdout},
+		{Name: "config-programs", Args: verbPrograms().Args, Max: maxListing},
 		verb("rev-list", Word("--objects"), Word("--"), Slot(Rev())),
 		verb("rev-list", Joined("^", Rev())),
 		verb("rev-list", Word("--format=%H %P %g"), Word("HEAD")),
