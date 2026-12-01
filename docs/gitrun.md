@@ -169,7 +169,12 @@ Each run is:
   GIT_INDEX_FILE for an Index verb; GIT_DIR the folder for a Bare verb; then Input.Env;
 - through proc.Run, in a process tree of its own that is killed whole when the run ends, with a
   deadline (10 s, or what WithDeadline sets, and twelve times it for a Long verb), stdout capped at
-  the verb's Max and stderr at 4 KiB.
+  the verb's Max and stderr at 4 KiB. A Writes verb that is not Long may set its own Deadline, from
+  10 s to MaxDeadline (15 minutes), for a clone or a worktree add of a large repository; WithDeadline
+  shortens it too, to the Deadline times WithDeadline's value over 10 s. A Deadline run that is
+  ended is given 5 s between SIGTERM and the kill where proc holds a grace (Unix), so git removes its
+  locks and a clone its half-made folder; on Windows, where proc holds none for a run without a
+  terminal, it is killed at once, as every other run is.
 
 What git printed past a cap is ErrPastCap, never the output cut short; a run past its deadline is
 ErrDeadline; an exit other than 0 is an *Exited, whose text quotes git's stderr.
@@ -423,6 +428,9 @@ its error.
 | WorkObjects runs past the hook read on 2.54 and 2.56 in a repository naming a hook; a caller's verb of its words is refused | TestWorkObjectsRunsPastTheHookRead | verbWork without noHook | `"git version 2.54.0\n": WorkObjects the configuration names a hook (...), the runs ["config-hooks" "version"], want its hash-object run and no hook read` |
 | A version git does not print, or a version or promisor read that fails, is Failed, and no verb that reads objects runs | TestAVersionGitDoesNotPrintIsFailed, TestAPromisorReadThatFailsIsFailed | parseVersion takes `2.47` | `<line>: <nil>, want *Failed` |
 | A hung git ends at the deadline | TestAHungGitEndsAtTheDeadline | the Timeout is not passed to proc | the test times out |
+| A Deadline is the run's deadline, shortened by WithDeadline | TestADeadlineVerbEndsAtItsDeadlineScaled | start takes the Git's deadline for a Deadline verb | `a hung git under Deadline 5m and WithDeadline(100ms) ended after 155.351834ms, want from 3s and well before 120s` |
+| A Deadline is a Writes verb's alone, not a Long verb's, and from 10 s to MaxDeadline | TestADeadlineOutOfBoundsStartsNothing | held skips deadlineHeld | `a Deadline of 1m without Writes: <nil>, want ErrUnknownVerb` and `the observer saw 1 runs, want none` |
+| A Deadline run ended at its deadline is sent SIGTERM and given its grace where proc holds one | TestADeadlineVerbIsGivenItsStopGrace | start runs a Deadline verb with no Grace | `a Deadline run, grace held here true: the git's SIGTERM mark written false, want true` |
 | Output past a cap is ErrPastCap | TestAGitThatPrintsPastItsCapFails | result returns the cut stdout | `stdout past the cap: 1024 bytes, <nil>` |
 | git's stderr is quoted in an error | TestAnExitIsExitedWithGitsWordsQuoted | Exited.Error prints %s | `the error carries git's words as "...\x1b..."` |
 | The prefix comes after the verb's -c pairs, hooksPath and every hook event off on a write | TestTheArgvIsThePrefixThenTheVerb | prefix drops --no-replace-objects | `git was run with [...], want [...]` |
