@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"strconv"
 )
@@ -146,11 +147,13 @@ func (g *Git) ready(ctx context.Context, path, dir string, bare bool) (band, err
 	return bandNoLazy, nil
 }
 
-// version is the version of the git at path, read once for the path last read. Two runs that find
-// it unread may both read it; each reads the same.
+// version is the version of the git at path, read once for the path last read and its file as
+// stat'ed before the read, so a git upgraded in place is read again, as is a file not stat'ed. Two
+// runs that find it unread may both read it; each reads the same.
 func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
+	file, _ := os.Stat(path)
 	g.mu.Lock()
-	known, v := g.bandPath == path, g.found
+	known, v := g.bandPath == path && sameFile(file, g.bandFile), g.found
 	g.mu.Unlock()
 	if known {
 		return v, nil
@@ -164,9 +167,16 @@ func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
 		return version{}, &Failed{What: "git version printed what it does not print", Err: err}
 	}
 	g.mu.Lock()
-	g.bandPath, g.found = path, v
+	g.bandPath, g.bandFile, g.found = path, file, v
 	g.mu.Unlock()
 	return v, nil
+}
+
+// sameFile is whether now and before are one file unchanged: the same file, size and modification
+// time. A file not stat'ed, now or before, is never the same.
+func sameFile(now, before os.FileInfo) bool {
+	return now != nil && before != nil && os.SameFile(now, before) && now.Size() == before.Size() &&
+		now.ModTime().Equal(before.ModTime())
 }
 
 // noPromisor is nil when the repository's configuration and the account's name no promisor remote,
