@@ -53,7 +53,7 @@ func TestSizeCountsTheNonTestLinesAndRefusesAboveTheCeiling(t *testing.T) {
 	if code := run([]string{"size"}, dir, nil, &out); code != 0 {
 		t.Errorf("size exited %d at the ceiling, and want 0: %s", code, &out)
 	}
-	if want := fmt.Sprintf("runtime packages (all but testenv): %[1]d\ntestenv: 0\nnon-test Go lines outside internal/: %[1]d (the ceiling is %[1]d)\n", Ceiling); out.String() != want {
+	if want := fmt.Sprintf("runtime packages (all but gitenv/gittest): %[1]d\ntest support (gitenv/gittest): 0\nnon-test Go lines outside internal/: %[1]d (the ceiling is %[1]d)\n", Ceiling); out.String() != want {
 		t.Errorf("size said %q, and want %q", &out, want)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "a", "a.go"), []byte(lines(1001)), 0o600); err != nil {
@@ -68,23 +68,23 @@ func TestSizeCountsTheNonTestLinesAndRefusesAboveTheCeiling(t *testing.T) {
 	}
 }
 
-// What it costs when this fails: a tag's notes give testenv's lines as the runtime's, or the
+// What it costs when this fails: a tag's notes give the test support's lines as the runtime's, or the
 // other way round, and the two counts say nothing true of either part.
-func TestSizePrintsTheRuntimeAndTestenvCountsBesideTheTotal(t *testing.T) {
+func TestSizePrintsTheRuntimeAndTestSupportCountsBesideTheTotal(t *testing.T) {
 	t.Parallel()
 	dir := tree(t, map[string]string{
 		"proc/p.go":                    lines(100),
 		"sandbox/cmd/netblock/main.go": lines(20),
-		"testenvx/z.go":                lines(11),
-		"testenv/x.go":                 lines(30),
-		"testenv/sub/y.go":             lines(5),
-		"testenv/x_test.go":            lines(500),
+		"gitenv/gittestx/z.go":         lines(11),
+		"gitenv/gittest/x.go":          lines(30),
+		"gitenv/gittest/sub/y.go":      lines(5),
+		"gitenv/gittest/x_test.go":     lines(500),
 	})
 	var out bytes.Buffer
 	if code := run([]string{"size"}, dir, nil, &out); code != 0 {
 		t.Errorf("size exited %d under the ceiling, and want 0: %s", code, &out)
 	}
-	want := "runtime packages (all but testenv): 131\ntestenv: 35\n" +
+	want := "runtime packages (all but gitenv/gittest): 131\ntest support (gitenv/gittest): 35\n" +
 		fmt.Sprintf("non-test Go lines outside internal/: 166 (the ceiling is %d)\n", Ceiling)
 	if out.String() != want {
 		t.Errorf("size said %q, and want %q", &out, want)
