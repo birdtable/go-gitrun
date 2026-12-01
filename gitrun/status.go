@@ -61,7 +61,7 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 }
 
 // verbStatus is git status in its porcelain v2 form, NUL-ended, with the branch and its counts
-// (--ahead-behind over status.aheadBehind), no rename found, no submodule read and the untracked
+// (a porcelain format reads no status.aheadBehind), no rename found, no submodule read and the untracked
 // files listed as status.showUntrackedFiles=normal does. status is off the read list, since it
 // runs the clean filter an attribute names, so a caller's status runs only with Writes; this one
 // runs with Writes too, after Status's read, with an empty hooks folder of its own (withHooks), the
@@ -70,7 +70,7 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 func verbStatus() Verb {
 	return Verb{
 		Name:    "status",
-		Args:    words("status", "--porcelain=v2", "--branch", "--ahead-behind", "-z", "--no-renames", "--ignore-submodules=all", "--untracked-files=normal"),
+		Args:    words("status", "--porcelain=v2", "--branch", "-z", "--no-renames", "--ignore-submodules=all", "--untracked-files=normal"),
 		Max:     maxListing,
 		Objects: true,
 		Writes:  true,
