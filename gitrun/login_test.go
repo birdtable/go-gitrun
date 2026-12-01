@@ -50,6 +50,7 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 	// setup is a repository naming helpers B and C, and a home naming A and, for another address,
 	// D, with home's text after; marks is A's, B's, C's and D's, in order.
 	setup := func(t *testing.T, home string) (repo, homeDir string, marks [4]string) {
+		t.Helper()
 		var progs [4]string
 		repo, progs[0], marks[0] = planted(t)
 		for i := 1; i < 4; i++ {
@@ -115,6 +116,13 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 		noTransports := Verb{Name: "fetch", Args: []Arg{Word("fetch"), Slot(text), Word("HEAD")}, Max: maxStdout, Writes: true, Login: true}
 		noAccount, noHome := fetch(true), fetch(true)
 		noAccount.NoAccount, noHome.NoHome = true, true
+		// homed is a Writes verb's Input with a home of the run's own.
+		homed := func(t *testing.T) Input {
+			t.Helper()
+			in := hooks()
+			in.Home = value(t, Path(), t.TempDir())
+			return in
+		}
 		for _, c := range []struct {
 			name    string
 			home    bool
@@ -125,8 +133,8 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 		}{
 			{"no WithHome", false, "", fetch(true), nil, ErrSlots},
 			{"NoAccount", true, "", noAccount, nil, ErrSlots},
-			{"NoHome", true, "", noHome, func(t *testing.T) Input { in := hooks(); in.Home = value(t, Path(), t.TempDir()); return in }, ErrSlots},
-			{"Input.Home", true, "", fetch(true), func(t *testing.T) Input { in := hooks(); in.Home = value(t, Path(), t.TempDir()); return in }, ErrSlots},
+			{"NoHome", true, "", noHome, homed, ErrSlots},
+			{"Input.Home", true, "", fetch(true), homed, ErrSlots},
 			{"no Transports", true, "", noTransports, nil, ErrUnknownVerb},
 			{"a helper with no value", true, "[credential \"https://third.example\"]\n\thelper\n", fetch(true), nil, nil},
 			{"a key holding an =", true, "[credential \"https://third.example/?a=b\"]\n\thelper = x\n", fetch(true), nil, nil},
