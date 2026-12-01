@@ -132,6 +132,10 @@ const (
 	// empty folder: init reads a config or a commondir it finds there as the new repository's, and
 	// runs a hook it names.
 	InitGitDir
+	// NoRepository is a folder where git read no repository's configuration: none is there, a
+	// bare one is and was not read as Bare, or one another user owns is, whose files git does not
+	// read.
+	NoRepository
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
@@ -161,6 +165,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the configuration names a hook (hook.<name>.command or hook.<name>.event), which git %q runs and no setting of gitrun's turns off", e.Found)
 	case InitGitDir:
 		return fmt.Sprintf("init's git dir %q is already there, and is no empty folder; init would read what it holds as the new repository's", e.Found)
+	case NoRepository:
+		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, or another user owns it"
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -182,6 +188,8 @@ func (e *NotReady) Fix() string {
 		return "run in the top folder of the repository, or run git init in this folder"
 	case MergeInProgress:
 		return "git merge --continue, or git merge --abort"
+	case NoRepository:
+		return "run on the work tree of a repository this user owns"
 	case NoIdentity:
 		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
 	}

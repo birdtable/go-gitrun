@@ -14,16 +14,21 @@ import (
 type Use int
 
 const (
-	// UseFetch is a key a fetch, a push or a clone reads: the transport's programs, credentials,
-	// proxies, certificates and headers, and the rewriting of a remote's address.
+	// UseFetch is a key a fetch, a push or a clone reads: a remote's address and its rewriting, the
+	// transport's programs, credentials, proxies, certificates, headers and resolved addresses, and
+	// gc.recentObjectsHook, which the auto maintenance a fetch ends in can run.
 	UseFetch Use = iota + 1
-	// UseCheckout is a key a checkout, a reset or a merge of files reads: a filter or merge driver.
+	// UseCheckout is a key a checkout, a reset, a merge of files or a worktree add reads: a filter
+	// or merge driver, and core.fsmonitor.
 	UseCheckout
 	// UseHook is a key that names a hook: core.hooksPath, and a hook.<name>.command or
 	// hook.<name>.event.
 	UseHook
 	// UseRead is every other key whose value git runs: an editor, a pager, a diff or signature
 	// program, an alias, and the rest of docs/gitrun.md's table.
+	//
+	// Each key has one Use, and a step runs more than its own: a checkout runs the UseCheckout and
+	// the UseHook rows, and a fetch the UseFetch rows, gc's among them.
 	UseRead
 )
 
@@ -44,8 +49,9 @@ func (u Use) String() string {
 // Setting is one key of a repository's configuration whose value git runs or reaches: the scope
 // git read it from (system, global, local or worktree; a key behind include.path is the including
 // scope's), the key as git prints it, its value, and its Use. The key and the value are one line
-// with their control characters and escape sequences taken out; an extraHeader key's value is
-// always "", and a proxy key's value has no user name or password.
+// with their control characters and escape sequences taken out. A url, http or credential key's
+// subsection has no user name or password; an extraHeader or credential key's value is always "";
+// and a proxy's, a remote's url and pushurl, and a url key's value have no user name or password.
 type Setting struct {
 	Scope string
 	Key   string
@@ -80,6 +86,8 @@ func programKeys() []programKey {
 		{"remote.<name>.receivepack", UseFetch},
 		{"remote.<name>.vcs", UseFetch},
 		{"remote.<name>.proxy", UseFetch},
+		{"remote.<name>.url", UseFetch},
+		{"remote.<name>.pushurl", UseFetch},
 		{"protocol.[<name>.]allow", UseFetch},
 		{"url.<base>.insteadOf", UseFetch},
 		{"url.<base>.pushInsteadOf", UseFetch},
@@ -94,18 +102,19 @@ func programKeys() []programKey {
 		{"http.[<url>.]proxySSLCert", UseFetch},
 		{"http.[<url>.]proxySSLKey", UseFetch},
 		{"http.[<url>.]proxySSLCAInfo", UseFetch},
+		{"http.[<url>.]curloptResolve", UseFetch},
+		{"gc.recentObjectsHook", UseFetch},
 		{"filter.<driver>.clean", UseCheckout},
 		{"filter.<driver>.smudge", UseCheckout},
 		{"filter.<driver>.process", UseCheckout},
 		{"merge.<driver>.driver", UseCheckout},
+		{"core.fsmonitor", UseCheckout},
 		{"core.hooksPath", UseHook},
 		{"hook.[<name>.]command", UseHook},
 		{"hook.[<name>.]event", UseHook},
 		{"core.editor", UseRead},
 		{"sequence.editor", UseRead},
 		{"gpg.*", UseRead},
-		{"core.fsmonitor", UseRead},
-		{"gc.recentObjectsHook", UseRead},
 		{"diff.<driver>.textconv", UseRead},
 		{"trailer.<key>.cmd", UseRead},
 		{"trailer.<key>.command", UseRead},
@@ -178,7 +187,11 @@ func programUse(key string) (programKey, bool) {
 // reading, include.path and includeIf followed; a key behind include.path is the including
 // scope's, as git says. The run's command scope is gitrun's own pins, not the repository's, and is
 // left out. On a git before 2.38 it is a *NotReady, TooOld, and only git version runs. A
-// configuration that prints past 4 MiB is a *Failed matching ErrPastCap, never a short list.
+// configuration that prints past 4 MiB is a *Failed matching ErrPastCap, never a short list. A
+// read with no row of the local scope, where init and clone write core.repositoryformatversion,
+// read no repository's configuration: git found none at root, or a bare one (Programs reads none
+// as Bare), or one another user owns, whose local file git does not read. It is a *NotReady,
+// NoRepository, never an empty list.
 //
 // The answer is the configuration as it was read; a later run reads it again, and what was
 // written between the two is not held.
@@ -198,9 +211,12 @@ func (g *Git) Programs(ctx context.Context, root string) ([]Setting, error) {
 	if err != nil {
 		return nil, answer("git config could not be read", err)
 	}
-	set, err := parsePrograms(out)
+	set, local, err := parsePrograms(out)
 	if err != nil {
 		return nil, &Failed{What: "git config printed what it does not print", Err: err}
+	}
+	if !local {
+		return nil, &NotReady{Reason: NoRepository}
 	}
 	return set, nil
 }
@@ -217,53 +233,75 @@ func scopes() []string { return []string{"system", "global", "local", "worktree"
 
 // parsePrograms reads what config --list --show-scope -z prints: for each key, its scope ended by
 // NUL, then "key\nvalue", or the key alone for one with no value, ended by NUL. It answers each
-// key of the key table outside the command scope, in git's order. Output git does not print, a
-// scope it does not print, or a key of the table whose key or value is not UTF-8, is an error.
-func parsePrograms(out []byte) ([]Setting, error) {
+// key of the key table outside the command scope, in git's order, and whether any row was of the
+// local scope. Output git does not print, a scope it does not print, or a key of the table whose
+// key or value is not UTF-8, is an error. What told takes out is taken from git's own text and
+// again once it is cleaned, so an escape sequence can neither hide a password from it nor make one.
+func parsePrograms(out []byte) ([]Setting, bool, error) {
 	var set []Setting
+	local := false
 	for len(out) > 0 {
 		scope, rest, ok := bytes.Cut(out, []byte{0})
 		if !ok {
-			return nil, errors.New("a scope is not ended by NUL")
+			return nil, false, errors.New("a scope is not ended by NUL")
 		}
 		entry, rest, ok := bytes.Cut(rest, []byte{0})
 		if !ok {
-			return nil, errors.New("an entry is not ended by NUL")
+			return nil, false, errors.New("an entry is not ended by NUL")
 		}
 		out = rest
 		if !slices.Contains(scopes(), string(scope)) {
-			return nil, fmt.Errorf("a scope git does not print: %q", clip(string(scope)))
+			return nil, false, fmt.Errorf("a scope git does not print: %q", clip(string(scope)))
 		}
+		local = local || string(scope) == "local"
 		key, value, _ := bytes.Cut(entry, []byte{'\n'})
 		if len(key) == 0 {
-			return nil, errors.New("an entry with no key")
+			return nil, false, errors.New("an entry with no key")
 		}
 		row, ok := programUse(string(key))
 		if !ok || string(scope) == "command" {
 			continue
 		}
 		if !utf8.Valid(key) || !utf8.Valid(value) {
-			return nil, fmt.Errorf("the key or the value of %q is not UTF-8", clip(string(key)))
+			return nil, false, fmt.Errorf("the key or the value of %q is not UTF-8", clip(string(key)))
 		}
-		set = append(set, Setting{Scope: string(scope), Key: clean(string(key)), Value: told(row, clean(string(value))), Use: row.use})
+		set = append(set, Setting{
+			Scope: string(scope),
+			Key:   toldKey(clean(toldKey(string(key)))),
+			Value: told(row, clean(told(row, string(value)))),
+			Use:   row.use,
+		})
 	}
-	return set, nil
+	return set, local, nil
 }
 
-// told is the value of a key of row as Programs answers it: none for a header, which carries a
-// token, and a proxy's address with no user name or password; any other as it is.
+// toldKey is a key as Programs answers it: a url, http or credential key's subsection, an address,
+// with no user name or password.
+func toldKey(key string) string {
+	section, rest, _ := strings.Cut(key, ".")
+	sub, name, ok := strings.CutLast(rest, ".")
+	if !ok || !slices.ContainsFunc([]string{"url", "http", "credential"}, func(s string) bool { return strings.EqualFold(s, section) }) {
+		return key
+	}
+	return section + "." + noUserinfo(sub) + "." + name
+}
+
+// told is the value of a key of row as Programs answers it: none for a header or a credential
+// key, either of which can carry a token or a password, and an address with no user name or
+// password for a proxy, a remote's url or pushurl, and a url key; any other as it is.
 func told(row programKey, value string) string {
 	switch row.key {
-	case "http.[<url>.]extraHeader":
+	case "http.[<url>.]extraHeader", "credential.*":
 		return ""
-	case "http.[<url>.]proxy", "remote.<name>.proxy":
+	case "http.[<url>.]proxy", "remote.<name>.proxy", "remote.<name>.url", "remote.<name>.pushurl",
+		"url.<base>.insteadOf", "url.<base>.pushInsteadOf":
 		return noUserinfo(value)
 	}
 	return value
 }
 
-// noUserinfo is a proxy's address, [scheme://][user[:password]@]host[:port][/path], with the user
-// and the password taken out: everything of the authority to its last @.
+// noUserinfo is an address, [scheme://][user[:password]@]host[:port][/path] or user@host:path,
+// with the user and the password taken out: everything of the authority to its last @.
 func noUserinfo(addr string) string {
 	scheme, rest, ok := strings.Cut(addr, "://")
 	if !ok {

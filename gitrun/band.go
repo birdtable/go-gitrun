@@ -90,8 +90,9 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 // run in dir with in: the configuration, read every time as v's run reads it (its Bare, home and
 // account), names no hook.<name>.command or hook.<name>.event, a name or none, of any value (the
 // key table's UseHook rows, programKeys, which Programs answers from); or the git, by a version
-// read then and not kept (a launcher's file stays as the git it starts changes), is before 2.54. Nothing read reaches argv. The read is off ownConfig, so it is started as it is
-// and no caller's verb of its words runs without Writes.
+// read then and not kept (a launcher's file stays as the git it starts changes), is before 2.54.
+// Nothing read reaches argv. The read is off ownConfig, so it is started as it is and no caller's
+// verb of its words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
 	read := verbHooks()
 	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome

@@ -18,7 +18,9 @@ import (
 // global file is answered by the scope git read each from and its Use, in git's order; a key off
 // the table is left out, as is every row of the command scope, though each run carries gitrun's
 // pins; a key written in capitals is found, in git's own case; a value is one line with no escape
-// sequence; an extraHeader's value is empty and a proxy's has no user or password.
+// sequence; an extraHeader's and a credential key's value is empty; a url, http or credential key's
+// subsection, and a proxy's, a remote's url and pushurl and a url key's value, have no user or
+// password, an escape sequence inside the user's part, or one ending in the @, among them.
 //
 // What it costs when this fails: a caller that refuses a fetch or a checkout on a program key misses
 // one an agent wrote, or is handed the account's token.
@@ -39,7 +41,14 @@ func TestProgramsAnswersEachProgramKeyByScopeAndUse(t *testing.T) {
 		"[alias]\n\tst = \"\x1b[31mstatus\\nmore\"",
 		"[http]\n\textraHeader = Authorization: Bearer secret",
 		"[http \"https://example.com/\"]\n\tproxy = http://user:secret@proxy.example:3128/",
-		"[remote \"origin\"]\n\tproxy = user@proxy.example:1080",
+		"[remote \"origin\"]\n\tproxy = user@proxy.example:1080\n\turl = https://x-access-token:secret@git.example/o/r.git\n\tpushurl = git@git.example:o/r.git",
+		"[remote \"up\"]\n\tproxy = \"http://user:secret\x1b[1@proxy.example\"\n\turl = \"https://user:secret\x1b[1/x@example.com/o/r.git\"",
+		"[url \"https://x-access-token:secret@example.com/o/\"]\n\tinsteadOf = https://example.com/o/",
+		"[url \"https://example.org/\"]\n\tpushInsteadOf = https://user:secret@example.org/",
+		"[http \"https://user:secret@example.net/\"]\n\tsslCert = cert.pem\n\tcurloptResolve = example.net:443:127.0.0.1",
+		"[credential]\n\thelper = store",
+		"[credential \"https://user:secret@example.net\"]\n\thelper = \"!f() { echo password=secret; }; f\"",
+		"[gc]\n\trecentObjectsHook = gcprog",
 		"[user]\n\temail = author@example.com",
 		"",
 	}, "\n"))
@@ -59,13 +68,24 @@ func TestProgramsAnswersEachProgramKeyByScopeAndUse(t *testing.T) {
 		{"local", "http.extraheader", "", UseFetch},
 		{"local", "http.https://example.com/.proxy", "http://proxy.example:3128/", UseFetch},
 		{"local", "remote.origin.proxy", "proxy.example:1080", UseFetch},
-		{"worktree", "core.fsmonitor", "wtprog", UseRead},
+		{"local", "remote.origin.url", "https://git.example/o/r.git", UseFetch},
+		{"local", "remote.origin.pushurl", "git.example:o/r.git", UseFetch},
+		{"local", "remote.up.proxy", "http://proxy.example", UseFetch},
+		{"local", "remote.up.url", "https://example.com/o/r.git", UseFetch},
+		{"local", "url.https://example.com/o/.insteadof", "https://example.com/o/", UseFetch},
+		{"local", "url.https://example.org/.pushinsteadof", "https://example.org/", UseFetch},
+		{"local", "http.https://example.net/.sslcert", "cert.pem", UseFetch},
+		{"local", "http.https://example.net/.curloptresolve", "example.net:443:127.0.0.1", UseFetch},
+		{"local", "credential.helper", "", UseFetch},
+		{"local", "credential.https://example.net.helper", "", UseFetch},
+		{"local", "gc.recentobjectshook", "gcprog", UseFetch},
+		{"worktree", "core.fsmonitor", "wtprog", UseCheckout},
 	}
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("Programs: %+v, %v\nwant %+v", got, err, want)
 	}
 	for _, s := range got {
-		if s.Scope == "command" || strings.Contains(s.Value, "secret") {
+		if s.Scope == "command" || strings.Contains(s.Key+s.Value, "secret") {
 			t.Errorf("Programs answered %+v: a pin of gitrun's, or a secret", s)
 		}
 	}
@@ -83,6 +103,46 @@ func TestProgramsRunsOnlyOnAGitThatReadsScopes(t *testing.T) {
 	}
 	if got := ran.verbs(); !slices.Equal(got, []string{"version"}) {
 		t.Errorf("Programs on 2.25.0 ran %q, want version alone", got)
+	}
+}
+
+// TestProgramsReadsNoRepositoryAsNone: where git reads no repository's configuration, Programs is
+// a *NotReady, NoRepository, and no list, though git exits 0 with the account's rows and gitrun's
+// pins: a real git in a folder outside any repository, and in a bare repository's folder, which
+// Programs reads as none (safe.bareRepository=explicit); and a stand-in printing what git 2.56.0
+// prints in a repository another user owns (probed with GIT_TEST_ASSUME_DIFFERENT_OWNER=1: no
+// row), a global row here. Planted failure: Programs answering the list whatever its scopes.
+//
+// What it costs when this fails: a consumer that refuses on a row sees none in a read that never
+// reached the clone's configuration, and goes on.
+func TestProgramsReadsNoRepositoryAsNone(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[core]\n\tpager = gpager\n", 0o600)
+	r := newRepo(t, map[string]string{"a.txt": "a\n"})
+	ctx := t.Context()
+	bare := filepath.Join(t.TempDir(), "bare")
+	if err := os.Mkdir(bare, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	initBare := Verb{Name: "init", Args: []Arg{Word("init"), Word("-q"), Word("--bare"), Slot(Path())}, Max: maxStdout, Writes: true}
+	if _, err := r.g.Run(ctx, r.dir, initBare, Input{Hooks: r.hooks}, value(t, Path(), bare)); err != nil {
+		t.Fatalf("init --bare: %v", err)
+	}
+	appendConfig(t, bare, "[core]\n\tsshCommand = fetchprog\n")
+	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home))
+	other := newGit(t, standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.Out("global\x00core.pager\ngpager\x00")), &runs{})
+	for _, c := range []struct {
+		name string
+		g    *Git
+		root string
+	}{{"outside any repository", g, t.TempDir()}, {"a bare repository", g, bare}, {"another user's repository", other, r.dir}} {
+		if got, err := c.g.Programs(ctx, c.root); !isNotReady(err, NoRepository) || got != nil {
+			t.Errorf("Programs %s: %+v, %v, want a *NotReady, NoRepository", c.name, got, err)
+		}
+	}
+	if got, err := g.Programs(ctx, r.dir); err != nil || len(got) != 1 {
+		t.Errorf("Programs of a repository with the same home: %+v, %v, want the global row", got, err)
 	}
 }
 
@@ -117,12 +177,12 @@ func TestProgramsRefusesOutputGitDoesNotPrint(t *testing.T) {
 		"a value not UTF-8":          "local\x00core.pager\nl\xffss\x00",
 		"a key not UTF-8":            "local\x00alias.\xff\nx\x00",
 	} {
-		if got, err := parsePrograms([]byte(out)); err == nil || got != nil {
+		if got, _, err := parsePrograms([]byte(out)); err == nil || got != nil {
 			t.Errorf("%s: %+v, %v, want an error and no list", name, got, err)
 		}
 	}
-	if got, err := parsePrograms([]byte("local\x00user.name\n\xff\x00local\x00core.pager\x00")); err != nil || !slices.Equal(got, []Setting{{"local", "core.pager", "", UseRead}}) {
-		t.Errorf("a key off the table not UTF-8, and a key with no value: %+v, %v", got, err)
+	if got, local, err := parsePrograms([]byte("local\x00user.name\n\xff\x00local\x00core.pager\x00")); err != nil || !local || !slices.Equal(got, []Setting{{"local", "core.pager", "", UseRead}}) {
+		t.Errorf("a key off the table not UTF-8, and a key with no value: %+v, %v, %v", got, local, err)
 	}
 }
 
