@@ -1,6 +1,7 @@
 // Package gittest is the git a test runs, for tests only: a git child's environment (Git), the host's git
-// (GitPath) and a repository of the test's own (Repo). It imports the standard library, gitenv and
-// go-testkit, and only test files should import it.
+// (GitPath), a repository of the test's own (Repo), a bare remote and its clone (Pair) and a URL rewrite
+// in a home's configuration (Rewrite). It imports the standard library, gitenv, go-testkit and go-files'
+// filestest, a package for tests only as it is, and only test files should import it.
 package gittest
 
 import (

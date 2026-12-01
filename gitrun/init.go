@@ -144,7 +144,7 @@ func (g *Git) homeBranch(ctx context.Context, path, dir string) (string, error) 
 }
 
 // verbBranch reads the last init.defaultBranch of the home's own configuration, NUL-ended (-z). It
-// is off ownConfig, as verbHooks is, and is started as it is.
+// is off closed, as verbHooks is, and is started as it is.
 func verbBranch() Verb {
 	return Verb{Name: "config-branch", Args: words("config", "--global", "-z", "--get", "init.defaultBranch"), Max: maxStdout}
 }

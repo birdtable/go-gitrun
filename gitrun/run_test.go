@@ -91,7 +91,8 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 // core.hooksPath at Input.Hooks and hook.<event>.enabled=false for every event githooks(5) names
 // after the prefix, and an Objects verb on 2.44 or later
 // --no-lazy-fetch before it; a Transports fetch takes the credential, ssh and askPass resets before
-// its own pairs, and --upload-pack=git-upload-pack after fetch; init takes --template= after init.
+// its own pairs, and --upload-pack=git-upload-pack after fetch, as a Transports clone or ls-remote
+// does after its subcommand; init and clone take --template= after it, and merge --no-autostash.
 //
 // What it costs when this fails: a run reads replace refs, the commit-graph or the fsmonitor's
 // program, takes a transport, reads a bare repository it found, runs an editor or a signature
@@ -152,6 +153,26 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			Verb{Name: "init", Args: []Arg{Word("init"), Word("-q"), Slot(Path())}, Max: maxStdout, Writes: true},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, Path(), hooks)},
 			slices.Concat(prefix, writes, []string{"init", "--template=", "-q", hooks}),
+		},
+		{
+			"a Transports clone",
+			Verb{Name: "clone", Args: []Arg{Word("clone"), Word("-q"), Word("--"), Slot(tag), Slot(Path())}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
+			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, tag, "v2"), value(t, Path(), hooks)},
+			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null}, prefix,
+				writes, []string{"clone", "--upload-pack=git-upload-pack", "--template=", "-q", "--", "refs/tags/v2:refs/tags/v2", hooks}),
+		},
+		{
+			"a Transports ls-remote",
+			Verb{Name: "ls-remote", Args: []Arg{Word("ls-remote"), Word("--refs"), Slot(tag)}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
+			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, tag, "v2")},
+			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null}, prefix,
+				writes, []string{"ls-remote", "--upload-pack=git-upload-pack", "--refs", "refs/tags/v2:refs/tags/v2"}),
+		},
+		{
+			"a merge",
+			Verb{Name: "merge", Args: []Arg{Word("merge"), Word("--ff-only"), Slot(OID())}, Max: maxStdout, Writes: true},
+			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, OID(), oid)},
+			slices.Concat(prefix, writes, []string{"merge", "--no-autostash", "--ff-only", oid}),
 		},
 	}
 	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), fake.PrintArgs())

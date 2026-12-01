@@ -111,12 +111,14 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // pairs, then the prefix, after them so that no pair sets a key the
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
 // init.defaultBranch for an init handed the home's (homeBranch), then the subcommand,
-// --upload-pack=git-upload-pack for a Transports verb or --template= for init, and the rest of
-// rest, v's filled arguments.
+// --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone, or
+// --no-autostash for merge, and the rest of rest, v's filled arguments.
 //
-// An empty --template= copies no template into the repository init makes, over GIT_TEMPLATE_DIR,
-// init.templateDir and git's own folder: a template's config is the new repository's, and hooksOff
-// reads before init, so a hook it names would run on git 2.54 and later.
+// An empty --template= copies no template into the repository init or clone makes, over
+// GIT_TEMPLATE_DIR, init.templateDir and git's own folder: a template's config is the new
+// repository's, and hooksOff reads before init, so a hook it names would run on git 2.54 and later.
+// --no-autostash stands over merge.autoStash: a stash applied back after a fast-forward merges
+// content, which runs the merge driver the repository's attributes name.
 //
 // A Writes verb's hooks pins are core.hooksPath at Input.Hooks and hook.<event>.enabled=false
 // for each of hookEvents, which git 2.55 and later read as an event's switch, a second guard
@@ -146,11 +148,16 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
-	if rest[i] == "init" {
+	switch rest[i] {
+	case "init":
 		after = []string{"--template="}
 		if in.branch != "" {
 			branch = []string{"-c", "init.defaultBranch=" + in.branch}
 		}
+	case "clone":
+		after = append(after, "--template=")
+	case "merge":
+		after = []string{"--no-autostash"}
 	}
 	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
 }
@@ -182,7 +189,10 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		}
 	}
 	wait := g.wait
-	if v.Long {
+	switch {
+	case v.Deadline > 0:
+		wait = scaled(v.Deadline, g.wait)
+	case v.Long:
 		wait *= 12
 	}
 	env, err := g.env(v, in, dir)
@@ -190,12 +200,37 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		return nil, err
 	}
 	c := proc.Cmd{Path: path, Args: args, Dir: dir, Env: env, Timeout: wait, MaxOutput: v.Max, Drain: drain}
+	if v.Deadline > 0 {
+		c = graced(c)
+	}
 	if v.Stdin {
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}
 	res, err := proc.Run(ctx, c)
 	g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
 	return result(ctx, wait, res, err)
+}
+
+// stopGrace is how long a Deadline verb's git has, between SIGTERM and the kill, to remove its locks.
+const stopGrace = 5 * time.Second
+
+// scaled is a Deadline d shortened as WithDeadline shortens every run: d times wait over 10 seconds,
+// counted in milliseconds so that MaxDeadline times a deadline stays inside a time.Duration.
+func scaled(d, wait time.Duration) time.Duration {
+	return d / time.Millisecond * wait / (deadline / time.Millisecond)
+}
+
+// graced is c with stopGrace where proc holds a grace for it, and c as it is where proc refuses one
+// that it would run without (Windows, for a run without a terminal).
+func graced(c proc.Cmd) proc.Cmd {
+	g := c
+	g.Grace = stopGrace
+	if _, err := proc.Holds(g); errors.Is(err, proc.ErrNotHeld) {
+		if _, plain := proc.Holds(c); plain == nil {
+			return c
+		}
+	}
+	return g
 }
 
 // prefix is what every run puts before its verb, after the verb's own -c pairs:
