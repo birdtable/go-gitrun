@@ -54,6 +54,8 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("config", Word("--type=bool"), Word("a.b"), Word("true"), Word("--get")),
 		verb("config", Word("a.b"), Word("c"), Word("--get")),
 		verb("config", Word("--list")),
+		verb("config", Word("--local"), Word("-z"), Word("--includes"), Word("--name-only"), Word("--get-regexp"), Word(`^(hook|include|includeif)\.`)),
+		verb("config", Word("--local"), Word("-z"), Word("--get-all"), Word("core.hooksPath"), Word("/x")),
 		verb("config", Word("--list"), Word("--show-scope")),
 		verb("config", Word("--list"), Word("--show-scope"), Word("-z"), Word("a.b"), Word("c")),
 		verb("config", Word("--list"), Word("--show-scope"), Joined("-z", Rev())),
@@ -128,6 +130,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	}
 	for _, sub := range reads() {
 		allowed = append(allowed, Verb{Name: sub, Args: words(sub), Max: maxStdout})
+	}
+	for _, args := range append(scopeVerbs(), verbHooksPaths().Args) {
+		allowed = append(allowed, Verb{Name: "config-scope", Args: args, Max: maxStdout})
 	}
 	vals := func(v Verb) []Value {
 		var out []Value

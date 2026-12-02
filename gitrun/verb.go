@@ -349,11 +349,11 @@ func helpers() []string { return []string{"--help", "--man", "--web", "--info"} 
 // Verb runs otherwise (form). A Verb is one only when its Args are one's, argument for argument,
 // each slot's kind and fixed text among them.
 func closed() [][]Arg {
-	return [][]Arg{
+	return append([][]Arg{
 		verbPromisor().Args, verbWho().Args, verbPrograms().Args, verbRemoteURLs().Args, verbWorktrees().Args,
 		verbChanged().Args, verbBlame().Args, verbPatch().Args, verbCommitPatch().Args, verbChanges().Args,
-		verbHookKeys().Args,
-	}
+		verbHookKeys().Args, verbHooksPaths().Args,
+	}, scopeVerbs()...)
 }
 
 // ownWrites is the Args of gitrun's own Writes verbs whose subcommand no caller's Verb runs, with
