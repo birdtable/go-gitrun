@@ -32,8 +32,8 @@ func refsRemote(t *testing.T) (repo, head, tag, branch string) {
 
 // TestRemoteRefsAnswersTheRefsItAsksForAlone: a real git's RemoteRefs of a remote reached by a
 // file:// url answers, for AllRefs, every ref in the remote's order, the annotated tag's peeled line
-// among them; for HeadSymref, HEAD and the branch it points at; for Tag and Ref, the ref named
-// alone, whole, and not the tag or branch whose name ends in it; and for a Tag or Ref the remote
+// among them; for HeadSymref, HEAD and the branch it points at; for TagRef and Ref, the ref named
+// alone, whole, and not the tag or branch whose name ends in it; and for a TagRef or Ref the remote
 // does not have, an empty list (ls-remote --exit-code's 2).
 //
 // What it costs when this fails: hatch takes a tag or branch whose name only ends in the one it
@@ -54,8 +54,8 @@ func TestRemoteRefsAnswersTheRefsItAsksForAlone(t *testing.T) {
 			{Name: "refs/tags/x/refs/tags/v1", OID: head},
 		}},
 		{"HeadSymref", HeadSymref(), []RemoteRef{{Name: "HEAD", OID: head, Symref: branch}}},
-		{"Tag v1", Tag("v1"), []RemoteRef{{Name: "refs/tags/v1", OID: tag}}},
-		{"Tag v9, which the remote does not have", Tag("v9"), nil},
+		{"TagRef v1", TagRef("v1"), []RemoteRef{{Name: "refs/tags/v1", OID: tag}}},
+		{"TagRef v9, which the remote does not have", TagRef("v9"), nil},
 		{"Ref of the branch", Ref(branch), []RemoteRef{{Name: branch, OID: head}}},
 		{"Ref of a branch the remote does not have", Ref("refs/heads/" + short + "-none"), nil},
 	} {
@@ -67,7 +67,7 @@ func TestRemoteRefsAnswersTheRefsItAsksForAlone(t *testing.T) {
 }
 
 // TestRemoteRefsOfAnythingButAConfiguredRemoteStartsNothing: RemoteRefs of an empty name, one
-// starting with -, a URL, a path, or a name with no remote.<name>.url, is an ErrValue; of a Tag
+// starting with -, a URL, a path, or a name with no remote.<name>.url, is an ErrValue; of a TagRef
 // that is no TagName an ErrBadRev, a Ref not under refs/ and the zero RefQuery an ErrValue; and on
 // a Git made without WithHome, ErrSlots. None starts an ls-remote.
 //
@@ -90,8 +90,8 @@ func TestRemoteRefsOfAnythingButAConfiguredRemoteStartsNothing(t *testing.T) {
 		{"an absolute path", filepath.Join(t.TempDir(), "r.git"), AllRefs(), ErrValue},
 		{"a relative path", "./origin", AllRefs(), ErrValue},
 		{"a name with no url", "upstream", AllRefs(), ErrValue},
-		{"a Tag of a full name", "origin", Tag("refs/tags/v1"), ErrBadRev},
-		{"a Tag starting with -", "origin", Tag("-v1"), ErrBadRev},
+		{"a TagRef of a full name", "origin", TagRef("refs/tags/v1"), ErrBadRev},
+		{"a TagRef starting with -", "origin", TagRef("-v1"), ErrBadRev},
 		{"a Ref not under refs/", "origin", Ref("heads/main"), ErrValue},
 		{"the zero RefQuery", "origin", RefQuery{}, ErrValue},
 	} {

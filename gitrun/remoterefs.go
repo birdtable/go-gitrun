@@ -31,7 +31,7 @@ const (
 )
 
 // RefQuery is what RemoteRefs asks a remote for, one closed form of ls-remote each: AllRefs,
-// HeadSymref, Tag or Ref. The zero RefQuery asks for nothing, and is an ErrValue.
+// HeadSymref, TagRef or Ref. The zero RefQuery asks for nothing, and is an ErrValue.
 type RefQuery struct {
 	form refForm
 	name string
@@ -44,9 +44,9 @@ func AllRefs() RefQuery { return RefQuery{form: formAll} }
 // HeadSymref asks for the remote's HEAD, with the branch it points at as its Symref.
 func HeadSymref() RefQuery { return RefQuery{form: formHead} }
 
-// Tag asks for refs/tags/<name> alone, name a TagName, so a tag whose name ends in
+// TagRef asks for refs/tags/<name> alone, name a TagName, so a tag whose name ends in
 // refs/tags/<name> is left out; none is an empty list. A name TagName refuses is an ErrBadRev.
-func Tag(name string) RefQuery { return RefQuery{form: formTag, name: name} }
+func TagRef(name string) RefQuery { return RefQuery{form: formTag, name: name} }
 
 // Ref asks for the ref name alone, a full name of refs/ and a Rev, so a ref whose name ends in it
 // is left out; none is an empty list. A name not under refs/ is an ErrValue, and one whose rest is
@@ -61,7 +61,7 @@ func Ref(name string) RefQuery { return RefQuery{form: formRef, name: name} }
 // three, so a url.<base>.insteadOf to ext:: or a remote.<name>.vcs helper is refused by git; the
 // repository's credential helpers, ssh command and upload-pack never run.
 //
-// Only the ref q names is answered for Tag and Ref, matched whole: ls-remote's pattern matches the
+// Only the ref q names is answered for TagRef and Ref, matched whole: ls-remote's pattern matches the
 // end of a name, so refs/tags/x/refs/tags/v1 matches refs/tags/v1, and RemoteRefs leaves it out.
 func (g *Git) RemoteRefs(ctx context.Context, root, remote string, q RefQuery) ([]RemoteRef, error) {
 	r, err := remoteName().Value(remote)
