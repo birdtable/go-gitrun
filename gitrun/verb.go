@@ -26,7 +26,7 @@ import (
 //   - the subcommand is a Word, one of init, fetch, clone, ls-remote, config, version, rev-parse,
 //     rev-list, merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree,
 //     update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge, diff-tree,
-//     blame, merge-tree and stash: git's own commands, which no alias and no git-<name> program on a search path can stand in
+//     blame, merge-tree, stash and diff: git's own commands, which no alias and no git-<name> program on a search path can stand in
 //     for;
 //   - without Writes, the subcommand is one that writes nothing and runs no program: version,
 //     rev-parse, rev-list (without --output or --show-signature), merge-base, ls-tree, ls-files
@@ -38,7 +38,8 @@ import (
 //     config reads, worktree list, and diff-tree's and blame's reads) run without it, each matched
 //     argument for argument;
 //   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without, and
-//     merge-tree and stash only as gitrun's own Writes verbs, MergeTree's and Snapshot's, so no
+//     merge-tree, stash and diff only as gitrun's own Writes verbs, MergeTree's, Snapshot's and
+//     WorkDiffers', so no
 //     caller's Verb of either runs; a
 //     worktree's next word is add or move, and it ends in its only --, then a Path slot and at most
 //     one more argument for add, or two Path slots for move; a merge's next word is --ff-only, so
@@ -197,7 +198,7 @@ func subcommands() []string {
 		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
 		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
 		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
-		"merge-tree", "stash",
+		"merge-tree", "stash", "diff",
 	}
 }
 
@@ -286,8 +287,8 @@ func refusedOptions(sub string) (long []string, short string) {
 }
 
 // form is why v, whose subcommand is at i, is in no form a caller's Verb of its subcommand runs
-// in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs, and merge-tree
-// and worktree remove only as gitrun's own Writes verbs (ownWrite), so no caller's Verb of them
+// in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs, and merge-tree,
+// stash, diff and worktree remove only as gitrun's own Writes verbs (ownWrite), so no caller's Verb of them
 // runs; a caller's worktree's
 // next word is add or move, and it ends in its only --, then a Path slot and at most one more
 // argument for add, or two Path slots for move; a merge's next word is --ff-only, so no option
@@ -303,7 +304,7 @@ func form(v Verb, i int) string {
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
 	case ownWrite(v):
-	case sub == "merge-tree", sub == "stash":
+	case sub == "merge-tree", sub == "stash", sub == "diff":
 		if !ownWrite(v) {
 			return sub + " runs only as gitrun's own Writes verb, after the read that refuses a program the repository defines for it"
 		}
@@ -366,11 +367,12 @@ func closed() [][]Arg {
 // ownWrites is the Args of gitrun's own Writes verbs in a form no caller's Verb runs, with Writes or
 // without: merge-tree's, which runs a merge driver or a filter of the repository's configuration
 // that only MergeTree's read before the run refuses, worktree remove's, which only
-// RemoveWorktree's read before the run holds to a linked work tree, and stash create's, which runs
+// RemoveWorktree's read before the run holds to a linked work tree, stash create's, which runs
 // a filter of the repository's configuration and git status in a submodule that only Snapshot's
-// read before the run refuses.
+// read before the run refuses, and diff's, which runs a filter of the repository's configuration
+// that only WorkDiffers' read before the run refuses.
 func ownWrites() [][]Arg {
-	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args}
+	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args, verbWorkDiffers().Args}
 }
 
 // ownWrite is whether v is one of ownWrites as gitrun makes it: its own mark, which no caller's

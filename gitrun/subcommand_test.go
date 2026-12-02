@@ -17,7 +17,7 @@ import (
 )
 
 // TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree, blame,
-// merge-tree and stash, under Writes and with Transports where they take it, are ErrUnknownVerb and start
+// merge-tree, stash and diff, under Writes and with Transports where they take it, are ErrUnknownVerb and start
 // nothing out of the form each runs in, or with an option refused for it: clone with -c, -u,
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
@@ -27,7 +27,8 @@ import (
 // gitrun's closed verbs, argument for argument, the patch, changes and names reads' each one word
 // off;
 // merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
-// off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off;
+// off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off; diff
+// the same, WorkDiffers' own Args among them, and in gitrun's own a word off;
 // Transports on cat-file. Each form runs.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
@@ -37,7 +38,8 @@ import (
 // repository's merge driver; worktree remove deletes a work tree; diff-tree or blame with
 // --textconv or --ext-diff runs the repository's diff program; a caller's merge-tree runs the merge
 // driver the repository's configuration defines, with no read before it to refuse one; a caller's
-// stash runs a submodule's clean filter, or moves refs/stash.
+// stash runs a submodule's clean filter, or moves refs/stash; a caller's diff runs the clean filter
+// the repository's configuration defines, with no read before it to refuse one.
 func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 	t.Parallel()
 	text := NewKind("text", func(string) error { return nil }, nil)
@@ -140,6 +142,13 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"stash, gitrun's own but -c": func() Verb {
 			v := verbSnapshot()
 			v.Args = slices.Clone(v.Args[2:])
+			return v
+		}(),
+		"diff":                    verb(Word("diff"), Word("--quiet"), Word("HEAD")),
+		"diff, gitrun's own Args": verb(verbWorkDiffers().Args...),
+		"diff, gitrun's own but --no-textconv": func() Verb {
+			v := verbWorkDiffers()
+			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("--no-textconv") })
 			return v
 		}(),
 	}

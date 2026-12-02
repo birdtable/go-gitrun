@@ -354,3 +354,22 @@ func verbSnapshot() Verb {
 		ident:   true,
 	}
 }
+
+// verbWorkDiffers has git diff compare the work tree with a commit at one path of its tree, and
+// say nothing (--quiet): it exits 0 for the same and 1 for a difference. --no-ext-diff and
+// --no-textconv keep the repository's diff programs out, and --ignore-submodules=all reads no
+// submodule. The path is a tree's path after --, never a pathspec's magic, which WorkDiffers
+// refuses before the run. diff is off the read list, since it runs the clean filter an attribute
+// names for a file whose stat changed and may write the refreshed index back, so it runs as a
+// Writes verb of gitrun's own (ownWrites), after WorkDiffers' read, with an empty hooks folder
+// (withHooks), the hook read and every hook event's pin; a caller's diff runs in no form.
+func verbWorkDiffers() Verb {
+	return Verb{
+		Name:    "work-differs",
+		Args:    append(append(words("diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--end-of-options"), Slot(OID()), Word("--")), Slot(treePath())),
+		Max:     maxStdout,
+		Objects: true,
+		Writes:  true,
+		own:     true,
+	}
+}
