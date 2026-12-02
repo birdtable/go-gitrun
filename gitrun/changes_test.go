@@ -11,13 +11,13 @@ import (
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
 )
 
-// history is planted's repository with a.txt's root commit; a second commit that renames a.txt to
-// r.txt and adds x.sh; a third that marks x.sh executable; a branch side's commit adding b.txt,
+// patchHistory is planted's repository with a.txt's root commit; a second commit that renames a.txt
+// to r.txt and adds x.sh; a third that marks x.sh executable; a branch side's commit adding b.txt,
 // merged with --no-ff over a main commit adding c.txt; and an empty commit. The repository sets
 // diff.renames and names diff.x.textconv, diff.x.command and diff.external for every path. It
 // answers the repository, the planted mark, and the commits in that order: root, rename, exec,
 // merge, empty.
-func history(t *testing.T) (repo, mark string, commits [5]string) {
+func patchHistory(t *testing.T) (repo, mark string, commits [5]string) {
 	t.Helper()
 	repo, prog, mark := planted(t)
 	head := func() string { return strings.TrimSpace(hostGit(t, repo, "rev-parse", "HEAD")) }
@@ -49,7 +49,7 @@ func history(t *testing.T) (repo, mark string, commits [5]string) {
 	return repo, mark, commits
 }
 
-// TestCommitPatchIsAgainstTheFirstParentOrNothing: on history's repository, CommitPatch answers
+// TestCommitPatchIsAgainstTheFirstParentOrNothing: on patchHistory's repository, CommitPatch answers
 // the root commit's file as added, the rename as the path it left and the path it took, the merge
 // as what it brings over its first parent and nothing of the main commit's, the empty commit as
 // an empty patch, and leaves no mark.
@@ -58,7 +58,7 @@ func history(t *testing.T) (repo, mark string, commits [5]string) {
 // what the merge brings, or reads a rename as a rename and never sees the file's lines.
 func TestCommitPatchIsAgainstTheFirstParentOrNothing(t *testing.T) {
 	t.Parallel()
-	repo, mark, commits := history(t)
+	repo, mark, commits := patchHistory(t)
 	g := newGit(t, gittest.GitPath(t), &runs{})
 	patch := func(c string) string {
 		t.Helper()
@@ -89,7 +89,7 @@ func TestCommitPatchIsAgainstTheFirstParentOrNothing(t *testing.T) {
 	}
 }
 
-// TestChangesReadsEachCommitsRawDiff: on history's repository, Changes answers each commit given,
+// TestChangesReadsEachCommitsRawDiff: on patchHistory's repository, Changes answers each commit given,
 // in the order given, with what it changes against its first parent: the root's a.txt added, the
 // rename as a.txt deleted and r.txt added with x.sh, the mode change, the merge's b.txt alone, and
 // the empty commit as an empty list; and leaves no mark.
@@ -98,7 +98,7 @@ func TestCommitPatchIsAgainstTheFirstParentOrNothing(t *testing.T) {
 // one commit's files for another's, or reads a merge as what both its sides changed.
 func TestChangesReadsEachCommitsRawDiff(t *testing.T) {
 	t.Parallel()
-	repo, mark, commits := history(t)
+	repo, mark, commits := patchHistory(t)
 	g := newGit(t, gittest.GitPath(t), &runs{})
 	object := func(spec string) string { return strings.TrimSpace(hostGit(t, repo, "rev-parse", spec)) }
 	zero := strings.Repeat("0", len(commits[0]))
