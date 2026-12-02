@@ -40,7 +40,7 @@ config reads, the promisor read, Who's identity read, Programs' read of the prog
 RemoteURL's read of the remotes' urls, HookKeys' read of a file's hook and include keys,
 HooksPaths' read, ScopeHookKeys' and ScopeValues' reads for each scope a file holds and each
 key, and FormatPretty's `config -z --get-all format.pretty`, run without it as closed config verbs, each matched word
-for word, as do Worktrees' `worktree list --porcelain -z`, the diff-tree of Changed, Patch,
+for word, as do Worktrees' `worktree list --porcelain -z`, the diff-tree of Changed, Names, Patch,
 CommitPatch and Changes, and Blame's blame
 (the readers, below). A caller's own Run of one of
 them is no boundary: `config --list --show-scope -z` run by a caller answers every key and value,
@@ -86,7 +86,7 @@ On every verb, with or without Writes:
     `--ff` (and so `--no-ff`), `--strategy` (`-s`), `--strategy-option` (`-X`), `--autostash`,
     `--abort`, `--quit` and `--continue` are refused; gitrun adds `--no-autostash` after merge, over
     `merge.autoStash`, so no stash is applied back through the repository's merge driver;
-  - diff-tree and blame run only as gitrun's own closed verbs, Changed's, Patch's, CommitPatch's,
+  - diff-tree and blame run only as gitrun's own closed verbs, Changed's, Names', Patch's, CommitPatch's,
     Changes' and Blame's, word for word and slot kind for slot kind, with Writes or without;
   - merge-tree runs only as MergeTree's own Writes verb, word for word, marked as gitrun's own,
     which no caller's Verb can be: a caller's merge-tree, with Writes or without and in MergeTree's
@@ -240,7 +240,7 @@ The subcommands that joined under these rules:
 | ls-remote | Writes, Transports | `--upload-pack=git-upload-pack` added; `--upload-pack` and `--exec` refused |
 | worktree | Writes; `add ... -- <Path> [<commit>]`, `move ... -- <Path> <Path>` | no other action; the checkout's filters are not held (below); `remove --force -- <Path>` is RemoveWorktree's own Writes verb alone, with an empty hooks folder |
 | merge | Writes; `--ff-only ...` | `--no-autostash` added; `--ff`, `--no-ff`, `-s`, `-X`, `--autostash`, `--abort`, `--quit`, `--continue` refused |
-| diff-tree | Changed's, Patch's, CommitPatch's and Changes' closed verbs alone | Changed's `--name-only --no-renames --no-ext-diff --no-textconv`, two object names; Patch's `-r -p -M` and the patch guard `--text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --ignore-submodules=none --unified=0`, two object names; CommitPatch's `-r -p --root --diff-merges=first-parent --no-commit-id --no-renames` and the patch guard, one object name; Changes' `--stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv`, full commit names on stdin alone, each checked as a commit's first |
+| diff-tree | Changed's, Names', Patch's, CommitPatch's and Changes' closed verbs alone | Changed's `--name-only --no-renames --no-ext-diff --no-textconv`, two object names; Names' `-r -z --name-only`, then `--no-renames` or `-M --diff-filter=d`, then `--no-ext-diff --no-textconv`, two tree names; Patch's `-r -p -M` and the patch guard `--text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --ignore-submodules=none --unified=0`, two object names; CommitPatch's `-r -p --root --diff-merges=first-parent --no-commit-id --no-renames` and the patch guard, one object name; Changes' `--stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv`, full commit names on stdin alone, each checked as a commit's first |
 | blame | Blame's closed verb alone | `--line-porcelain --no-textconv --ignore-revs-file=`, an object name and a tree's path |
 | merge-tree | MergeTree's own Writes verb alone, with an empty hooks folder | `--write-tree --name-only --no-messages -z --end-of-options`, two commits' object names; after Programs' read finds no `merge.<driver>.driver` and no clean, smudge or process filter of the local or worktree scope |
 | stash | Snapshot's own Writes verb alone, with an empty hooks folder and the hook read | `-c user.name=gitrun -c user.email=gitrun@invalid -c commit.gpgSign=false stash create`, and argv's author and committer pins; after Programs' read finds no clean or process filter of the local or worktree scope, and the index no checked-out submodule |
@@ -338,6 +338,7 @@ answers either all of it or an error and nothing:
 | cat-file --batch, for blobs | `[][]byte` | each headed by the blob its listing names, of the listing's size; a missing one named |
 | config -z, for user.name and user.email | `Identity` | the last of a key set twice; each half one line, its control characters and escape sequences taken out; a key not asked for refused |
 | diff-tree -r --name-only --no-renames -z | `[]string`, Changed's | each path NUL-ended and a path as above; sorted, and none twice |
+| diff-tree -r -z --name-only, `--no-renames` or `-M --diff-filter=d` | `[]string`, Names' | each path NUL-ended and a path as above; in git's order, each once |
 | diff-tree -p, Patch's and CommitPatch's | `[]byte` | nothing, or a file's `diff --git ` header first and its last line ended; the lines between are the files' |
 | diff-tree --stdin -z --raw --always | `[]CommitChanges`, Changes' | each commit asked for, in the order asked, once, and no other; each change a colon, two modes of a file, a link or a submodule or `000000`, two object names of the commits' length, all zeros on the side whose mode is `000000`, and a status A, D, M or T whose sides match it; a path as above after each |
 | merge-tree --write-tree --name-only --no-messages -z | `Merge`, MergeTree's | the merged tree's object name, of the commits' length, NUL-ended; then, for exit 1 alone, each conflicted path NUL-ended, a path as above, none twice; a clean merge (exit 0) prints no path |
@@ -378,6 +379,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `Merging(root)` | rev-parse --git-path MERGE_HEAD, then a read of that file | the commits of a merge in progress, each resolved; never a rev named MERGE_HEAD |
 | `WorkObjects(root, paths)` | hash-object --no-filters --stdin-paths, no -w | each work-tree file's object name as its bytes are, `""` for a path that is no regular file reached through no link |
 | `Changed(root, base, head)` | merge-base --all, then diff-tree -r --name-only --no-renames -z --no-ext-diff --no-textconv | the paths that differ between the one merge base of base and head and head, as git diff --name-only base...head names them with renames off: a rename as both its paths; none or many bases is a `*NoBase` |
+| `Names(root, base, head, r)` | rev-parse of each `<rev>^{tree}`, then diff-tree -r -z --name-only, `--no-renames` (NoRenames) or `-M --diff-filter=d` (NewPaths), --no-ext-diff --no-textconv | the paths that differ between base's tree and head's, a commit or a tree each, the empty tree among them, no merge base read: NoRenames a rename as both its paths, NewPaths each path head holds that differs, a rename by its new path and no deleted path; in git's order, each once; no pathspec reaches git; a Renames off the list is ErrValue |
 | `Patch(root, base, head)` | diff-tree -r -p -M and the patch guard, two object names | the patch from base's tree to head's, as git diff --text -M base head prints it with no context: every file as text, whatever `-diff` or `binary` says, a/ and b/ before each path, a rename as one; no program the repository names; a header's path quoted as core.quotePath says, so a path is read from Changes; past 4 MiB is ErrPastCap, never a short patch |
 | `CommitPatch(root, rev)` | diff-tree -r -p --root --diff-merges=first-parent --no-commit-id --no-renames and the patch guard, one object name | the commit's patch against its first parent, a root commit's against the empty tree, every file as text, a rename as the path it left and the path it took; no program the repository names; a commit that changes nothing is an empty patch; past 4 MiB is ErrPastCap |
 | `Changes(root, commits)` | cat-file --batch-check of the names, then diff-tree --stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv, the names on stdin | for each commit, in the order given, each file it adds, deletes or changes against its first parent: status, both modes, both objects and the path; each of commits is a full object name of a commit by that name, or ErrBadRev and diff-tree never starts, since diff-tree reads a line of stdin as a commit and its parents |
@@ -401,10 +403,10 @@ status counts in each of those: a merge's paths as Unmerged, and from a folder b
 whole work tree. A cat-file never takes `--filters` or `--textconv`, and no ls-files
 takes `-m`.
 
-Changed, Blame and RemoteURL refuse a revision, a path or a name that starts with `-`, and
+Changed, Names, Blame and RemoteURL refuse a revision, a path or a name that starts with `-`, and
 RemoteURL an empty name, with ErrValue before anything starts, as git could read it as an option.
-Changed and Blame resolve each revision to its commit first, so only an object name reaches
-diff-tree or blame, through an OID slot; Blame's path goes through a slot whose kind is a tree's
+Changed and Blame resolve each revision to its commit first, and Names to its tree, so only an
+object name reaches diff-tree or blame, through an OID slot; Blame's path goes through a slot whose kind is a tree's
 path, and is one the listing names. Blame's verb has no `--end-of-options`, which git 2.56's
 blame fails on before a `--` ("bad revision"), so the object name its slot takes is the guard.
 
@@ -605,7 +607,7 @@ its error.
 | clone's `--config`, `--recursive`, `--template` and the rest are refused, whole or cut short | TestASubcommandOutOfItsFormStartsNothing | clone's refused long options are none | `clone --config x.y=z, Writes true: <nil>, want ErrUnknownVerb` |
 | a refused short letter is refused in a cluster and joined to its value (`-qs ours`, `-cx.y=z`) | TestASubcommandOutOfItsFormStartsNothing | shortIn takes a letter only alone | `merge --ff-only -qs ours, Writes true: <nil>, want ErrUnknownVerb` |
 | Transports is for fetch, clone and ls-remote alone | TestASubcommandOutOfItsFormStartsNothing | transporting takes every subcommand | `a Transports cat-file, Writes true: <nil>, want ErrUnknownVerb` |
-| diff-tree and blame run only as the readers' closed verbs, Changed's, Patch's, CommitPatch's, Changes' and Blame's | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |
+| diff-tree and blame run only as the readers' closed verbs, Changed's, Names', Patch's, CommitPatch's, Changes' and Blame's | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |
 | merge-tree runs only as MergeTree's own Writes verb: a caller's, in any words and in MergeTree's own, and MergeTree's words without `-z`, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any merge-tree verb | `merge-tree, gitrun's own Args, Writes true: <nil>, want ErrUnknownVerb` |
 | MergeTree runs no merge driver or filter the repository's own configuration defines, local, behind an [include] or in a worktree's config.worktree: NotReady, and merge-tree never starts | TestMergeTreeRefusesADriverOrFilterTheRepositoryDefines | MergeTree's definedHere call drops `"merge.<driver>.driver"` | `a local merge driver: the repository's program ran` |
 | stash runs only as Snapshot's own Writes verb: a caller's, in any words and in Snapshot's own, and Snapshot's words a -c pair off, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any stash verb | `stash, gitrun's own Args, Writes true: <nil>, want ErrUnknownVerb` |
@@ -627,6 +629,7 @@ its error.
 | Patch reads every file as text, a `-diff` one among them, and the stored objects, never a replacement; no diff program runs | TestPatchIsWhatTheRangeAddsAsText | no `--text` in patchWords | `Patch = "diff --git a/key.bin b/key.bin\n...Binary files ...", want it to hold "+token=planted\n"` |
 | CommitPatch and Changes read a merge against its first parent | TestCommitPatchIsAgainstTheFirstParentOrNothing | no `--diff-merges=first-parent` in verbCommitPatch and verbChanges | `CommitPatch of the merge = "", want b.txt added over its first parent, and no c.txt` |
 | Changed names a rename as both its paths, as `diff --name-only --no-renames` | TestTheReadersAnswerWhatGitPrints | diff-tree takes `-M` for `--no-renames` | `Changed side <oid> = ["a.txt" "d/b2.txt"], want ["a.txt" "b.txt" "d/b2.txt"]` |
+| Names under NewPaths answers no path the head lacks, and a rename by its new path | TestNamesAnswersThePathsTwoTreesDiffer | verbNames drops `--diff-filter=d` from NewPaths | `Names, NewPaths, a rename by its new path and no deletion (NewPaths) = ["d.txt" "k.txt" "n/new.txt" "r.txt" "s p.txt"], <nil>, want ["k.txt" "n/new.txt" "r.txt" "s p.txt"]` |
 | RemoteURL answers the url configured, with no user name or password, not insteadOf's | TestTheReadersAnswerWhatGitPrints | RemoteURL keeps the userinfo | `RemoteURL account = "https://user:pw@example.com/a.git", want it with no user name or password` |
 | ScopeHookKeys answers an include key and not the keys of the file it names; a scope no file holds, or a key off the list, is ErrValue and starts nothing | TestScopeHookKeysAnswersAnIncludeAndNotWhatItIncludes, TestAScopeReadOfNoScopeOrKeyStartsNothing | `--includes` in place of `--no-includes` (dropping `--no-includes` would not redden: an explicit scope follows no include by default) | `the local scope's hook keys: [... "hook.z.command" ...], <nil>, want ["hook.a.event" "include.path" "includeif.onbranch:main.path"]` |
 | clone, ls-remote, worktree and merge run only with Writes, each in its own form | TestEveryVerbGitrunDoesNotRunStartsNothing | reads takes the four | `merge --ff-only without Writes: <nil>, want ErrUnknownVerb` |

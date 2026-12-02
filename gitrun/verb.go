@@ -358,6 +358,7 @@ func closed() [][]Arg {
 	return append([][]Arg{
 		verbPromisor().Args, verbWho().Args, verbPrograms().Args, verbRemoteURLs().Args, verbWorktrees().Args,
 		verbChanged().Args, verbBlame().Args, verbPatch().Args, verbCommitPatch().Args, verbChanges().Args,
+		verbNames(NoRenames).Args, verbNames(NewPaths).Args,
 		verbHookKeys().Args, verbHooksPaths().Args, verbFormatPretty().Args,
 	}, scopeVerbs()...)
 }

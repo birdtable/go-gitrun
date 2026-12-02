@@ -24,7 +24,8 @@ import (
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
 // worktree but add or move, RemoveWorktree's own Args among them, or a path out of a Path slot
 // after --; diff-tree and blame but as
-// gitrun's closed verbs, argument for argument, the patch and changes reads' each one word off;
+// gitrun's closed verbs, argument for argument, the patch, changes and names reads' each one word
+// off;
 // merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
 // off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off;
 // Transports on cat-file. Each form runs.
@@ -142,9 +143,9 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 			return v
 		}(),
 	}
-	// each patch and changes read's closed verb one word off: each word dropped, cut short, with =
-	// or negated, and --textconv added
-	for _, own := range []Verb{verbPatch(), verbCommitPatch(), verbChanges()} {
+	// each patch, changes and names read's closed verb one word off: each word dropped, cut short,
+	// with = or negated, and --textconv added
+	for _, own := range []Verb{verbPatch(), verbCommitPatch(), verbChanges(), verbNames(NoRenames), verbNames(NewPaths)} {
 		for i, a := range own.Args {
 			if a.slot || i == 0 {
 				continue

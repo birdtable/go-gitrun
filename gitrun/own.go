@@ -1,5 +1,7 @@
 package gitrun
 
+import "slices"
+
 // gitrun's own verbs, which the read API runs: closed, unexported, and held to Verb's rules as a
 // caller's verb is. Each read lists after --end-of-options what a value fills, so no value is read
 // as an option, and none takes a path of the caller's: a file is found in a listing and read by
@@ -21,8 +23,8 @@ func verbWorkTop() Verb {
 	return Verb{Name: "work-top", Args: words("rev-parse", "--is-inside-work-tree", "--show-prefix"), Max: maxStdout}
 }
 
-// verbResolve names the commit a revision is, written with ^{commit} by its slot's kind, commitOf's;
-// -q has it exit 1, saying nothing, for a name that names none.
+// verbResolve names the commit or the tree a revision is, written with ^{commit} or ^{tree} by its
+// slot's kind, commitOf's or treeOf's; -q has it exit 1, saying nothing, for a name that names none.
 func verbResolve(commit Kind) Verb {
 	return Verb{
 		Name:    "resolve-commit",
@@ -159,6 +161,27 @@ func verbChanged() Verb {
 		Max:     maxListing,
 		Objects: true,
 	}
+}
+
+// verbNames lists the paths that differ between two trees, every folder down (-r), NUL-ended, in
+// the one form r names: NoRenames' a rename as its two paths (--no-renames), NewPaths' each path
+// the second tree holds that differs, a rename by its new path (-M) and no deleted path
+// (--diff-filter=d). --name-only prints no content, and --no-ext-diff and --no-textconv keep it
+// so: no program the repository names runs. Each is one of the closed verbs: diff-tree runs no
+// other way (form). A Renames off the list is no verb, Name "".
+func verbNames(r Renames) Verb {
+	var name string
+	var form []string
+	switch r {
+	case NoRenames:
+		name, form = "names-no-renames", []string{"--no-renames"}
+	case NewPaths:
+		name, form = "names-new-paths", []string{"-M", "--diff-filter=d"}
+	default:
+		return Verb{}
+	}
+	args := slices.Concat(words("diff-tree", "-r", "-z", "--name-only"), words(form...), words("--no-ext-diff", "--no-textconv", "--end-of-options"))
+	return Verb{Name: name, Args: append(args, Slot(OID()), Slot(OID())), Max: maxListing, Objects: true}
 }
 
 // verbBlame names, for each line of a file in a commit, the commit that last changed it, each line

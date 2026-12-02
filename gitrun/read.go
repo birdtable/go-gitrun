@@ -142,12 +142,22 @@ func rev(s string) (Value, error) {
 	return Rev().Value(s)
 }
 
-// resolve is the full object name of the commit r names. A rev that names none is a *Missing, or a
-// *NotReady in a shallow clone, where it may be past the cut: rev-parse --verify exits 1 for it,
-// saying nothing under -q for a name that names nothing, and a line for one that names an object
-// of another type, a tree or a blob, which ^{commit} does not peel.
+// resolve is the full object name of the commit r names, resolveAs's of commitOf.
 func (s *session) resolve(ctx context.Context, r Value) (Value, error) {
-	kind := commitOf()
+	return s.resolveAs(ctx, r, commitOf())
+}
+
+// treeOf is the kind of a revision written as the tree it names: rev-parse peels it with ^{tree},
+// so a commit or a tag answers its tree, a tree itself, and a blob nothing.
+func treeOf() Kind {
+	return NewKind("rev", checkRev, func(s string) string { return s + "^{tree}" })
+}
+
+// resolveAs is the full object name of the object of kind, commitOf's or treeOf's, r names. A rev
+// that names none is a *Missing, or a *NotReady in a shallow clone, where it may be past the cut:
+// rev-parse --verify exits 1 for it, saying nothing under -q for a name that names nothing, and a
+// line for one that names an object the kind's suffix does not peel to.
+func (s *session) resolveAs(ctx context.Context, r Value, kind Kind) (Value, error) {
 	c, err := kind.Value(r.text)
 	if err != nil {
 		return Value{}, err
