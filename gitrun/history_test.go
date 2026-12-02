@@ -190,6 +190,8 @@ func TestAReaderHandedADashStartsNothing(t *testing.T) {
 	calls := map[string]func() error{
 		"Changed -x HEAD":          func() error { _, err := g.Changed(ctx, root, "-x", "HEAD"); return err },
 		"Changed HEAD --output=/x": func() error { _, err := g.Changed(ctx, root, "HEAD", "--output=/x"); return err },
+		"Patch -R HEAD":            func() error { _, err := g.Patch(ctx, root, "-R", "HEAD"); return err },
+		"Patch HEAD --ext-diff":    func() error { _, err := g.Patch(ctx, root, "HEAD", "--ext-diff"); return err },
 		"Blame -L1 a.txt":          func() error { _, err := g.Blame(ctx, root, "-L1", "a.txt"); return err },
 		"Blame HEAD --textconv":    func() error { _, err := g.Blame(ctx, root, "HEAD", "--textconv"); return err },
 		"RemoteURL --show-origin":  func() error { _, err := g.RemoteURL(ctx, root, "--show-origin"); return err },

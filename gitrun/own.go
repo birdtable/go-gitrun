@@ -175,3 +175,26 @@ func verbWorktrees() Verb {
 func verbRemoteURLs() Verb {
 	return Verb{Name: "config-remote-urls", Args: words("config", "-z", "--get-regexp", `^remote\..+\.url$`), Max: maxStdout}
 }
+
+// patchWords is the guard every patch read carries: each file's lines as text (--text), whatever
+// an attribute or a NUL in it says; no diff program, external or a driver's command
+// (--no-ext-diff), and no textconv (--no-textconv), the repository names, runs; no color; a/ and b/
+// before each path whatever diff.noprefix or diff.mnemonicPrefix say; a submodule's change as a
+// change of its commit (--ignore-submodules=none); and no line of context. diff-tree is plumbing,
+// and reads none of the porcelain's diff.* keys besides.
+func patchWords() []string {
+	return []string{"--text", "--no-ext-diff", "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--ignore-submodules=none", "--unified=0"}
+}
+
+// verbPatch prints the patch from one commit's tree to another's, every folder down, a rename found
+// as one (-M), under patchWords' guard. It is one of the closed verbs: diff-tree runs no other way
+// (form).
+func verbPatch() Verb {
+	args := append(words("diff-tree", "-r", "-p", "-M"), words(patchWords()...)...)
+	return Verb{
+		Name:    "range-patch",
+		Args:    append(append(args, Word("--end-of-options")), Slot(OID()), Slot(OID())),
+		Max:     maxListing,
+		Objects: true,
+	}
+}

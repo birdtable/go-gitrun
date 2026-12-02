@@ -341,7 +341,7 @@ func helpers() []string { return []string{"--help", "--man", "--web", "--info"} 
 func closed() [][]Arg {
 	return [][]Arg{
 		verbPromisor().Args, verbWho().Args, verbPrograms().Args, verbRemoteURLs().Args, verbWorktrees().Args,
-		verbChanged().Args, verbBlame().Args,
+		verbChanged().Args, verbBlame().Args, verbPatch().Args,
 	}
 }
 

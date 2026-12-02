@@ -1,0 +1,3 @@
+kind: Added
+body: 'gitrun: `Git.Patch(root, base, head)` answers the patch from base''s tree to head''s, as `git diff --text -M base head` prints it with no line of context: every file as text, a `-diff` one among them, `a/` and `b/` before each path, a rename as one, and the stored objects, never a replacement. It runs gitrun''s own closed `diff-tree -r -p -M --text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --ignore-submodules=none --unified=0` on the two resolved object names, so no diff, external or textconv program the repository names runs; a revision starting with `-` is `ErrValue`, and a patch past 4 MiB is `ErrPastCap`, never a short one.'
+time: 2026-12-02T21:00:00.000000+00:00
