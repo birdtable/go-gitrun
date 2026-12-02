@@ -93,26 +93,29 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("cat-file", Word("--filt"), Word("HEAD:a")),
 		verb("cat-file", Joined("--f", Rev()), Word("HEAD:a")),
 	)
-	// HookKeys' closed config read one word off: each word dropped, cut short, with = or negated,
-	// and --includes for --no-includes
-	own := verbHookKeys()
-	for i, a := range own.Args {
-		if i == 0 {
-			continue
-		}
-		for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
-			args := slices.Clone(own.Args)
-			if w == "" {
-				args = slices.Delete(args, i, i+1)
-			} else {
-				args[i] = Word(w)
+	// HookKeys' and FormatPretty's closed config reads one word off: each word dropped, cut short,
+	// with = or negated, and --includes for HookKeys' --no-includes
+	for _, own := range []Verb{verbHookKeys(), verbFormatPretty()} {
+		for i, a := range own.Args {
+			if i == 0 {
+				continue
 			}
-			refused = append(refused, Verb{Name: own.Name, Args: args, Max: maxStdout, Stdin: true})
+			for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
+				args := slices.Clone(own.Args)
+				if w == "" {
+					args = slices.Delete(args, i, i+1)
+				} else {
+					args[i] = Word(w)
+				}
+				refused = append(refused, Verb{Name: own.Name, Args: args, Max: maxStdout, Stdin: own.Stdin})
+			}
 		}
 	}
-	refused = append(refused, Verb{Name: own.Name, Args: slices.Concat(words("config", "-z", "--includes"), own.Args[3:]), Max: maxStdout, Stdin: true})
+	hookKeys := verbHookKeys()
+	refused = append(refused, Verb{Name: hookKeys.Name, Args: slices.Concat(words("config", "-z", "--includes"), hookKeys.Args[3:]), Max: maxStdout, Stdin: true})
 	allowed := []Verb{
 		{Name: "config-hook-keys", Args: verbHookKeys().Args, Max: maxListing, Stdin: true},
+		{Name: "config-format-pretty", Args: verbFormatPretty().Args, Max: maxStdout},
 		{Name: "config-promisor", Args: verbPromisor().Args, Max: maxStdout},
 		{Name: "config-programs", Args: verbPrograms().Args, Max: maxListing},
 		{Name: "config-remote-urls", Args: verbRemoteURLs().Args, Max: maxStdout},

@@ -38,8 +38,8 @@ anywhere among its arguments, so `config -z a.b c --get` sets `a.b`, and no chec
 options stand tells a read from a write. A caller's config needs Writes; gitrun's own
 config reads, the promisor read, Who's identity read, Programs' read of the program keys,
 RemoteURL's read of the remotes' urls, HookKeys' read of a file's hook and include keys,
-HooksPaths' read, and ScopeHookKeys' and ScopeValues' reads for each scope a file holds and each
-key, run without it as closed config verbs, each matched word
+HooksPaths' read, ScopeHookKeys' and ScopeValues' reads for each scope a file holds and each
+key, and FormatPretty's `config -z --get-all format.pretty`, run without it as closed config verbs, each matched word
 for word, as do Worktrees' `worktree list --porcelain -z`, the diff-tree of Changed, Patch,
 CommitPatch and Changes, and Blame's blame
 (the readers, below). A caller's own Run of one of
@@ -372,6 +372,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `Blob(root, rev, path)`, `Blobs(root, rev, paths)` | the listing, then cat-file blob, or cat-file --batch for many | each file's bytes by its listed object; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
 | `Tags(root)` | for-each-ref refs/tags/ | each tag with the commit it names, through tag objects |
 | `Who(root)` | config -z --get-regexp, word for word | user.name and user.email; one missing is NotReady, NoIdentity |
+| `FormatPretty(root)` | config -z --get-all format.pretty, word for word | whether any scope git reads sets format.pretty, an include followed, the account's under WithHome alone: exit 0 true, exit 1 false; any other exit an error holding the `*Exited`; the value is never answered |
 | `Programs(root)` | config --list --show-scope -z, word for word | each key of the configuration git reads at root that a row of "Every key whose value git runs" names, in git's order: the scope git read it from (system, global, local or worktree; one behind include.path is the including scope's), the key as git prints it, the value cleaned as Who's is, and the row's Use; no row of the command scope, which holds gitrun's own pins; an extraHeader's and a credential key's value is `""`; a url, http or credential key's subsection, and a proxy's, a remote's url and pushurl and a url key's value, have no user or password; a read with no local row is a `*NotReady`, NoRepository; no other key, so no other value, is answered |
 | `HookKeys(path)` | a read of the file, then config -z --no-includes --name-only --file - --get-regexp `^(hook\|include\|includeif)\.`, word for word, the file's bytes on stdin, in an empty folder made for the run | each key of the file that names a hook git runs or brings in another file, in the file's order, once each time the file sets it: hook.<name>.<variable>, include.<variable> and includeif.<condition>.<variable>; no include is followed, so a file holding one cannot be read whole by it; the file is read as a regular file of at most 64 KiB reached through no link at its name, and its path never reaches git; a missing file is a `*fs.PathError` matching fs.ErrNotExist |
 | `Merging(root)` | rev-parse --git-path MERGE_HEAD, then a read of that file | the commits of a merge in progress, each resolved; never a rev named MERGE_HEAD |
@@ -393,7 +394,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `ScopeValues(root, scope, key)` | config `<scope>` -z --get-all core.hooksPath, or -z --type=bool --get-all extensions.worktreeConfig, word for word | the key's values in the scope's file alone, extensions.worktreeConfig's as true or false; a scope as for ScopeHookKeys, and a ScopeKey off the list, is ErrValue and starts nothing; none is an empty list |
 | `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
 
-Every method but Who, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees, RemoveWorktree, SetHooksPath, RemoteURL, RemoteRefs and the scope reads reads objects, so it runs only on a
+Every method but Who, FormatPretty, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees, RemoveWorktree, SetHooksPath, RemoteURL, RemoteRefs and the scope reads reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
 `*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
 status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
@@ -614,6 +615,8 @@ its error.
 | HookKeys reads the file through no link at its name: a link is a `*Failed`, and git never starts | TestHookKeysNamesEachHookKeyOfTheFile | readConfigFile reads with os.ReadFile, which follows a link | `HookKeys of a link: ["hook.a.command"], <nil>, ran ["config-hook-keys"], want a *Failed and nothing run` |
 | HookKeys answers no key holding a control character, an escape sequence among them | TestHookKeysNamesEachHookKeyOfTheFile | parseHookKeys drops its control-character case | `HookKeys of a key holding an escape sequence: ["hook.a\x1b[31mb.command"], <nil>, want a *Failed` |
 | HookKeys' config read runs without Writes only word for word: one word off, or `--includes`, is ErrUnknownVerb | TestAVerbThatCanWriteRunsOnlyWithWrites | isClosed takes any config verb whose first three words are HookKeys' | `"config -z --no-includes --file - --get-regexp ^(hook\|include\|includeif)\\." without Writes: <nil>, want ErrUnknownVerb` |
+| FormatPretty's config read runs without Writes only word for word: one word off is ErrUnknownVerb | TestAVerbThatCanWriteRunsOnlyWithWrites | isClosed takes any config verb whose first two words are FormatPretty's | `"config -z --get-all" without Writes: <nil>, want ErrUnknownVerb` |
+| FormatPretty is true for format.pretty in any scope git log reads, an include followed, and an exit past 1 is an error, never false | TestFormatPrettyIsWhetherAnyScopeSetsIt | FormatPretty answers false for every error | `FormatPretty of a configuration git cannot parse: false, <nil>, want false and an *Exited` |
 | merge `--ff-only` applies no stash merge.autoStash makes | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--no-autostash` after merge | `merge --ff-only, autoStash: the program of "merge.probe.driver" ran` |
 | clone copies no template's config | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--template=` after clone | `a Transports clone: git was run with [...]` and `fatal: transport 'probe' not allowed` |
 | every Transports verb runs with `--upload-pack=git-upload-pack` | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | the pin added for fetch alone | `ls-remote by url: the program of "remote.origin.uploadpack" ran` |

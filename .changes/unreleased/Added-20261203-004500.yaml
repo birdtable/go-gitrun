@@ -1,0 +1,3 @@
+kind: Added
+body: 'gitrun: `Git.FormatPretty(root)` answers whether any scope of the configuration git reads sets `format.pretty`, an include followed, the account''s under WithHome alone. It runs `config -z --get-all format.pretty`, word for word, as a closed read without Writes: exit 1 is false, exit 0 true, and any other exit an error holding the `*Exited`. The value is never answered.'
+time: 2026-12-03T00:45:00.000000+00:00

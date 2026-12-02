@@ -194,6 +194,25 @@ func (g *Git) Who(ctx context.Context, root string) (Identity, error) {
 	return id, nil
 }
 
+// FormatPretty answers whether any scope of root's configuration git reads sets format.pretty, an
+// include followed, as git log reads it: the account's under WithHome, the repository's own and a
+// linked work tree's. The value is never answered. git config's exit 1, with nothing on stderr, is
+// false and its exit 0 true; any other exit is a *Failed whose Err is the *Exited.
+func (g *Git) FormatPretty(ctx context.Context, root string) (bool, error) {
+	s, err := g.open(ctx, root, false)
+	if err != nil {
+		return false, err
+	}
+	_, err = s.run(ctx, verbFormatPretty(), Input{})
+	if silent(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, answer("git config could not be read", err)
+	}
+	return true, nil
+}
+
 // Resolve answers the full object name of the commit rev names, a tag's object peeled to its commit.
 // A rev that names no commit is a *Missing.
 func (g *Git) Resolve(ctx context.Context, root, revision string) (string, error) {

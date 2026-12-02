@@ -50,7 +50,7 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   `ErrHidden` for a message that cannot be read whole.
 - `LogEntry` and `Person`: a commit as `Log` answers it, its author and committer as stored.
 - `Resolve`, `Base`, `Commits`, `Messages`, `Log`, `Entries`, `Files`, `Blob`, `Blobs`, `Tags`, `Who`,
-  `Merging` and `WorkObjects`: a repository read through gitrun's own verbs, each answering all it
+  `FormatPretty`, `Merging` and `WorkObjects`: a repository read through gitrun's own verbs, each answering all it
   read or an error and nothing, with `Missing`, `NoBase` and `NotReady` for what it cannot answer.
 - `Snapshot`: a commit of the tracked work tree and index, as git stash create makes one, by
   gitrun <gitrun@invalid> and unsigned, moving no ref; `NotReady` where a filter of the

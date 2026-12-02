@@ -222,6 +222,13 @@ func verbRemoteURLs() Verb {
 	return Verb{Name: "config-remote-urls", Args: words("config", "-z", "--get-regexp", `^remote\..+\.url$`), Max: maxStdout}
 }
 
+// verbFormatPretty reads every value of format.pretty, in every scope git reads, includes
+// followed, NUL-separated (-z); FormatPretty reads only its exit. It is one of the config verbs
+// that run without Writes (closed).
+func verbFormatPretty() Verb {
+	return Verb{Name: "config-format-pretty", Args: words("config", "-z", "--get-all", "format.pretty"), Max: maxStdout}
+}
+
 // patchWords is the guard every patch read carries: each file's lines as text (--text), whatever
 // an attribute or a NUL in it says; no diff program, external or a driver's command
 // (--no-ext-diff), and no textconv (--no-textconv), the repository names, runs; no color; a/ and b/
