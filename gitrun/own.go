@@ -176,6 +176,20 @@ func verbCommonDir() Verb {
 	return Verb{Name: "common-dir", Args: words("rev-parse", "--path-format=absolute", "--git-common-dir"), Max: maxStdout}
 }
 
+// verbSetHooksPath sets core.hooksPath in the repository's own config file to a folder, every value
+// it had replaced; the -- ends config's options, so no value is read as one. config fires no hook
+// event, so it is noHook: it runs without the hook read, with an empty hooks folder of its own
+// (withHooks), after SetHooksPath's read of the common git dir.
+func verbSetHooksPath() Verb {
+	return Verb{
+		Name:   "config-set-hooks-path",
+		Args:   append(words("config", "--local", "--replace-all", "--", "core.hooksPath"), Slot(folder())),
+		Max:    maxStdout,
+		Writes: true,
+		noHook: true,
+	}
+}
+
 // verbRemoveWorktree removes a linked work tree, its files and its admin folder. One --force skips
 // git's clean check, which would run status in that tree, and so its clean filters and its fsmonitor;
 // a locked tree, which two would remove, is still refused. A caller's worktree is add or move
