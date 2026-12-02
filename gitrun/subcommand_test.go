@@ -22,7 +22,8 @@ import (
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
-// worktree but add or move, or a path out of a Path slot after --; diff-tree and blame but as
+// worktree but add or move, RemoveWorktree's own Args among them, or a path out of a Path slot
+// after --; diff-tree and blame but as
 // gitrun's closed verbs, argument for argument, the patch and changes reads' each one word off;
 // merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
 // off; Transports on cat-file. Each form runs.
@@ -123,6 +124,7 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"a Transports cat-file":            {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
 		"merge-tree":                       verb(Word("merge-tree"), Word("--write-tree"), Word("HEAD"), Word("HEAD")),
 		"merge-tree, gitrun's own Args":    verb(verbMergeTree().Args...),
+		"worktree remove, its own Args":    verb(verbRemoveWorktree().Args...),
 		"merge-tree, gitrun's own but -z": func() Verb {
 			v := verbMergeTree()
 			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("-z") })

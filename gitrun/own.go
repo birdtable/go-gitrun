@@ -170,6 +170,27 @@ func verbWorktrees() Verb {
 	return Verb{Name: "worktree-list", Args: words("worktree", "list", "--porcelain", "-z"), Max: maxListing}
 }
 
+// verbCommonDir reads the repository's common git dir, absolute, newline-ended: the folder every
+// work tree's refs and objects are in.
+func verbCommonDir() Verb {
+	return Verb{Name: "common-dir", Args: words("rev-parse", "--path-format=absolute", "--git-common-dir"), Max: maxStdout}
+}
+
+// verbRemoveWorktree removes a linked work tree, its files and its admin folder. One --force skips
+// git's clean check, which would run status in that tree, and so its clean filters and its fsmonitor;
+// a locked tree, which two would remove, is still refused. A caller's worktree is add or move
+// (form), so it runs only as this own Writes verb (ownWrite), after RemoveWorktree's read, with an
+// empty hooks folder of its own (withHooks).
+func verbRemoveWorktree() Verb {
+	return Verb{
+		Name:   "worktree-remove",
+		Args:   append(words("worktree", "remove", "--force", "--"), Slot(Path())),
+		Max:    maxStdout,
+		Writes: true,
+		own:    true,
+	}
+}
+
 // verbRemoteURLs reads every remote's url, NUL-separated (-z). It is one of the config verbs that
 // run without Writes (closed).
 func verbRemoteURLs() Verb {

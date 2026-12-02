@@ -283,7 +283,8 @@ func refusedOptions(sub string) (long []string, short string) {
 
 // form is why v, whose subcommand is at i, is in no form a caller's Verb of its subcommand runs
 // in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs, and merge-tree
-// only as gitrun's own Writes verb (ownWrite), so no caller's Verb of it runs; a worktree's
+// and worktree remove only as gitrun's own Writes verbs (ownWrite), so no caller's Verb of them
+// runs; a caller's worktree's
 // next word is add or move, and it ends in its only --, then a Path slot and at most one more
 // argument for add, or two Path slots for move; a merge's next word is --ff-only, so no option
 // before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
@@ -297,6 +298,7 @@ func form(v Verb, i int) string {
 	move := first("move") && dashes(n-3) && rest[n-2] == path && rest[n-1] == path
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
+	case ownWrite(v):
 	case sub == "merge-tree":
 		if !ownWrite(v) {
 			return sub + " runs only as gitrun's own Writes verb, after the read that refuses a program the repository defines for it"
@@ -356,10 +358,11 @@ func closed() [][]Arg {
 	}, scopeVerbs()...)
 }
 
-// ownWrites is the Args of gitrun's own Writes verbs whose subcommand no caller's Verb runs, with
-// Writes or without: merge-tree's, which runs a merge driver or a filter of the repository's
-// configuration that only MergeTree's read before the run refuses.
-func ownWrites() [][]Arg { return [][]Arg{verbMergeTree().Args} }
+// ownWrites is the Args of gitrun's own Writes verbs in a form no caller's Verb runs, with Writes or
+// without: merge-tree's, which runs a merge driver or a filter of the repository's configuration
+// that only MergeTree's read before the run refuses, and worktree remove's, which only
+// RemoveWorktree's read before the run holds to a linked work tree.
+func ownWrites() [][]Arg { return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args} }
 
 // ownWrite is whether v is one of ownWrites as gitrun makes it: its own mark, which no caller's
 // Verb has, Writes, and its Args, argument for argument.
