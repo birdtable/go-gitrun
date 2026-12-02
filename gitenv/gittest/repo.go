@@ -1,8 +1,6 @@
 package gittest
 
 import (
-	"bytes"
-	"os"
 	"os/exec" //nolint:depguard // gittest is a leaf and cannot import the proc runner; a test's git runs under t's context
 	"path/filepath"
 	"strings"
@@ -36,25 +34,10 @@ func GitPath(t testing.TB) string {
 func Repo(t testing.TB, files, links map[string]string) string {
 	t.Helper()
 	dir, git, env := t.TempDir(), GitPath(t), Git(t.TempDir())
-	for name, body := range files {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	Write(t, dir, files)
 	run := func(stdin string, args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(t.Context(), git, args...) //nolint:gosec // the host's git, with Repo's literal subcommands and the test's own paths
-		cmd.Dir, cmd.Env, cmd.Stdin = dir, env, strings.NewReader(stdin)
-		var out, errs bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &errs
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, errs.String())
-		}
-		return strings.TrimSpace(out.String())
+		return runGit(t, git, env, dir, strings.NewReader(stdin), nil, args...)
 	}
 	run("", "init", "-q")
 	run("", "add", "-A")

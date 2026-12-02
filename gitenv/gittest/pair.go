@@ -1,9 +1,7 @@
 package gittest
 
 import (
-	"bytes"
 	"os"
-	"os/exec" //nolint:depguard // gittest is a leaf and cannot import the proc runner; a test's git runs under t's context
 	"path/filepath"
 	"strings"
 	"sync"
@@ -79,11 +77,11 @@ func made(t testing.TB) (remote, clone string) {
 		t.Fatal(err)
 	}
 	git, env := GitPath(t), Git(home)
-	gitIn(t, git, env, dir, "init", "-q", "--bare", "--template=", remote)
-	gitIn(t, git, env, dir, "clone", "-q", "--template=", remote, clone)
-	gitIn(t, git, env, clone, "commit", "-q", "--allow-empty", "-m", "an empty commit")
-	gitIn(t, git, env, clone, "push", "-q", "-u", "origin", "HEAD")
-	gitIn(t, git, env, clone, "config", "remote.origin.url", placeholder)
+	runGit(t, git, env, dir, nil, nil, "init", "-q", "--bare", "--template=", remote)
+	runGit(t, git, env, dir, nil, nil, "clone", "-q", "--template=", remote, clone)
+	runGit(t, git, env, clone, nil, nil, "commit", "-q", "--allow-empty", "-m", "an empty commit")
+	runGit(t, git, env, clone, nil, nil, "push", "-q", "-u", "origin", "HEAD")
+	runGit(t, git, env, clone, nil, nil, "config", "remote.origin.url", placeholder)
 	source.remote, source.clone = remote, clone
 	return remote, clone
 }
@@ -100,17 +98,5 @@ func Rewrite(t testing.TB, home, base, insteadOf string) {
 	if _, err := gitenv.Home(home); err != nil {
 		t.Fatalf("gittest.Rewrite: %v", err)
 	}
-	gitIn(t, GitPath(t), Git(home), home, "config", "--file", filepath.Join(home, ".gitconfig"), "--add", "url."+base+".insteadOf", insteadOf)
-}
-
-// gitIn runs git with args in dir under env, failing t, with git's stderr, when it fails.
-func gitIn(t testing.TB, git string, env []string, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), git, args...) //nolint:gosec // the host's git, with gittest's literal subcommands and the test's own paths
-	cmd.Dir, cmd.Env = dir, env
-	var errs bytes.Buffer
-	cmd.Stderr = &errs
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, errs.String())
-	}
+	runGit(t, GitPath(t), Git(home), home, nil, nil, "config", "--file", filepath.Join(home, ".gitconfig"), "--add", "url."+base+".insteadOf", insteadOf)
 }
