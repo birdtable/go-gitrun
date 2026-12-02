@@ -35,6 +35,13 @@ func TestStatus(t *testing.T) {
   copies it, running no git, and points the copy's clone at the copy's remote.
 - `Rewrite(t, home, base, insteadOf)`: a `url.<base>.insteadOf` in `<home>/.gitconfig`, the file a
   git reads under `gitenv.Home(home)`, so a URL the product's git runs goes to a folder of the test's.
+- The setup helpers, `Init`, `InitBare`, `Write`, `Commit`, `Remove`, `SetExec`, `Branch`,
+  `Checkout`, `Detach`, `Tag`, `Merge`, `SetConfig`, `AddRemote`, `Push`, `Clone` and
+  `AddWorktree`: a repository built step by step with the host's git, which runs no hook, editor,
+  signing program, file system monitor, diff program or remote's program the repositories name.
+  `Init`, `InitBare` and `Clone` turn hooks off in the new repository's own configuration, so a
+  remote's side of a push holds too. A name, key, rev, path, url or refspec that starts with `-`
+  or holds a NUL or a line break fails the test before git starts.
 
 ## Systems
 
