@@ -89,8 +89,10 @@ func TestHookKeysNamesEachHookKeyOfTheFile(t *testing.T) {
 		t.Errorf("HookKeys of a file it does not read ran %q", got)
 	}
 	t.Run("a link", func(t *testing.T) {
-		linked := filepath.Join(dir, "linked")
-		testenv.Link(t, file("target", "[hook \"a\"]\n\tcommand = /bin/a\n"), linked)
+		t.Parallel()
+		target, linked := filepath.Join(dir, "target"), filepath.Join(dir, "linked")
+		writeFile(t, target, "[hook \"a\"]\n\tcommand = /bin/a\n", 0o600)
+		testenv.Link(t, target, linked)
 		r := &runs{}
 		if got, err := newGit(t, git, r).HookKeys(t.Context(), linked); !isFailed(err) || len(r.verbs()) > 0 {
 			t.Errorf("HookKeys of a link: %q, %v, ran %q, want a *Failed and nothing run", got, err, r.verbs())

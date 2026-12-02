@@ -92,6 +92,12 @@ func (g *Git) Log(ctx context.Context, root, base, head string) ([]LogEntry, err
 	if err != nil {
 		return nil, &Failed{What: "git cat-file printed what it does not print", Err: err}
 	}
+	return logEntries(commits, objs)
+}
+
+// logEntries is Log's entry of each of commits, read from objs, each commit's object in the same
+// order.
+func logEntries(commits []Commit, objs [][]byte) ([]LogEntry, error) {
 	entries := make([]LogEntry, len(commits))
 	for i, c := range commits {
 		msg, err := stored(objs[i])

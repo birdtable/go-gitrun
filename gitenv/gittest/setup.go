@@ -92,8 +92,8 @@ func quiet(t testing.TB, gitDir string) {
 	for _, s := range hooksOff(t.TempDir()) {
 		section, rest, _ := strings.Cut(s.key, ".")
 		sub, name := "", rest
-		if i := strings.LastIndex(rest, "."); i >= 0 {
-			sub, name = " "+quoted(rest[:i]), rest[i+1:]
+		if before, after, ok := strings.CutLast(rest, "."); ok {
+			sub, name = " "+quoted(before), after
 		}
 		b.WriteString("[" + section + sub + "]\n\t" + name + " = " + quoted(s.value) + "\n")
 	}
