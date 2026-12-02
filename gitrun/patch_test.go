@@ -31,7 +31,9 @@ func TestPatchIsWhatTheRangeAddsAsText(t *testing.T) {
 	hostGit(t, repo, "add", ".gitattributes", "key.bin")
 	hostGit(t, repo, "mv", "moved.txt", "renamed.txt")
 	hostGit(t, repo, "commit", "-q", "-m", "attributes")
-	writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* diff=x\n", 0o600)
+	// info/attributes outranks the tree's file, so it says key.bin -diff too, after its * line: a
+	// later line wins, and without it key.bin would take diff=x and read as text with no --text.
+	writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* diff=x\nkey.bin -diff\n", 0o600)
 	appendConfig(t, repo, fmt.Sprintf("[diff \"x\"]\n\ttextconv = %[1]s\n\tcommand = %[1]s\n[diff]\n\texternal = %[1]s\n\tnoprefix = true\n\trelative = true\n", slash(prog)))
 	// a replace ref over the pushed blob: a scan reads what a push sends, never the replacement
 	other := filepath.Join(t.TempDir(), "other")
