@@ -59,6 +59,9 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   path of a tree and never a pathspec; `NotReady` where a filter of the repository's own would run.
 - `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
   `NotReady` where a smudge or process filter of any scope git reads would run.
+- `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
+  git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
+  and committer gitrun <gitrun@invalid>, unsigned, moving no ref.
 
 ## Know the limits
 

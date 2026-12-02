@@ -395,3 +395,40 @@ func verbArchive(limit int) Verb {
 		stream:  true,
 	}
 }
+
+// verbGitDir prints the repository's own git dir, absolute: a linked work tree's own, not the
+// common one.
+func verbGitDir() Verb {
+	return Verb{Name: "git-dir", Args: words("rev-parse", "--absolute-git-dir"), Max: maxStdout}
+}
+
+// verbWriteTree has git write-tree write the trees of an index, the repository's own or, under
+// Index, the one GIT_INDEX_FILE names, and print the top tree's name. It writes the index's cache
+// tree back, which fires post-index-change, so it runs as gitrun's own Writes verb with
+// an empty hooks folder and the hook read (withHooks), after WriteTree's place check of the index.
+func verbWriteTree(index bool) Verb {
+	return Verb{Name: "write-tree", Args: words("write-tree"), Max: maxStdout, Objects: true, Writes: true, Index: index}
+}
+
+// verbCommitTree has git commit-tree write a commit of a tree, with no parent or one, its message
+// on stdin, and print its name. The -c pairs and argv's identPins make gitrun <gitrun@invalid> its
+// author and committer (ident) over a repository's user.*, author.* and committer.*;
+// commit.gpgSign=false and --no-gpg-sign leave it unsigned, and the prefix pins gpg.program to the
+// null device besides. It fires no hook, so it is noHook.
+func verbCommitTree(parent bool) Verb {
+	args := words("-c", "user.name=gitrun", "-c", "user.email=gitrun@invalid", "-c", "commit.gpgSign=false",
+		"commit-tree", "--no-gpg-sign", "-F", "-")
+	if parent {
+		args = append(args, Word("-p"), Slot(OID()))
+	}
+	return Verb{
+		Name:    "commit-tree",
+		Args:    append(args, Word("--end-of-options"), Slot(OID())),
+		Max:     maxStdout,
+		Stdin:   true,
+		Objects: true,
+		Writes:  true,
+		noHook:  true,
+		ident:   true,
+	}
+}
