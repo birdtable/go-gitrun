@@ -23,7 +23,8 @@ import (
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
 // worktree but add or move, or a path out of a Path slot after --; diff-tree and blame but as
-// gitrun's closed verbs, argument for argument; Transports on cat-file. Each form runs.
+// gitrun's closed verbs, argument for argument, the patch and changes reads' each one word off;
+// Transports on cat-file. Each form runs.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
 // caller's verb's choosing for the remote's end; clone -c sets a hook or a filter in the repository
@@ -118,6 +119,25 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"blame's verb but a Path slot":     verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), path)...),
 		"blame's verb but another kind":    verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(NewKind("path of a tree", checkTreePath, nil)))...),
 		"a Transports cat-file":            {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
+	}
+	// each patch and changes read's closed verb one word off: each word dropped, cut short, with =
+	// or negated, and --textconv added
+	for _, own := range []Verb{verbPatch(), verbCommitPatch(), verbChanges()} {
+		for i, a := range own.Args {
+			if a.slot || i == 0 {
+				continue
+			}
+			for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
+				args := slices.Clone(own.Args)
+				if w == "" {
+					args = slices.Delete(args, i, i+1)
+				} else {
+					args[i] = Word(w)
+				}
+				cases[fmt.Sprintf("%s, %q as %q", own.Name, a.word, w)] = verb(args...)
+			}
+		}
+		cases[own.Name+" --textconv"] = verb(append(words("diff-tree", "--textconv"), own.Args[1:]...)...)
 	}
 	logPath, log := logged(t)
 	r := &runs{}

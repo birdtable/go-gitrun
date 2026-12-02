@@ -198,3 +198,39 @@ func verbPatch() Verb {
 		Objects: true,
 	}
 }
+
+// verbCommitPatch prints one commit's patch against its first parent (--diff-merges=first-parent),
+// a root commit's against the empty tree (--root), every folder down, a rename as the path it left
+// and the path it took (--no-renames), with no header line of the commit's (--no-commit-id), under
+// patchWords' guard. It is one of the closed verbs: diff-tree runs no other way (form).
+func verbCommitPatch() Verb {
+	args := append(words("diff-tree", "-r", "-p", "--root", "--diff-merges=first-parent", "--no-commit-id", "--no-renames"), words(patchWords()...)...)
+	return Verb{
+		Name:    "commit-patch",
+		Args:    append(append(args, Word("--end-of-options")), Slot(OID())),
+		Max:     maxListing,
+		Objects: true,
+	}
+}
+
+// verbChanges prints, for each commit named on stdin, its object name and each file it changes
+// against its first parent (--diff-merges=first-parent), or against the empty tree for a root
+// commit (--root): both modes, both objects, a status and the path, NUL-ended, every folder down,
+// a rename as the path it left and the path it took (--no-renames), and a commit that changes
+// nothing as its name alone (--always). --raw prints no content, and --no-ext-diff and
+// --no-textconv keep it so. It is one of the closed verbs: diff-tree runs no other way (form).
+func verbChanges() Verb {
+	return Verb{
+		Name:    "commit-changes",
+		Args:    words("diff-tree", "--stdin", "-r", "-z", "--raw", "--no-renames", "--root", "--diff-merges=first-parent", "--always", "--no-ext-diff", "--no-textconv"),
+		Max:     maxListing,
+		Objects: true,
+		Stdin:   true,
+	}
+}
+
+// verbTypes prints, for each object name on stdin, the name and its object's type, or the name and
+// "missing" when the repository has no object by it.
+func verbTypes() Verb {
+	return Verb{Name: "object-types", Args: words("cat-file", "--batch-check=%(objectname) %(objecttype)"), Max: maxListing, Objects: true, Stdin: true}
+}

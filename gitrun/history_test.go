@@ -175,7 +175,7 @@ func worktreesOf(t *testing.T, out string) []Worktree {
 	return trees
 }
 
-// TestAReaderHandedADashStartsNothing: Changed, Blame and RemoteURL handed a revision, a path or
+// TestAReaderHandedADashStartsNothing: Changed, Patch, CommitPatch, Blame and RemoteURL handed a revision, a path or
 // a name that starts with -, or RemoteURL an empty name, are ErrValue, and gitrun starts no
 // program, git's version read included.
 //
@@ -192,6 +192,7 @@ func TestAReaderHandedADashStartsNothing(t *testing.T) {
 		"Changed HEAD --output=/x": func() error { _, err := g.Changed(ctx, root, "HEAD", "--output=/x"); return err },
 		"Patch -R HEAD":            func() error { _, err := g.Patch(ctx, root, "-R", "HEAD"); return err },
 		"Patch HEAD --ext-diff":    func() error { _, err := g.Patch(ctx, root, "HEAD", "--ext-diff"); return err },
+		"CommitPatch --cc":         func() error { _, err := g.CommitPatch(ctx, root, "--cc"); return err },
 		"Blame -L1 a.txt":          func() error { _, err := g.Blame(ctx, root, "-L1", "a.txt"); return err },
 		"Blame HEAD --textconv":    func() error { _, err := g.Blame(ctx, root, "HEAD", "--textconv"); return err },
 		"RemoteURL --show-origin":  func() error { _, err := g.RemoteURL(ctx, root, "--show-origin"); return err },

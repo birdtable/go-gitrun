@@ -67,3 +67,40 @@ func parsePatch(out []byte) error {
 	}
 	return nil
 }
+
+// CommitPatch answers the patch of the commit revision names against its first parent, as git
+// show --first-parent --text --no-renames --format= prints it with no line of context, a root
+// commit's against the empty tree, every file's lines as text, under the same guard as Patch: no
+// diff, external or textconv program the repository names runs, and a rename is the path it left
+// and the path it took. A revision that starts with - is an ErrValue and starts nothing; one Rev
+// refuses otherwise is an ErrBadRev; one that names no commit is a *Missing; in a shallow clone, a
+// *NotReady. A patch past 4 MiB is a *Failed matching ErrPastCap, never a short one. A commit that
+// changes nothing is an empty patch.
+func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, error) {
+	if err := dashed(revision); err != nil {
+		return nil, err
+	}
+	r, err := rev(revision)
+	if err != nil {
+		return nil, err
+	}
+	s, err := g.open(ctx, root, true)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.notShallow(ctx); err != nil {
+		return nil, err
+	}
+	c, err := s.resolve(ctx, r)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.run(ctx, verbCommitPatch(), Input{}, c)
+	if err != nil {
+		return nil, s.lacking(ctx, "git diff-tree failed", err)
+	}
+	if err := parsePatch(out); err != nil {
+		return nil, &Failed{What: "git diff-tree printed what it does not print", Err: err}
+	}
+	return out, nil
+}
