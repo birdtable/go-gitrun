@@ -2,8 +2,11 @@
 // (GitPath), a repository of the test's own (Repo), a bare remote and its clone (Pair), a URL rewrite
 // in a home's configuration (Rewrite), and the setup helpers that build a repository step by step
 // (Init, InitBare, Write, Commit, Remove, SetExec, Branch, Checkout, Detach, Tag, Merge, SetConfig,
-// AddRemote, Push, Clone and AddWorktree), each running no program the repository names. It imports the standard library, gitenv, go-testkit and go-files'
-// filestest, a package for tests only as it is, and only test files should import it.
+// AddRemote, Push, Clone and AddWorktree), each running no program the repository names. On a git
+// before 2.55, which has no switch for every hook of an event, a hook.<name>.command the
+// repository's own configuration names is not stopped. It imports the standard library, gitenv,
+// go-testkit and go-files' filestest, a package for tests only as it is, and only test files should
+// import it.
 package gittest
 
 import (
