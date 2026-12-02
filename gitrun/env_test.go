@@ -3,6 +3,7 @@ package gitrun
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/birdtable/go-testkit/fake"
 
 	"github.com/birdtable/go-gitrun/gitenv"
+	"github.com/birdtable/go-gitrun/gitenv/gittest"
 	"github.com/birdtable/go-proc/proc"
 )
 
@@ -114,4 +116,74 @@ func envDiff(got, want []string) string {
 	slices.Sort(extra)
 	slices.Sort(changed)
 	return fmt.Sprintf("missing %q, extra %q, changed %q (%d entries, want %d)", missing, extra, changed, len(got), len(want))
+}
+
+// TestSnapshotsIdentityIsNoneTheProcessSets: with GIT_AUTHOR_* and GIT_COMMITTER_* set in the
+// process, and author.*, committer.* and user.* in the repository's own configuration, Snapshot's
+// commit and its index commit are gitrun <gitrun@invalid>'s.
+//
+// What it costs when this fails: a commit gitrun makes carries the name and email of whoever runs
+// the caller, or one the repository chose.
+func TestSnapshotsIdentityIsNoneTheProcessSets(t *testing.T) {
+	// serial: t.Setenv, which the identity variables of the process under test are
+	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(name, "process")
+	}
+	for _, name := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(name, "process@example.invalid")
+	}
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, repo, identityConfig)
+	writeFile(t, filepath.Join(repo, "a.txt"), "b\n", 0o600)
+	id, err := newGit(t, gittest.GitPath(t), &runs{}).Snapshot(t.Context(), repo)
+	if err != nil || id == "" {
+		t.Fatalf("Snapshot: %q, %v, want a commit", id, err)
+	}
+	gitrunsOwn(t, repo, id, id+"^2")
+}
+
+// TestCommitTreesIdentityIsNoneTheProcessSets: with GIT_AUTHOR_* and GIT_COMMITTER_* set in the
+// process, and author.*, committer.* and user.* in the repository's own configuration,
+// CommitTree's commit is gitrun <gitrun@invalid>'s.
+//
+// What it costs when this fails: a commit a hatch check makes carries the name and email of
+// whoever runs the caller, or one the repository chose.
+func TestCommitTreesIdentityIsNoneTheProcessSets(t *testing.T) {
+	// serial: t.Setenv, which the identity variables of the process under test are
+	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(name, "process")
+	}
+	for _, name := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(name, "process@example.invalid")
+	}
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, repo, identityConfig)
+	id, err := newGit(t, gittest.GitPath(t), &runs{}).CommitTree(t.Context(), repo, "HEAD", "HEAD", "m\n")
+	if err != nil || id == "" {
+		t.Fatalf("CommitTree: %q, %v, want a commit", id, err)
+	}
+	gitrunsOwn(t, repo, id)
+}
+
+// TestArchiveReadsNoConfigurationTheProcessNames: with GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM set
+// in the process to a file whose smudge filter the commit's .gitattributes names, and
+// GIT_CONFIG_NOSYSTEM empty, Archive answers the tar and the filter never runs: git is handed none
+// of the three (gitenv.Env), so it reads neither file.
+//
+// What it costs when this fails: a hatch check's tar of a commit runs a filter program the
+// caller's environment names, which no read of Archive's own sees.
+func TestArchiveReadsNoConfigurationTheProcessNames(t *testing.T) {
+	// serial: t.Setenv, which the configuration variables of the process under test are
+	repo, prog, mark := attributed(t, "* filter=x\n")
+	global := filepath.Join(t.TempDir(), "global")
+	writeFile(t, global, "[filter \"x\"]\n\tsmudge = "+slash(prog)+"\n\tprocess = "+slash(prog)+"\n", 0o600)
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_SYSTEM", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "")
+	var buf strings.Builder
+	err := newGit(t, gittest.GitPath(t), &runs{}).Archive(t.Context(), repo, "HEAD", &buf, maxStream)
+	noMark(t, "Archive, with GIT_CONFIG_GLOBAL naming a smudge filter", mark, err)
+	if err != nil || buf.Len() == 0 {
+		t.Errorf("Archive with GIT_CONFIG_GLOBAL naming a smudge filter: %v, %d bytes, want the tar", err, buf.Len())
+	}
 }

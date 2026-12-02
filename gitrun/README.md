@@ -48,9 +48,20 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 - `Entry`, `Tag`, `Message` and `Identity`: what the readers answer for a tree or the index, a
   tag, a commit's message and the person's identity, each read only as git prints it, and
   `ErrHidden` for a message that cannot be read whole.
-- `Resolve`, `Base`, `Commits`, `Messages`, `Entries`, `Files`, `Blob`, `Blobs`, `Tags`, `Who`,
-  `Merging` and `WorkObjects`: a repository read through gitrun's own verbs, each answering all it
+- `LogEntry` and `Person`: a commit as `Log` answers it, its author and committer as stored.
+- `Resolve`, `Base`, `Commits`, `Names`, `Messages`, `Log`, `Entries`, `Files`, `Blob`, `Blobs`, `Tags`, `Who`,
+  `FormatPretty`, `Merging` and `WorkObjects`: a repository read through gitrun's own verbs, each answering all it
   read or an error and nothing, with `Missing`, `NoBase` and `NotReady` for what it cannot answer.
+- `Snapshot`: a commit of the tracked work tree and index, as git stash create makes one, by
+  gitrun <gitrun@invalid> and unsigned, moving no ref; `NotReady` where a filter of the
+  repository's own or a checked-out submodule would run.
+- `WorkDiffers`: whether the work tree differs from a commit at any of a list of paths, each a
+  path of a tree and never a pathspec; `NotReady` where a filter of the repository's own would run.
+- `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
+  `NotReady` where a smudge or process filter of any scope git reads would run.
+- `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
+  git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
+  and committer gitrun <gitrun@invalid>, unsigned, moving no ref.
 
 ## Know the limits
 

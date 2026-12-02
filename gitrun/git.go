@@ -116,6 +116,9 @@ const (
 	maxListing = 4 << 20
 	// blobHeader is the room a batch read of objects gives the header of each, past its content.
 	blobHeader = 96
+	// maxStream is the most a stream verb's reader may pass as its cap: Archive's tar, which
+	// proc keeps whole as well as handing it on, so memory holds up to it.
+	maxStream = 64 << 20
 	// drain is how long a run reads a pipe that a process which left its tree still holds, once
 	// the tree is killed (proc.Cmd.Drain).
 	drain = 10 * time.Second

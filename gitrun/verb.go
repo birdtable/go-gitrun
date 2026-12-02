@@ -2,6 +2,7 @@ package gitrun
 
 import (
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -25,8 +26,8 @@ import (
 //     includeIf.<condition>.path, which would set any key from a file;
 //   - the subcommand is a Word, one of init, fetch, clone, ls-remote, config, version, rev-parse,
 //     rev-list, merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree,
-//     update-index, write-tree, commit-tree, update-ref, tag, worktree, merge, diff-tree and blame:
-//     git's own commands, which no alias and no git-<name> program on a search path can stand in
+//     update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge, diff-tree,
+//     blame, merge-tree, stash, diff and archive: git's own commands, which no alias and no git-<name> program on a search path can stand in
 //     for;
 //   - without Writes, the subcommand is one that writes nothing and runs no program: version,
 //     rev-parse, rev-list (without --output or --show-signature), merge-base, ls-tree, ls-files
@@ -37,7 +38,10 @@ import (
 //     config's action anywhere, so config -z a.b c --get sets a.b. gitrun's own closed verbs (the
 //     config reads, worktree list, and diff-tree's and blame's reads) run without it, each matched
 //     argument for argument;
-//   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without; a
+//   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without, and
+//     merge-tree, stash, diff and archive only as gitrun's own Writes verbs, MergeTree's, Snapshot's,
+//     WorkDiffers' and Archive's, so no
+//     caller's Verb of either runs; a
 //     worktree's next word is add or move, and it ends in its only --, then a Path slot and at most
 //     one more argument for add, or two Path slots for move; a merge's next word is --ff-only, so
 //     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
@@ -85,8 +89,17 @@ type Verb struct {
 	// no pin turns off, a Writes verb whose configuration names either key is a *NotReady,
 	// HookConfig, and starts nothing.
 	Writes bool
+	// stream is gitrun's own verb whose stdout goes to Input's writer as git prints it, under a
+	// cap of up to maxStream that its reader passes; a caller's Verb never has it.
+	stream bool
 	// noHook is gitrun's own Writes verb that fires no hook event, run without the hook read.
 	noHook bool
+	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites); a
+	// caller's Verb never has it.
+	own bool
+	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
+	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
+	ident bool
 	// NoAccount is a verb that reads no configuration of the account's: GIT_CONFIG_GLOBAL is the
 	// null device. NoHome is one run with Input.Home, an empty folder, as its home (gitenv.NoHome),
 	// so curl reads no .netrc either.
@@ -181,6 +194,8 @@ type Input struct {
 	// login is the account's helper keys, each a key and its value, which Run reads for a Login
 	// verb (homeHelpers) and argv passes after the resets.
 	login [][2]string
+	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
+	out io.Writer
 }
 
 // subcommands is the git commands a Verb may run.
@@ -189,6 +204,7 @@ func subcommands() []string {
 		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
 		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
 		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
+		"merge-tree", "stash", "diff", "archive",
 	}
 }
 
@@ -277,7 +293,9 @@ func refusedOptions(sub string) (long []string, short string) {
 }
 
 // form is why v, whose subcommand is at i, is in no form a caller's Verb of its subcommand runs
-// in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs; a worktree's
+// in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs, and merge-tree,
+// stash, diff, archive and worktree remove only as gitrun's own Writes verbs (ownWrite), so no caller's Verb of them
+// runs; a caller's worktree's
 // next word is add or move, and it ends in its only --, then a Path slot and at most one more
 // argument for add, or two Path slots for move; a merge's next word is --ff-only, so no option
 // before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
@@ -291,6 +309,11 @@ func form(v Verb, i int) string {
 	move := first("move") && dashes(n-3) && rest[n-2] == path && rest[n-1] == path
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
+	case ownWrite(v):
+	case sub == "merge-tree", sub == "stash", sub == "diff", sub == "archive":
+		if !ownWrite(v) {
+			return sub + " runs only as gitrun's own Writes verb, after the read that refuses a program the repository defines for it"
+		}
 	case isClosed(v):
 	case sub == "diff-tree", sub == "blame":
 		return sub + " runs only as one of gitrun's own closed verbs"
@@ -339,10 +362,30 @@ func helpers() []string { return []string{"--help", "--man", "--web", "--info"} 
 // Verb runs otherwise (form). A Verb is one only when its Args are one's, argument for argument,
 // each slot's kind and fixed text among them.
 func closed() [][]Arg {
-	return [][]Arg{
+	return append([][]Arg{
 		verbPromisor().Args, verbWho().Args, verbPrograms().Args, verbRemoteURLs().Args, verbWorktrees().Args,
-		verbChanged().Args, verbBlame().Args,
-	}
+		verbChanged().Args, verbBlame().Args, verbPatch().Args, verbCommitPatch().Args, verbChanges().Args,
+		verbNames(NoRenames).Args, verbNames(NewPaths).Args,
+		verbHookKeys().Args, verbHooksPaths().Args, verbFormatPretty().Args,
+	}, scopeVerbs()...)
+}
+
+// ownWrites is the Args of gitrun's own Writes verbs in a form no caller's Verb runs, with Writes or
+// without: merge-tree's, which runs a merge driver or a filter of the repository's configuration
+// that only MergeTree's read before the run refuses, worktree remove's, which only
+// RemoveWorktree's read before the run holds to a linked work tree, stash create's, which runs
+// a filter of the repository's configuration and git status in a submodule that only Snapshot's
+// read before the run refuses, diff's, which runs a filter of the repository's configuration
+// that only WorkDiffers' read before the run refuses, and archive's, which runs a smudge filter
+// that only Archive's read before the run refuses.
+func ownWrites() [][]Arg {
+	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args, verbWorkDiffers().Args, verbArchive(1).Args}
+}
+
+// ownWrite is whether v is one of ownWrites as gitrun makes it: its own mark, which no caller's
+// Verb has, Writes, and its Args, argument for argument.
+func ownWrite(v Verb) bool {
+	return v.own && v.Writes && slices.ContainsFunc(ownWrites(), func(a []Arg) bool { return slices.Equal(v.Args, a) })
 }
 
 // isClosed is whether v's Args are those of one of gitrun's closed verbs.
@@ -486,8 +529,12 @@ func held(v Verb) error {
 	if !verbName(v.Name) {
 		return refuse("the name is not 1 to 64 bytes of a-z, 0-9 and -")
 	}
-	if v.Max < 1 || v.Max > maxListing+blobHeader {
-		return refuse(fmt.Sprintf("the cap %d is outside 1 to %d", v.Max, maxListing+blobHeader))
+	limit := maxListing + blobHeader
+	if v.own && v.stream {
+		limit = maxStream
+	}
+	if v.Max < 1 || v.Max > limit {
+		return refuse(fmt.Sprintf("the cap %d is outside 1 to %d", v.Max, limit))
 	}
 	if why := deadlineHeld(v); why != "" {
 		return refuse(why)
@@ -660,6 +707,8 @@ func fits(v Verb, in Input) error {
 	}
 	index, hooks, home := in.Index != (Value{}), in.Hooks != (Value{}), in.Home != (Value{})
 	switch {
+	case (in.out != nil) != v.stream:
+		return refuse("a writer exactly for a verb that streams")
 	case in.Stdin != nil && !v.Stdin:
 		return refuse("stdin for a verb that reads none")
 	case v.Index != index:

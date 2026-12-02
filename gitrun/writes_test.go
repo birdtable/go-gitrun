@@ -28,8 +28,8 @@ import (
 // read checks a signature with whatever program the repository names.
 func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	t.Parallel()
-	// a subcommand with a caller's form runs in it; diff-tree and blame have none, and their
-	// closed verbs are their readers' tests'
+	// a subcommand with a caller's form runs in it; diff-tree, blame, merge-tree, stash, diff and archive have
+	// none, and their own verbs are their readers' tests'
 	forms := map[string][]Arg{
 		"clone":    append(words("clone", "--", "x"), Slot(Path())),
 		"worktree": append(words("worktree", "add", "--"), Slot(Path())),
@@ -37,7 +37,7 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	}
 	var refused []Verb
 	for _, sub := range subcommands() {
-		if sub == "diff-tree" || sub == "blame" || slices.Contains(reads(), sub) {
+		if sub == "diff-tree" || sub == "blame" || sub == "merge-tree" || sub == "stash" || sub == "diff" || sub == "archive" || slices.Contains(reads(), sub) {
 			continue
 		}
 		args, ok := forms[sub]
@@ -54,6 +54,8 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("config", Word("--type=bool"), Word("a.b"), Word("true"), Word("--get")),
 		verb("config", Word("a.b"), Word("c"), Word("--get")),
 		verb("config", Word("--list")),
+		verb("config", Word("--local"), Word("-z"), Word("--includes"), Word("--name-only"), Word("--get-regexp"), Word(`^(hook|include|includeif)\.`)),
+		verb("config", Word("--local"), Word("-z"), Word("--get-all"), Word("core.hooksPath"), Word("/x")),
 		verb("config", Word("--list"), Word("--show-scope")),
 		verb("config", Word("--list"), Word("--show-scope"), Word("-z"), Word("a.b"), Word("c")),
 		verb("config", Word("--list"), Word("--show-scope"), Joined("-z", Rev())),
@@ -91,7 +93,29 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("cat-file", Word("--filt"), Word("HEAD:a")),
 		verb("cat-file", Joined("--f", Rev()), Word("HEAD:a")),
 	)
+	// HookKeys' and FormatPretty's closed config reads one word off: each word dropped, cut short,
+	// with = or negated, and --includes for HookKeys' --no-includes
+	for _, own := range []Verb{verbHookKeys(), verbFormatPretty()} {
+		for i, a := range own.Args {
+			if i == 0 {
+				continue
+			}
+			for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
+				args := slices.Clone(own.Args)
+				if w == "" {
+					args = slices.Delete(args, i, i+1)
+				} else {
+					args[i] = Word(w)
+				}
+				refused = append(refused, Verb{Name: own.Name, Args: args, Max: maxStdout, Stdin: own.Stdin})
+			}
+		}
+	}
+	hookKeys := verbHookKeys()
+	refused = append(refused, Verb{Name: hookKeys.Name, Args: slices.Concat(words("config", "-z", "--includes"), hookKeys.Args[3:]), Max: maxStdout, Stdin: true})
 	allowed := []Verb{
+		{Name: "config-hook-keys", Args: verbHookKeys().Args, Max: maxListing, Stdin: true},
+		{Name: "config-format-pretty", Args: verbFormatPretty().Args, Max: maxStdout},
 		{Name: "config-promisor", Args: verbPromisor().Args, Max: maxStdout},
 		{Name: "config-programs", Args: verbPrograms().Args, Max: maxListing},
 		{Name: "config-remote-urls", Args: verbRemoteURLs().Args, Max: maxStdout},
@@ -109,6 +133,9 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	}
 	for _, sub := range reads() {
 		allowed = append(allowed, Verb{Name: sub, Args: words(sub), Max: maxStdout})
+	}
+	for _, args := range append(scopeVerbs(), verbHooksPaths().Args) {
+		allowed = append(allowed, Verb{Name: "config-scope", Args: args, Max: maxStdout})
 	}
 	vals := func(v Verb) []Value {
 		var out []Value

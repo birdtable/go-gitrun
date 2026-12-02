@@ -88,6 +88,9 @@ func (e *NoBase) Unwrap() error { return errNoBase }
 type Exited struct {
 	Code   int
 	Stderr []byte
+	// stdout is what git printed on stdout, under the verb's cap, for gitrun's own reader of an
+	// exit that answers, merge-tree's 1; it is never shown.
+	stdout []byte
 }
 
 func (e *Exited) Error() string {
@@ -138,7 +141,10 @@ const (
 	NoRepository
 	// FilterConfig is a repository whose own configuration defines a clean or process filter
 	// (filter.<driver>.clean or filter.<driver>.process), which git status runs for a path an
-	// attribute names it for, and no pin can take back.
+	// attribute names it for, and no pin can take back; for MergeTree, a smudge filter
+	// (filter.<driver>.smudge) too, which a merge under merge.renormalize runs with the clean; for
+	// Archive, a smudge or process filter of any scope git reads, which git archive runs for each
+	// file an attribute names it for.
 	FilterConfig
 	// FileTransport is a git without its fix for a local fetch or clone, for a verb whose
 	// Transports names file: such a git runs upload-pack in the repository fetched from and reads
@@ -147,11 +153,20 @@ const (
 	// 2.42.2, 2.43.4, 2.44.1 and 2.45.1 (git's Documentation/RelNotes for each), and in 2.46 and
 	// later; 2.38 has no release with it.
 	FileTransport
+	// MergeDriverConfig is a repository whose own configuration defines a merge driver
+	// (merge.<driver>.driver), which git merge-tree runs for a path an attribute names it for, and
+	// no pin can take back.
+	MergeDriverConfig
+	// Submodule is a work tree with a submodule checked out, for Snapshot: git stash create runs
+	// git status inside it, which reads the submodule's own configuration and runs the clean
+	// filter that names, and no setting stash create reads keeps it out.
+	Submodule
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
-// for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir, and the key found, for
-// FilterConfig; Missing is the configuration missing, for NoIdentity.
+// for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir and
+// Submodule, and the key found, for
+// FilterConfig and MergeDriverConfig; Missing is the configuration missing, for NoIdentity.
 type NotReady struct {
 	Reason  Reason
 	Found   string
@@ -181,7 +196,11 @@ func (e *NotReady) Error() string {
 	case NoRepository:
 		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, or another user owns it"
 	case FilterConfig:
-		return fmt.Sprintf("the repository's configuration sets %q, a filter program git status would run and no setting of gitrun's turns off", e.Found)
+		return fmt.Sprintf("the repository's configuration sets %q, a filter program git would run and no setting of gitrun's turns off", e.Found)
+	case MergeDriverConfig:
+		return fmt.Sprintf("the repository's configuration sets %q, a merge driver git merge-tree would run and no setting of gitrun's turns off", e.Found)
+	case Submodule:
+		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -208,9 +227,13 @@ func (e *NotReady) Fix() string {
 	case NoRepository:
 		return "run on the work tree of a repository this user owns"
 	case FilterConfig:
-		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|process)$', and unset each local or worktree one in the file it names`
+		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|smudge|process)$', and unset each local or worktree one, or for Archive each one, in the file it names`
+	case MergeDriverConfig:
+		return `git config --show-scope --show-origin --get-regexp '^merge\..*\.driver$', and unset each local or worktree one in the file it names`
 	case NoIdentity:
 		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
+	case Submodule:
+		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
 	}
 	return ""
 }

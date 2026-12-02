@@ -16,21 +16,32 @@ import (
 	"github.com/birdtable/go-testkit/fake"
 )
 
-// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree and
-// blame, under Writes and with Transports where they take it, are ErrUnknownVerb and start
+// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree, blame,
+// merge-tree, stash, diff and archive, under Writes and with Transports where they take it, are ErrUnknownVerb and start
 // nothing out of the form each runs in, or with an option refused for it: clone with -c, -u,
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
-// worktree but add or move, or a path out of a Path slot after --; diff-tree and blame but as
-// gitrun's closed verbs, argument for argument; Transports on cat-file. Each form runs.
+// worktree but add or move, RemoveWorktree's own Args among them, or a path out of a Path slot
+// after --; diff-tree and blame but as
+// gitrun's closed verbs, argument for argument, the patch, changes and names reads' each one word
+// off;
+// merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
+// off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off; diff
+// the same, WorkDiffers' own Args among them, and in gitrun's own a word off; archive the same,
+// --remote among them, Archive's own Args among them, and in gitrun's own a word off or added;
+// Transports on cat-file. Each form runs.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
 // caller's verb's choosing for the remote's end; clone -c sets a hook or a filter in the repository
 // it makes before its checkout; clone --recurse-submodules clones and checks out what a remote's
 // .gitmodules names; merge without --ff-only, or with a strategy, merges content through the
 // repository's merge driver; worktree remove deletes a work tree; diff-tree or blame with
-// --textconv or --ext-diff runs the repository's diff program.
+// --textconv or --ext-diff runs the repository's diff program; a caller's merge-tree runs the merge
+// driver the repository's configuration defines, with no read before it to refuse one; a caller's
+// stash runs a submodule's clean filter, or moves refs/stash; a caller's diff runs the clean filter
+// the repository's configuration defines, with no read before it to refuse one; a caller's archive
+// runs a smudge filter or a tar.<format>.command program, or reaches a remote's upload-archive.
 func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 	t.Parallel()
 	text := NewKind("text", func(string) error { return nil }, nil)
@@ -118,6 +129,62 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"blame's verb but a Path slot":     verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), path)...),
 		"blame's verb but another kind":    verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(NewKind("path of a tree", checkTreePath, nil)))...),
 		"a Transports cat-file":            {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
+		"merge-tree":                       verb(Word("merge-tree"), Word("--write-tree"), Word("HEAD"), Word("HEAD")),
+		"merge-tree, gitrun's own Args":    verb(verbMergeTree().Args...),
+		"worktree remove, its own Args":    verb(verbRemoveWorktree().Args...),
+		"merge-tree, gitrun's own but -z": func() Verb {
+			v := verbMergeTree()
+			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("-z") })
+			return v
+		}(),
+		"stash":                    verb(Word("stash")),
+		"stash create":             verb(Word("stash"), Word("create")),
+		"stash push":               verb(Word("stash"), Word("push")),
+		"stash, gitrun's own Args": verb(verbSnapshot().Args...),
+		"stash, gitrun's own but -c": func() Verb {
+			v := verbSnapshot()
+			v.Args = slices.Clone(v.Args[2:])
+			return v
+		}(),
+		"diff":                    verb(Word("diff"), Word("--quiet"), Word("HEAD")),
+		"diff, gitrun's own Args": verb(verbWorkDiffers().Args...),
+		"diff, gitrun's own but --no-textconv": func() Verb {
+			v := verbWorkDiffers()
+			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("--no-textconv") })
+			return v
+		}(),
+		"archive":                    verb(Word("archive"), Word("--format=tar"), Word("HEAD")),
+		"archive --remote":           verb(Word("archive"), Word("--remote=x"), Word("--format=tar"), Word("HEAD")),
+		"archive, gitrun's own Args": verb(verbArchive(1).Args...),
+		"archive, gitrun's own but --format=tar": func() Verb {
+			v := verbArchive(1)
+			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("--format=tar") })
+			return v
+		}(),
+		"archive, gitrun's own and --worktree-attributes": func() Verb {
+			v := verbArchive(1)
+			v.Args = slices.Insert(slices.Clone(v.Args), 2, Word("--worktree-attributes"))
+			return v
+		}(),
+	}
+	// each patch, changes and names read's closed verb one word off: each word dropped, cut short,
+	// with = or negated, and --textconv added
+	for _, own := range []Verb{verbPatch(), verbCommitPatch(), verbChanges(), verbNames(NoRenames), verbNames(NewPaths)} {
+		for i, a := range own.Args {
+			if a.slot || i == 0 {
+				continue
+			}
+			for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
+				args := slices.Clone(own.Args)
+				if w == "" {
+					args = slices.Delete(args, i, i+1)
+				} else {
+					args[i] = Word(w)
+				}
+				cases[fmt.Sprintf("%s, %q as %q", own.Name, a.word, w)] = verb(args...)
+			}
+		}
+		cases[own.Name+" --textconv"] = verb(append(words("diff-tree", "--textconv"), own.Args[1:]...)...)
 	}
 	logPath, log := logged(t)
 	r := &runs{}
@@ -251,6 +318,33 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 		onlyNotHeld(t, "merge --ff-only, autoStash", mark, notHeld, err)
 		if err == nil {
 			t.Error("merge --ff-only over a change in the way, autoStash: <nil>, want it to fail with no stash")
+		}
+	})
+
+	t.Run("merge-tree, gitrun's own verb, and MergeTree", func(t *testing.T) {
+		t.Parallel()
+		for _, named := range []bool{false, true} {
+			repo, _, home, mark := everyKey(t)
+			if named {
+				appendConfig(t, repo, fmt.Sprintf("[hook \"probe\"]\n\tcommand = %s\n\tevent = post-checkout\n", slash(markProgram(t, filepath.Dir(mark), mark, "hook.probe.command"))))
+			}
+			g := newGit(t, git, &runs{}, WithHome(home))
+			s, err := g.open(t.Context(), repo, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := value(t, OID(), strings.TrimSpace(hostGit(t, repo, "rev-parse", "HEAD")))
+			ahead := value(t, OID(), strings.TrimSpace(hostGit(t, repo, "rev-parse", "ahead")))
+			_, err = s.withHooks(t.Context(), verbMergeTree(), Input{}, head, ahead)
+			onlyNotHeld(t, fmt.Sprintf("merge-tree, a named hook %t", named), mark, nil, err)
+			if err != nil {
+				t.Errorf("merge-tree, a named hook %t: %v, want the run", named, err)
+			}
+			_, err = g.MergeTree(t.Context(), repo, "HEAD", "ahead")
+			onlyNotHeld(t, fmt.Sprintf("MergeTree, a named hook %t", named), mark, nil, err)
+			if _, ok := errors.AsType[*NotReady](err); !ok {
+				t.Errorf("MergeTree, a named hook %t: %v, want a *NotReady for the driver and filters the repository defines", named, err)
+			}
 		}
 	})
 

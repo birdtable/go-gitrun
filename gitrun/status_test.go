@@ -129,6 +129,31 @@ func TestStatusCountsAgainstTheUpstream(t *testing.T) {
 	}
 }
 
+// TestStatusCountsANewFolderAsUntracked: a clean work tree counts nothing; untracked files in a
+// new folder count as that one folder, so the tree is not clean, and a folder that holds only an
+// ignored file counts nothing more, as git status --untracked-files=normal and =all agree.
+//
+// What it costs when this fails: a check that the tree is clean before a tag passes a tree whose
+// new folder holds files the tag leaves out, or fails on a folder of ignored files.
+func TestStatusCountsANewFolderAsUntracked(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t, map[string]string{"a.txt": "a\n"})
+	check := func(what string, untracked int) {
+		t.Helper()
+		got, err := r.g.Status(t.Context(), r.dir)
+		if err != nil || got.Staged != 0 || got.Changed != 0 || got.Unmerged != 0 || got.Untracked != untracked {
+			t.Errorf("Status, %s: %+v, %v, want %d untracked and nothing else", what, got, err, untracked)
+		}
+	}
+	check("a clean work tree", 0)
+	writeFile(t, filepath.Join(r.dir, ".git", "info", "exclude"), "*.log\n", 0o600)
+	writeFile(t, filepath.Join(r.dir, "i", "x.log"), "x\n", 0o600)
+	check("a folder of an ignored file", 0)
+	writeFile(t, filepath.Join(r.dir, "n", "a.txt"), "a\n", 0o600)
+	writeFile(t, filepath.Join(r.dir, "n", "b.txt"), "b\n", 0o600)
+	check("a new folder of two files", 1)
+}
+
 // TestStatusRunsTheAccountsFilterUnderWithHome: a filter of the account's, defined in WithHome's
 // folder, runs under a Git made with WithHome, as git runs it, and not under one made without.
 //

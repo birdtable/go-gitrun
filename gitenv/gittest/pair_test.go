@@ -218,15 +218,22 @@ func TestRewriteRefusesAHomeGitenvRefuses(t *testing.T) {
 	}
 }
 
-// fatalTB is a testing.TB whose Fatalf records the failure and ends the goroutine, as t's does.
+// fatalTB is a testing.TB whose Fatal and Fatalf record the failure and its message and end the
+// goroutine, as t's do.
 type fatalTB struct {
 	testing.TB
 	failed bool
+	msg    string
 }
 
 func (f *fatalTB) Helper() {}
 
-func (f *fatalTB) Fatalf(string, ...any) {
-	f.failed = true
+func (f *fatalTB) Fatal(args ...any) {
+	f.failed, f.msg = true, fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.failed, f.msg = true, fmt.Sprintf(format, args...)
 	runtime.Goexit()
 }

@@ -142,12 +142,22 @@ func rev(s string) (Value, error) {
 	return Rev().Value(s)
 }
 
-// resolve is the full object name of the commit r names. A rev that names none is a *Missing, or a
-// *NotReady in a shallow clone, where it may be past the cut: rev-parse --verify exits 1 for it,
-// saying nothing under -q for a name that names nothing, and a line for one that names an object
-// of another type, a tree or a blob, which ^{commit} does not peel.
+// resolve is the full object name of the commit r names, resolveAs's of commitOf.
 func (s *session) resolve(ctx context.Context, r Value) (Value, error) {
-	kind := commitOf()
+	return s.resolveAs(ctx, r, commitOf())
+}
+
+// treeOf is the kind of a revision written as the tree it names: rev-parse peels it with ^{tree},
+// so a commit or a tag answers its tree, a tree itself, and a blob nothing.
+func treeOf() Kind {
+	return NewKind("rev", checkRev, func(s string) string { return s + "^{tree}" })
+}
+
+// resolveAs is the full object name of the object of kind, commitOf's or treeOf's, r names. A rev
+// that names none is a *Missing, or a *NotReady in a shallow clone, where it may be past the cut:
+// rev-parse --verify exits 1 for it, saying nothing under -q for a name that names nothing, and a
+// line for one that names an object the kind's suffix does not peel to.
+func (s *session) resolveAs(ctx context.Context, r Value, kind Kind) (Value, error) {
 	c, err := kind.Value(r.text)
 	if err != nil {
 		return Value{}, err
@@ -192,6 +202,25 @@ func (g *Git) Who(ctx context.Context, root string) (Identity, error) {
 		return Identity{}, &NotReady{Reason: NoIdentity, Missing: missing}
 	}
 	return id, nil
+}
+
+// FormatPretty answers whether any scope of root's configuration git reads sets format.pretty, an
+// include followed, as git log reads it: the account's under WithHome, the repository's own and a
+// linked work tree's. The value is never answered. git config's exit 1, with nothing on stderr, is
+// false and its exit 0 true; any other exit is a *Failed whose Err is the *Exited.
+func (g *Git) FormatPretty(ctx context.Context, root string) (bool, error) {
+	s, err := g.open(ctx, root, false)
+	if err != nil {
+		return false, err
+	}
+	_, err = s.run(ctx, verbFormatPretty(), Input{})
+	if silent(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, answer("git config could not be read", err)
+	}
+	return true, nil
 }
 
 // Resolve answers the full object name of the commit rev names, a tag's object peeled to its commit.
