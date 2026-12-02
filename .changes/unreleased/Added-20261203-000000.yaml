@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Git.SetHooksPath(root, dir)` sets the local core.hooksPath to dir, every value it had there replaced, with `config --local --replace-all -- core.hooksPath`. dir must be absolute and clean, with no control character and no leading `-`, or it is `ErrBadPath`; and it must be a folder at or below the repository''s common git dir, both resolved through links, or it is `ErrValue`. Either way nothing is written. It runs as gitrun''s own Writes verb with an empty hooks folder.'
-time: 2026-12-03T00:00:00.000000+00:00

@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Git.Names(root, base, head, r)` answers the paths two commits'' or trees'' trees differ by, the empty tree among them and no merge base read, in git''s order and each once. `Renames` is its form: `NoRenames` names a rename as both its paths, `NewPaths` each path head holds that differs, a rename by its new path and no deleted path. It runs one of two closed `diff-tree -r -z --name-only` verbs, `--no-ext-diff --no-textconv`, and no pathspec reaches git.'
-time: 2026-12-03T01:00:00.000000+00:00

@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Git.RemoveWorktree(root, tree)` removes a linked work tree, modified or not, and its admin folder, with `worktree remove --force`, so git''s clean check, and the clean filters and fsmonitor it would run in that tree, never runs. The tree must be one `Worktrees` answers, as it answers it, not the main one and not locked, and its folder, links resolved, must neither be nor hold the main work tree or the common git dir; otherwise it is `ErrValue` and nothing is removed. It runs as gitrun''s own Writes verb with an empty hooks folder; a caller''s `worktree remove` stays refused.'
-time: 2026-12-02T23:30:00.000000+00:00

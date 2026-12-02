@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Git.HookKeys(path)` answers each hook, include and includeIf key a configuration file sets, as git config --name-only prints them, in the file''s order, by gitrun''s own closed `config -z --no-includes --name-only --file - --get-regexp ^(hook|include|includeif)\.`. gitrun reads the file itself, as a regular file of at most 64 KiB reached through no link at its name, and hands git its bytes on stdin, so the path never reaches git''s argv. No include is followed: an include key is answered, so a file holding one cannot be read whole by it. A missing file is a `*fs.PathError` matching `fs.ErrNotExist`; a link, a file of another kind, one past the cap, or a key holding a control character, is a `*Failed`.'
-time: 2026-12-02T21:30:00.000000+00:00

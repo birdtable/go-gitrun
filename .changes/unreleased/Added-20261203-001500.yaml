@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `Git.RemoteRefs(root, remote, q)` answers the refs a configured remote advertises, as `[]RemoteRef{Name, OID, Symref}`, for one of four `RefQuery` forms: `AllRefs()`, `HeadSymref()`, `TagRef(name)` and `Ref(name)`. It runs `ls-remote ... --end-of-options <remote>` as a Login verb with Transports https, ssh and file, under every pin those take. remote must name a remote with a `remote.<name>.url`, never a URL or a path, or it is `ErrValue` and nothing starts. TagRef and Ref answer only the ref named, whole, so a ref whose name merely ends in it is left out, and one the remote lacks is an empty list. A Git made without WithHome is `ErrSlots`.'
-time: 2026-12-03T00:15:00.000000+00:00
