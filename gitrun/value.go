@@ -17,6 +17,7 @@ const (
 	kindPath
 	kindTag
 	kindTreePath
+	kindFolder
 )
 
 // custom is a caller's kind: its name, for an error, its check, and how a value is written at its
@@ -54,6 +55,11 @@ func TagName() Kind { return Kind{builtin: kindTag} }
 // treePath is the kind of a path of a tree, as Entry's Path is, checkTreePath's: gitrun's own, so
 // verbBlame's slot is matched argument for argument among the closed verbs (closed).
 func treePath() Kind { return Kind{builtin: kindTreePath} }
+
+// folder is the kind of the folder SetHooksPath writes as core.hooksPath: a Path, which is absolute
+// and clean and holds no NUL, newline or other control character, and does not start with -. It is
+// gitrun's own, so a caller's Verb has no slot of it.
+func folder() Kind { return Kind{builtin: kindFolder} }
 
 // NewKind is a kind of the caller's own, named name in an error. check refuses a text that is not
 // of the kind; a nil check refuses every text. Whatever check says, a text that is empty or holds a
@@ -108,6 +114,8 @@ func (k Kind) check(s string) error {
 		return checkPath(s)
 	case k.builtin == kindTag:
 		return checkTag(s)
+	case k.builtin == kindFolder:
+		return checkFolder(s)
 	case k.builtin == kindTreePath:
 		if err := checkTreePath(s); err != nil {
 			return fmt.Errorf("%w: %w", errValue, err)
@@ -169,6 +177,15 @@ func checkPath(s string) error {
 		return fmt.Errorf("%w: %q holds a control character", errBadPath, clip(s))
 	}
 	return nil
+}
+
+// checkFolder is folder's rule: checkPath's, and no - first, which no absolute path has on any
+// system but which a configuration value or an argument would be read by as an option.
+func checkFolder(s string) error {
+	if strings.HasPrefix(s, "-") {
+		return fmt.Errorf("%w: %q starts with -", errBadPath, clip(s))
+	}
+	return checkPath(s)
 }
 
 func checkTag(s string) error {
