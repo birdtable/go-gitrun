@@ -305,31 +305,50 @@ func parseRange(out []byte, width int) ([]Value, error) {
 // bytes after the header's blank line, as stored. A message under a header that names an encoding
 // other than UTF-8, or one holding a NUL, is ErrHidden naming the commit.
 func parseCommits(out []byte, ids []Value) ([]Message, error) {
+	names := make([]string, len(ids))
+	for i, id := range ids {
+		names[i] = id.text
+	}
+	objs, err := catCommits(out, names)
+	if err != nil {
+		return nil, err
+	}
 	msgs := make([]Message, 0, len(ids))
+	for i, obj := range objs {
+		text, err := stored(obj)
+		if err != nil {
+			return nil, fmt.Errorf("%w: the commit %s: %w", errHidden, names[i], err)
+		}
+		msgs = append(msgs, Message{Commit: names[i], Text: text})
+	}
+	return msgs, nil
+}
+
+// catCommits reads what cat-file --batch prints for the commits ids, in their order: for each a
+// line of its name, "commit" and its size, then its object's bytes and a newline. It answers each
+// object's bytes.
+func catCommits(out []byte, ids []string) ([][]byte, error) {
+	objs := make([][]byte, 0, len(ids))
 	for _, id := range ids {
 		end := bytes.IndexByte(out, '\n')
 		if end < 0 {
 			return nil, errors.New("an object is not headed by a line")
 		}
 		f := strings.Split(string(out[:end]), " ")
-		if len(f) != 3 || f[0] != id.text || f[1] != "commit" {
-			return nil, fmt.Errorf("%q does not head the commit %s", clip(string(out[:end])), id.text)
+		if len(f) != 3 || f[0] != id || f[1] != "commit" {
+			return nil, fmt.Errorf("%q does not head the commit %s", clip(string(out[:end])), id)
 		}
 		size, err := parseSize(f[2])
 		if err != nil || size >= int64(len(out)-end-1) || out[end+1+int(size)] != '\n' {
-			return nil, fmt.Errorf("the commit %s is not of the size its line gives", id.text)
+			return nil, fmt.Errorf("the commit %s is not of the size its line gives", id)
 		}
-		text, err := stored(out[end+1 : end+1+int(size)])
-		if err != nil {
-			return nil, fmt.Errorf("%w: the commit %s: %w", errHidden, id.text, err)
-		}
-		msgs = append(msgs, Message{Commit: id.text, Text: text})
+		objs = append(objs, out[end+1:end+1+int(size)])
 		out = out[end+2+int(size):]
 	}
 	if len(out) > 0 {
 		return nil, errors.New("more than the commits asked for was printed")
 	}
-	return msgs, nil
+	return objs, nil
 }
 
 // parseBlobs reads what cat-file --batch prints for the files named on its stdin: for each, in

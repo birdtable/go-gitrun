@@ -109,6 +109,17 @@ func verbCommitsBetween() Verb {
 	}
 }
 
+// verbCommitsFrom lists every commit reachable from one commit, each with its parents, every
+// commit after its parents: verbCommitsBetween with nothing left out, for a history's first push.
+func verbCommitsFrom() Verb {
+	return Verb{
+		Name:    "commits-from",
+		Args:    append(words("rev-list", "--topo-order", "--reverse", "--parents", "--end-of-options"), Slot(OID())),
+		Max:     maxListing,
+		Objects: true,
+	}
+}
+
 // verbRange lists the commits of a range, one full object name a line.
 func verbRange() Verb {
 	return Verb{
