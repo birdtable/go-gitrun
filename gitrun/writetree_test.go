@@ -30,16 +30,18 @@ func TestWriteTreeWritesAnIndexsTrees(t *testing.T) {
 	t.Run("a temporary index, one in the git dir and the repository's own", func(t *testing.T) {
 		t.Parallel()
 		repo, _, mark := planted(t)
-		hooks := t.TempDir()
-		plantConfig(t, repo, hooks)
-		plantHooks(t, hooks, mark)
-		plantHooks(t, filepath.Join(repo, ".git", "hooks"), mark)
 		writeFile(t, filepath.Join(repo, "a.txt"), "b\n", 0o600)
 		hostGit(t, repo, "add", "a.txt")
 		want := strings.TrimSuffix(hostGit(t, repo, "write-tree"), "\n")
 		temp := tempIndex(t, repo)
 		inGitDir := filepath.Join(repo, ".git", "gitrun-index")
 		copyFile(t, filepath.Join(repo, ".git", "index"), inGitDir)
+		// the hooks go in after the host's add and write-tree, which fire post-index-change, so a
+		// mark is WriteTree's alone
+		hooks := t.TempDir()
+		plantConfig(t, repo, hooks)
+		plantHooks(t, hooks, mark)
+		plantHooks(t, filepath.Join(repo, ".git", "hooks"), mark)
 		for _, c := range []struct{ what, index string }{{"a temporary index", temp}, {"an index in the git dir", inGitDir}, {"the repository's own", ""}} {
 			got, err := g.WriteTree(t.Context(), repo, c.index)
 			noMark(t, "WriteTree, "+c.what, mark, err)
