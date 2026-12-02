@@ -107,7 +107,7 @@ func TestBaseIsTheOneMergeBase(t *testing.T) {
 	}
 }
 
-// TestAShallowCloneAnswersNoHistory: in a shallow clone Base, Commits and Messages are a
+// TestAShallowCloneAnswersNoHistory: in a shallow clone Base, Commits, Messages and Log are a
 // *NotReady, Shallow, and no merge-base, rev-list or cat-file runs: on a cut history each answers
 // a wrong list. Planted failure: Base's notShallow call taken out.
 func TestAShallowCloneAnswersNoHistory(t *testing.T) {
@@ -126,8 +126,13 @@ func TestAShallowCloneAnswersNoHistory(t *testing.T) {
 	if _, err := h.g.Messages(ctx, h.dir, h.base, h.merge); !isNotReady(err, Shallow) {
 		t.Errorf("Messages: %v, want a *NotReady, Shallow", err)
 	}
+	for _, base := range []string{h.base, ""} {
+		if _, err := h.g.Log(ctx, h.dir, base, h.merge); !isNotReady(err, Shallow) {
+			t.Errorf("Log from %q: %v, want a *NotReady, Shallow", base, err)
+		}
+	}
 	for _, v := range h.ran.verbs()[before:] {
-		if v == "merge-base" || v == "commits-between" || v == "range-commits" || v == "commit-objects" {
+		if v == "merge-base" || v == "commits-between" || v == "commits-from" || v == "range-commits" || v == "commit-objects" {
 			t.Errorf("%s ran in a shallow clone", v)
 		}
 	}

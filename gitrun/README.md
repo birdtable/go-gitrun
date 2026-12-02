@@ -48,7 +48,8 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 - `Entry`, `Tag`, `Message` and `Identity`: what the readers answer for a tree or the index, a
   tag, a commit's message and the person's identity, each read only as git prints it, and
   `ErrHidden` for a message that cannot be read whole.
-- `Resolve`, `Base`, `Commits`, `Messages`, `Entries`, `Files`, `Blob`, `Blobs`, `Tags`, `Who`,
+- `LogEntry` and `Person`: a commit as `Log` answers it, its author and committer as stored.
+- `Resolve`, `Base`, `Commits`, `Messages`, `Log`, `Entries`, `Files`, `Blob`, `Blobs`, `Tags`, `Who`,
   `Merging` and `WorkObjects`: a repository read through gitrun's own verbs, each answering all it
   read or an error and nothing, with `Missing`, `NoBase` and `NotReady` for what it cannot answer.
 
