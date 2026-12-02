@@ -43,7 +43,7 @@ func (g *Git) Merging(ctx context.Context, root string) ([]string, error) {
 	if !ok || len(where) == 0 || bytes.ContainsAny(where, "\n\r\x00") || filepath.Base(p) != "MERGE_HEAD" {
 		return nil, &Failed{What: "git rev-parse --git-path printed what it does not print", Err: fmt.Errorf("%q", clip(string(out)))}
 	}
-	data, err := readMergeHead(p)
+	data, err := readCapped(p, maxMergeHead)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []string{}, nil
 	}
@@ -73,15 +73,16 @@ func (g *Git) Merging(ctx context.Context, root string) ([]string, error) {
 	return heads, nil
 }
 
-// readMergeHead reads the file at p, a regular file no larger than the cap, through a root at its
-// folder, so no link at its name is followed.
-func readMergeHead(p string) (_ []byte, err error) {
+// readCapped reads the file at p, a regular file of at most limit bytes, through a root at its
+// folder, so no link at its name is followed: the MERGE_HEAD file Merging reads, and the
+// configuration file HookKeys reads.
+func readCapped(p string, limit int64) (_ []byte, err error) {
 	r, err := os.OpenRoot(filepath.Dir(p))
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, r.Close()) }()
-	return confine.ReadCapped(r, filepath.Base(p), maxMergeHead)
+	return confine.ReadCapped(r, filepath.Base(p), limit)
 }
 
 // WorkObjects answers the object name git would give each of paths, a file of the work tree at

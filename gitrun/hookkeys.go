@@ -7,12 +7,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/birdtable/go-files/confine"
 )
 
 // maxConfigFile is the cap of the configuration file HookKeys reads: a person's global file, or
@@ -38,7 +35,7 @@ func (g *Git) HookKeys(ctx context.Context, path string) (_ []string, err error)
 	if err := checkPath(path); err != nil {
 		return nil, fmt.Errorf("the file: %w", err)
 	}
-	data, err := readConfigFile(path)
+	data, err := readCapped(path, maxConfigFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
@@ -66,17 +63,6 @@ func (g *Git) HookKeys(ctx context.Context, path string) (_ []string, err error)
 		return nil, &Failed{What: "git config printed what it does not print", Err: err}
 	}
 	return keys, nil
-}
-
-// readConfigFile reads the file at p, a regular file no larger than the cap, through a root at its
-// folder, so no link at its name is followed.
-func readConfigFile(p string) (_ []byte, err error) {
-	r, err := os.OpenRoot(filepath.Dir(p))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, r.Close()) }()
-	return confine.ReadCapped(r, filepath.Base(p), maxConfigFile)
 }
 
 // hookSections is the sections whose keys HookKeys answers, each with its dot, as git prints them.
