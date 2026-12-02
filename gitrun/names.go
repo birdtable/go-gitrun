@@ -20,11 +20,8 @@ const (
 
 // String is the form's name.
 func (r Renames) String() string {
-	switch r {
-	case NoRenames:
-		return "NoRenames"
-	case NewPaths:
-		return "NewPaths"
+	if r >= NoRenames && r <= NewPaths {
+		return [...]string{"NoRenames", "NewPaths"}[r-1]
 	}
 	return "Renames(" + strconv.Itoa(int(r)) + ")"
 }
