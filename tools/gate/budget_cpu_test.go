@@ -68,15 +68,19 @@ func standIn(what string, args []string) int {
 // time is over spinTarget or maxBurns have run, and writes that time to file in nanoseconds. The time
 // is the burns' own, user plus system, as the system gives it at each child's exit, and never hatch's
 // reading of the tree, which is what the test holds to the row: a host that starves the burns then
-// shows as burns within the row, and never as a tree that passed under it.
+// shows as burns within the row, and never as a tree that passed under it. burn must name the stand-in
+// burn, and the command line takes the constant, never the argument's own text.
 func spin(file, burn string) int {
+	if burn != "burn" {
+		return 2
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return 2
 	}
 	var used time.Duration
 	for n := 0; n < maxBurns && used <= spinTarget; n++ {
-		c := command(context.Background(), nil, self, "members:"+burn)
+		c := command(context.Background(), nil, self, "members:burn")
 		if c.Run() != nil {
 			return 2
 		}
