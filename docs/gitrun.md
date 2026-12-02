@@ -13,8 +13,8 @@ A Verb without Writes runs only a subcommand that, with the options the table na
 writes nothing and runs no hook. This is a list of what is allowed, not of what is refused: every
 other subcommand on gitrun's list (init, fetch, clone, ls-remote, config, hash-object, read-tree,
 update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge) needs Writes,
-diff-tree and blame run only as gitrun's own closed verbs, and merge-tree only as gitrun's own
-Writes verb, MergeTree's, so one gitrun's list gains is held to
+diff-tree and blame run only as gitrun's own closed verbs, merge-tree only as gitrun's own
+Writes verb, MergeTree's, and worktree remove only as RemoveWorktree's, so one gitrun's list gains is held to
 Writes until it is shown to read ([How a subcommand joins the list](#how-a-subcommand-joins-the-list)).
 
 | Subcommand | Why it writes nothing without Writes |
@@ -80,7 +80,8 @@ On every verb, with or without Writes:
   - ls-remote's `--upload-pack` and `--exec`, its other name, are refused;
   - a worktree's next word is `add` or `move`, and it ends in its only `--`, then a Path slot and
     at most one more argument for add, or two Path slots for move: no `remove`, `prune`, `repair`
-    or `lock` runs, and a caller's `list` neither (Worktrees reads it);
+    or `lock` runs, a caller's `list` neither (Worktrees reads it), and `remove` only as
+    RemoveWorktree's own Writes verb, word for word, marked as gitrun's own;
   - a merge's next word is `--ff-only`, so no option before it takes it as its value, and its
     `--ff` (and so `--no-ff`), `--strategy` (`-s`), `--strategy-option` (`-X`), `--autostash`,
     `--abort`, `--quit` and `--continue` are refused; gitrun adds `--no-autostash` after merge, over
@@ -235,7 +236,7 @@ The subcommands that joined under these rules:
 |---|---|---|
 | clone | Writes, Transports; `... -- <repository> <Path>` | `--upload-pack=git-upload-pack` and `--template=` added; `-u`, `-c`, `--recurse-submodules`, `--recursive`, `--template`, `--separate-git-dir`, `--bundle-uri` refused |
 | ls-remote | Writes, Transports | `--upload-pack=git-upload-pack` added; `--upload-pack` and `--exec` refused |
-| worktree | Writes; `add ... -- <Path> [<commit>]`, `move ... -- <Path> <Path>` | no other action; the checkout's filters are not held (below) |
+| worktree | Writes; `add ... -- <Path> [<commit>]`, `move ... -- <Path> <Path>` | no other action; the checkout's filters are not held (below); `remove --force -- <Path>` is RemoveWorktree's own Writes verb alone, with an empty hooks folder |
 | merge | Writes; `--ff-only ...` | `--no-autostash` added; `--ff`, `--no-ff`, `-s`, `-X`, `--autostash`, `--abort`, `--quit`, `--continue` refused |
 | diff-tree | Changed's, Patch's, CommitPatch's and Changes' closed verbs alone | Changed's `--name-only --no-renames --no-ext-diff --no-textconv`, two object names; Patch's `-r -p -M` and the patch guard `--text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --ignore-submodules=none --unified=0`, two object names; CommitPatch's `-r -p --root --diff-merges=first-parent --no-commit-id --no-renames` and the patch guard, one object name; Changes' `--stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv`, full commit names on stdin alone, each checked as a commit's first |
 | blame | Blame's closed verb alone | `--line-porcelain --no-textconv --ignore-revs-file=`, an object name and a tree's path |
@@ -376,13 +377,14 @@ an error and nothing, and an empty list, never nil, for none.
 | `Blame(root, rev, path)` | the listing, then blame --line-porcelain --no-textconv --ignore-revs-file= `<commit>` -- `<path>` | each line of the file at rev with the commit that last changed it, its path there and its numbers; blame's textconv, which it runs by default, is off, and no blame.ignoreRevsFile is read; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
 | `MergeTree(root, into, commit)` | config --list (Programs), then merge-tree --write-tree --name-only --no-messages -z, two commits' object names, with an empty hooks folder | the merge of commit into into in the object store alone: the merged tree, Clean, and each conflicted path once; no ref, index or work file moves; a merge driver or a clean, smudge or process filter of the repository's own configuration is a `*NotReady`, MergeDriverConfig or FilterConfig, and merge-tree never starts; two commits with no common history are a `*Failed` |
 | `Worktrees(root)` | worktree list --porcelain -z, word for word | each work tree, the main one first, as git lists it |
+| `RemoveWorktree(root, tree)` | worktree list --porcelain -z and rev-parse --path-format=absolute --git-common-dir, then worktree remove --force -- tree, with an empty hooks folder | the linked work tree removed, modified or not, with its admin folder, and no clean filter or fsmonitor run; a tree Worktrees does not answer as given, the main one, a locked one, or one whose folder, links resolved, is or holds the main work tree or the common git dir, is an ErrValue, and worktree remove never starts |
 | `RemoteURL(root, name)` | config -z --get-regexp `^remote\..+\.url$`, word for word | the url of the remote name as its first remote.<name>.url sets it, with no user name or password: the url configured, which url.<base>.insteadOf does not rewrite, as git remote get-url's would be; a remote named only in .git/remotes or .git/branches is not read; none is a `*fs.PathError` matching fs.ErrNotExist; the name never enters git's argv |
 | `HooksPaths(root)` | config -z --show-scope --get-all core.hooksPath, word for word | every core.hooksPath with its scope, in git's order, the last the one git runs hooks from; includes followed, as git follows them; the command scope answered; no system file read, as gitrun sets GIT_CONFIG_NOSYSTEM; none is an empty list |
 | `ScopeHookKeys(root, scope)` | config `--system`, `--global`, `--local` or `--worktree` -z --no-includes --name-only --get-regexp `^(hook\|include\|includeif)\.`, word for word | the hook, include and includeIf keys of the scope's file alone, an include key answered and what its file sets not, so a file holding one cannot be read whole; ScopeCommand, the zero Scope or one past the list is ErrValue and starts nothing; none is an empty list |
 | `ScopeValues(root, scope, key)` | config `<scope>` -z --get-all core.hooksPath, or -z --type=bool --get-all extensions.worktreeConfig, word for word | the key's values in the scope's file alone, extensions.worktreeConfig's as true or false; a scope as for ScopeHookKeys, and a ScopeKey off the list, is ErrValue and starts nothing; none is an empty list |
 | `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
 
-Every method but Who, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees, RemoteURL and the scope reads reads objects, so it runs only on a
+Every method but Who, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees, RemoveWorktree, RemoteURL and the scope reads reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
 `*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
 status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
@@ -446,6 +448,16 @@ Fix is one fixed line, and merge-tree never starts. A driver or filter of the ac
 WithHome, or of the system's runs as git runs it. merge-tree writes the merged tree and its blobs
 into the object store and nothing else: no ref, no index, no work file. What is written between
 the read and the merge is not held, as for Status.
+
+worktree remove is off every form a caller's Verb runs in: it deletes a folder, and without
+`--force` its clean check runs status in that tree, its clean filters and its fsmonitor among it.
+RemoveWorktree's own verb is the one that runs: `worktree remove --force -- <Path>`, a Writes verb
+marked as gitrun's own, word for word, with an empty hooks folder, after a read of the work trees
+and the common git dir. The tree must be one Worktrees answers, exactly as it answers it, past the
+main one and not locked (one `--force` still refuses a locked tree), and its folder, links
+resolved, must neither be nor hold the main work tree or the common git dir; git checks besides
+that the tree's `.git` file points back to its admin folder. What is moved or linked between the
+read and the remove is not held.
 
 A Verb with `Bare` is the caller saying the folder is a bare repository: the run's GIT_DIR is the
 folder, so git never takes one from a tree's text, and gragas' `init --bare` cache works under
@@ -532,6 +544,9 @@ its error.
 | go-files is imported by gitrun alone | task layers, on the planted imports of gate/layers/testdata/proc and gitenv | the files-gitrun row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/proc/plant.go:6 files-gitrun` and gitenv's under want alone |
 | gitenv/gittest imports go-files' filestest and nothing else of go-files | task layers, on the planted imports of gate/layers/testdata/gitenv/gittest | the files-gittest row is dropped | `layers: depguard on the planted packages is not their want lines`, with `gate/layers/testdata/gitenv/gittest/plant.go:6 files-gittest` under want alone |
 | worktree runs only as add or move, with Path slots after `--` | TestASubcommandOutOfItsFormStartsNothing | form takes any worktree verb | `worktree add, a word for a Path, Writes true: <nil>, want ErrUnknownVerb` and `a subcommand out of its form: git was started` |
+| worktree remove runs only as RemoveWorktree's own Writes verb: a caller's, in RemoveWorktree's own words among them, is refused | TestASubcommandOutOfItsFormStartsNothing | form takes any ownWrites Args without the own mark | `worktree remove, its own Args, Writes true: <nil>, want ErrUnknownVerb` |
+| RemoveWorktree runs no clean filter in the tree it removes: one `--force` skips git's clean check | TestRemoveWorktreeRemovesAModifiedTreeAndRunsNoFilter | verbRemoveWorktree drops `--force` | `RemoveWorktree of a modified tree: the program of "filter.x.clean" ran` |
+| RemoveWorktree refuses the main tree, a tree git does not list, a locked one, and one linked to the main tree's parent or the common git dir, and starts no remove | TestRemoveWorktreeRefusesAnyTreeButALinkedOneAndRemovesNothing | removable takes every listed tree | `RemoveWorktree of a tree linked to the main: <nil>, want gitrun: not a value of its kind` |
 | merge runs only with `--ff-only` | TestASubcommandOutOfItsFormStartsNothing | form takes any merge verb | `merge HEAD, Writes true: <nil>, want ErrUnknownVerb` |
 | clone runs only as `... -- <repository> <Path>` | TestASubcommandOutOfItsFormStartsNothing | form takes any clone verb | `clone with no --, Writes true: ... value 1 is missing or not of its slot's kind, want ErrUnknownVerb` |
 | clone's `--config`, `--recursive`, `--template` and the rest are refused, whole or cut short | TestASubcommandOutOfItsFormStartsNothing | clone's refused long options are none | `clone --config x.y=z, Writes true: <nil>, want ErrUnknownVerb` |
