@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"slices"
 	"strings"
 	"unicode"
@@ -125,17 +124,8 @@ func (q RefQuery) verb() (Verb, []Value, string, error) {
 
 // login runs v, a Login verb, at root as Run runs a caller's, with an empty hooks folder made for
 // this run alone, readable by this account alone, and removed after it.
-func (g *Git) login(ctx context.Context, root string, v Verb, vals ...Value) (_ []byte, err error) {
-	dir, err := os.MkdirTemp("", "gitrun-hooks-")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { err = errors.Join(err, os.Remove(dir)) }()
-	hooks, err := Path().Value(dir)
-	if err != nil {
-		return nil, err
-	}
-	return g.Run(ctx, root, v, Input{Hooks: hooks}, vals...)
+func (g *Git) login(ctx context.Context, root string, v Verb, vals ...Value) ([]byte, error) {
+	return emptyHooks(Input{}, func(in Input) ([]byte, error) { return g.Run(ctx, root, v, in, vals...) })
 }
 
 // remoteTransports is the transports RemoteRefs reaches a remote by.
