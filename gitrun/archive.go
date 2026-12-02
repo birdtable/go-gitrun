@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"slices"
 )
 
 // Archive writes to w a tar of commit's tree, as git archive --format=tar makes it, up to limit
@@ -39,7 +38,7 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	if err != nil {
 		return err
 	}
-	if err := definedAnywhere(set, "filter.<driver>.smudge", "filter.<driver>.process"); err != nil {
+	if err := defined(set, false, "filter.<driver>.smudge", "filter.<driver>.process"); err != nil {
 		return err
 	}
 	s, err := g.open(ctx, root, true)
@@ -55,17 +54,6 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	}
 	if _, err := s.withHooks(ctx, verbArchive(int(limit)), Input{out: w}, c); err != nil {
 		return s.lacking(ctx, "git archive failed", err)
-	}
-	return nil
-}
-
-// definedAnywhere is a *NotReady, FilterConfig, for the first key of set, of any scope, that one of
-// rows names, with Found the key; nil when there is none.
-func definedAnywhere(set []Setting, rows ...string) error {
-	for _, s := range set {
-		if row, _ := programUse(s.Key); slices.Contains(rows, row.key) {
-			return &NotReady{Reason: FilterConfig, Found: s.Key}
-		}
 	}
 	return nil
 }

@@ -40,7 +40,7 @@ func (g *Git) MergeTree(ctx context.Context, root, into, commit string) (Merge, 
 	if err != nil {
 		return Merge{}, err
 	}
-	if err := definedHere(set, "filter.<driver>.clean", "filter.<driver>.smudge", "filter.<driver>.process", "merge.<driver>.driver"); err != nil {
+	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.smudge", "filter.<driver>.process", "merge.<driver>.driver"); err != nil {
 		return Merge{}, err
 	}
 	s, err := g.open(ctx, root, true)
@@ -70,13 +70,13 @@ func (g *Git) MergeTree(ctx context.Context, root, into, commit string) (Merge, 
 	return m, nil
 }
 
-// definedHere is a *NotReady for the first key of set, read from the repository's own
-// configuration (local or worktree scope), that one of rows names: MergeDriverConfig for a merge
-// driver, FilterConfig for a filter, with Found the key; nil when there is none.
-func definedHere(set []Setting, rows ...string) error {
+// defined is a *NotReady for the first key of set that one of rows names, of any scope or, when
+// here, read from the repository's own configuration (local or worktree scope): MergeDriverConfig
+// for a merge driver, FilterConfig for a filter, with Found the key; nil when there is none.
+func defined(set []Setting, here bool, rows ...string) error {
 	for _, s := range set {
 		row, _ := programUse(s.Key)
-		if (s.Scope != "local" && s.Scope != "worktree") || !slices.Contains(rows, row.key) {
+		if (here && s.Scope != "local" && s.Scope != "worktree") || !slices.Contains(rows, row.key) {
 			continue
 		}
 		if row.key == "merge.<driver>.driver" {

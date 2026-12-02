@@ -39,7 +39,7 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err := definedHere(set, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
 		return Status{}, err
 	}
 	sess, err := g.open(ctx, root, true)

@@ -45,7 +45,7 @@ func (g *Git) WorkDiffers(ctx context.Context, root, commit string, paths []stri
 	if err != nil {
 		return false, err
 	}
-	if err := definedHere(set, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
 		return false, err
 	}
 	s, err := g.open(ctx, root, true)
