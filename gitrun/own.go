@@ -373,3 +373,25 @@ func verbWorkDiffers() Verb {
 		own:     true,
 	}
 }
+
+// verbArchive has git archive write a tar of a commit's tree to stdout, which goes to Archive's
+// writer as git prints it (stream), under limit, a cap Archive's caller passes, up to maxStream.
+// --format=tar is git's built-in tar, registered before any tar.<format>.command a configuration
+// names, so no archive format runs a program; no --remote, --exec, --output or
+// --worktree-attributes is in its form. archive is off the read list, since it runs the smudge
+// filter an attribute names for each file, so it runs only as this own Writes verb (ownWrite),
+// after Archive's read refuses a smudge or process filter of any scope git reads, with an empty
+// hooks folder of its own (withHooks). It fires no hook event, so it is noHook. export-subst's
+// %G? checks a signature through gpg.program, which the prefix pins to the null device.
+func verbArchive(limit int) Verb {
+	return Verb{
+		Name:    "archive",
+		Args:    append(words("archive", "--format=tar", "--end-of-options"), Slot(OID())),
+		Max:     limit,
+		Objects: true,
+		Writes:  true,
+		noHook:  true,
+		own:     true,
+		stream:  true,
+	}
+}

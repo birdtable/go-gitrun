@@ -1,0 +1,3 @@
+kind: Added
+body: 'gitrun: `Git.Archive(root, commit, w, limit)` writes a tar of a commit''s tree to w as git prints it, `archive --format=tar --end-of-options <commit>`, git''s built-in tar, under a cap of 1 to 64 MiB, as gitrun''s own Writes verb with an empty hooks folder. Past the cap is a `*Failed` matching ErrPastCap, w holding part of the tar. A smudge or process filter of any scope git reads is a `*NotReady`, FilterConfig, and nothing runs; no `tar.<format>.command` runs. A caller''s archive runs in no form.'
+time: 2026-12-03T02:15:00.000000+00:00

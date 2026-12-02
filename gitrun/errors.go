@@ -142,7 +142,9 @@ const (
 	// FilterConfig is a repository whose own configuration defines a clean or process filter
 	// (filter.<driver>.clean or filter.<driver>.process), which git status runs for a path an
 	// attribute names it for, and no pin can take back; for MergeTree, a smudge filter
-	// (filter.<driver>.smudge) too, which a merge under merge.renormalize runs with the clean.
+	// (filter.<driver>.smudge) too, which a merge under merge.renormalize runs with the clean; for
+	// Archive, a smudge or process filter of any scope git reads, which git archive runs for each
+	// file an attribute names it for.
 	FilterConfig
 	// FileTransport is a git without its fix for a local fetch or clone, for a verb whose
 	// Transports names file: such a git runs upload-pack in the repository fetched from and reads
@@ -225,7 +227,7 @@ func (e *NotReady) Fix() string {
 	case NoRepository:
 		return "run on the work tree of a repository this user owns"
 	case FilterConfig:
-		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|smudge|process)$', and unset each local or worktree one in the file it names`
+		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|smudge|process)$', and unset each local or worktree one, or for Archive each one, in the file it names`
 	case MergeDriverConfig:
 		return `git config --show-scope --show-origin --get-regexp '^merge\..*\.driver$', and unset each local or worktree one in the file it names`
 	case NoIdentity:

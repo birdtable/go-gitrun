@@ -234,6 +234,9 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	if v.Deadline > 0 {
 		c = graced(c)
 	}
+	if v.stream {
+		c.Stdout = in.out
+	}
 	if v.Stdin {
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}

@@ -57,6 +57,8 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   repository's own or a checked-out submodule would run.
 - `WorkDiffers`: whether the work tree differs from a commit at any of a list of paths, each a
   path of a tree and never a pathspec; `NotReady` where a filter of the repository's own would run.
+- `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
+  `NotReady` where a smudge or process filter of any scope git reads would run.
 
 ## Know the limits
 

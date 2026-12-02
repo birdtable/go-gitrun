@@ -141,3 +141,26 @@ func TestSnapshotsIdentityIsNoneTheProcessSets(t *testing.T) {
 	}
 	gitrunsOwn(t, repo, id, id+"^2")
 }
+
+// TestArchiveReadsNoConfigurationTheProcessNames: with GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM set
+// in the process to a file whose smudge filter the commit's .gitattributes names, and
+// GIT_CONFIG_NOSYSTEM empty, Archive answers the tar and the filter never runs: git is handed none
+// of the three (gitenv.Env), so it reads neither file.
+//
+// What it costs when this fails: a hatch check's tar of a commit runs a filter program the
+// caller's environment names, which no read of Archive's own sees.
+func TestArchiveReadsNoConfigurationTheProcessNames(t *testing.T) {
+	// serial: t.Setenv, which the configuration variables of the process under test are
+	repo, prog, mark := attributed(t, "* filter=x\n")
+	global := filepath.Join(t.TempDir(), "global")
+	writeFile(t, global, "[filter \"x\"]\n\tsmudge = "+slash(prog)+"\n\tprocess = "+slash(prog)+"\n", 0o600)
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_SYSTEM", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "")
+	var buf strings.Builder
+	err := newGit(t, gittest.GitPath(t), &runs{}).Archive(t.Context(), repo, "HEAD", &buf, maxStream)
+	noMark(t, "Archive, with GIT_CONFIG_GLOBAL naming a smudge filter", mark, err)
+	if err != nil || buf.Len() == 0 {
+		t.Errorf("Archive with GIT_CONFIG_GLOBAL naming a smudge filter: %v, %d bytes, want the tar", err, buf.Len())
+	}
+}
