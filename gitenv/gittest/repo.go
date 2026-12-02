@@ -33,11 +33,11 @@ func GitPath(t testing.TB) string {
 // configuration is read, and an identity of Git's.
 func Repo(t testing.TB, files, links map[string]string) string {
 	t.Helper()
-	dir, git, env := t.TempDir(), GitPath(t), Git(t.TempDir())
+	dir, env := t.TempDir(), Git(t.TempDir())
 	Write(t, dir, files)
 	run := func(stdin string, args ...string) string {
 		t.Helper()
-		return runGit(t, git, env, dir, strings.NewReader(stdin), nil, args...)
+		return runGit(t, env, dir, strings.NewReader(stdin), nil, args...)
 	}
 	run("", "init", "-q")
 	run("", "add", "-A")

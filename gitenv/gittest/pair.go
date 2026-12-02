@@ -76,12 +76,12 @@ func made(t testing.TB) (remote, clone string) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	git, env := GitPath(t), Git(home)
-	runGit(t, git, env, dir, nil, nil, "init", "-q", "--bare", "--template=", remote)
-	runGit(t, git, env, dir, nil, nil, "clone", "-q", "--template=", remote, clone)
-	runGit(t, git, env, clone, nil, nil, "commit", "-q", "--allow-empty", "-m", "an empty commit")
-	runGit(t, git, env, clone, nil, nil, "push", "-q", "-u", "origin", "HEAD")
-	runGit(t, git, env, clone, nil, nil, "config", "remote.origin.url", placeholder)
+	env := Git(home)
+	runGit(t, env, dir, nil, nil, "init", "-q", "--bare", "--template=", remote)
+	runGit(t, env, dir, nil, nil, "clone", "-q", "--template=", remote, clone)
+	runGit(t, env, clone, nil, nil, "commit", "-q", "--allow-empty", "-m", "an empty commit")
+	runGit(t, env, clone, nil, nil, "push", "-q", "-u", "origin", "HEAD")
+	runGit(t, env, clone, nil, nil, "config", "remote.origin.url", placeholder)
 	source.remote, source.clone = remote, clone
 	return remote, clone
 }
@@ -98,5 +98,5 @@ func Rewrite(t testing.TB, home, base, insteadOf string) {
 	if _, err := gitenv.Home(home); err != nil {
 		t.Fatalf("gittest.Rewrite: %v", err)
 	}
-	runGit(t, GitPath(t), Git(home), home, nil, nil, "config", "--file", filepath.Join(home, ".gitconfig"), "--add", "url."+base+".insteadOf", insteadOf)
+	runGit(t, Git(home), home, nil, nil, "config", "--file", filepath.Join(home, ".gitconfig"), "--add", "url."+base+".insteadOf", insteadOf)
 }
