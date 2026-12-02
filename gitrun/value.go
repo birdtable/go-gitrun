@@ -18,6 +18,7 @@ const (
 	kindTag
 	kindTreePath
 	kindFolder
+	kindRemote
 )
 
 // custom is a caller's kind: its name, for an error, its check, and how a value is written at its
@@ -60,6 +61,11 @@ func treePath() Kind { return Kind{builtin: kindTreePath} }
 // and clean and holds no NUL, newline or other control character, and does not start with -. It is
 // gitrun's own, so a caller's Verb has no slot of it.
 func folder() Kind { return Kind{builtin: kindFolder} }
+
+// remoteName is the kind of the name of a remote RemoteRefs reads: a Rev, so never a URL (a Rev
+// holds no :), a path (no / or . first) or an option (no - first). It is gitrun's own, so a caller's
+// Verb has no slot of it.
+func remoteName() Kind { return Kind{builtin: kindRemote} }
 
 // NewKind is a kind of the caller's own, named name in an error. check refuses a text that is not
 // of the kind; a nil check refuses every text. Whatever check says, a text that is empty or holds a
@@ -116,6 +122,11 @@ func (k Kind) check(s string) error {
 		return checkTag(s)
 	case k.builtin == kindFolder:
 		return checkFolder(s)
+	case k.builtin == kindRemote:
+		if checkRev(s) != nil {
+			return fmt.Errorf("%w: %q is no remote's name", errValue, clip(s))
+		}
+		return nil
 	case k.builtin == kindTreePath:
 		if err := checkTreePath(s); err != nil {
 			return fmt.Errorf("%w: %w", errValue, err)
