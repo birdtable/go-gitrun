@@ -40,30 +40,23 @@ func (r Renames) String() string {
 // where it may be past the cut. A path git prints that a tree cannot hold, one holding a control
 // character among them, is a *Failed, never answered in part. None is an empty list.
 func (g *Git) Names(ctx context.Context, root, base, head string, r Renames) ([]string, error) {
-	if err := dashed(base, head); err != nil {
+	rs, err := revs(base, head)
+	if err != nil {
 		return nil, err
 	}
 	v := verbNames(r)
 	if v.Name == "" {
 		return nil, fmt.Errorf("%w: %v is no form of Names", errValue, r)
 	}
-	rb, err := rev(base)
-	if err != nil {
-		return nil, err
-	}
-	rh, err := rev(head)
-	if err != nil {
-		return nil, err
-	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return nil, err
 	}
-	tb, err := s.resolveAs(ctx, rb, treeOf())
+	tb, err := s.resolveAs(ctx, rs[0], treeOf())
 	if err != nil {
 		return nil, err
 	}
-	th, err := s.resolveAs(ctx, rh, treeOf())
+	th, err := s.resolveAs(ctx, rs[1], treeOf())
 	if err != nil {
 		return nil, err
 	}

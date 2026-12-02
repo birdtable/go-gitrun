@@ -32,14 +32,7 @@ type Merge struct {
 //
 // What is written between the read and the merge, a driver among it, is not held.
 func (g *Git) MergeTree(ctx context.Context, root, into, commit string) (Merge, error) {
-	if err := dashed(into, commit); err != nil {
-		return Merge{}, err
-	}
-	ri, err := rev(into)
-	if err != nil {
-		return Merge{}, err
-	}
-	rc, err := rev(commit)
+	rs, err := revs(into, commit)
 	if err != nil {
 		return Merge{}, err
 	}
@@ -54,11 +47,11 @@ func (g *Git) MergeTree(ctx context.Context, root, into, commit string) (Merge, 
 	if err != nil {
 		return Merge{}, err
 	}
-	ci, err := s.resolve(ctx, ri)
+	ci, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return Merge{}, err
 	}
-	cc, err := s.resolve(ctx, rc)
+	cc, err := s.resolve(ctx, rs[1])
 	if err != nil {
 		return Merge{}, err
 	}

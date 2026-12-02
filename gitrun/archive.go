@@ -25,7 +25,8 @@ import (
 // ErrBadRev, and one that names no commit a *Missing, or a *NotReady in a shallow clone where it
 // may be past the cut.
 func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, limit int64) error {
-	if err := dashed(commit); err != nil {
+	rs, err := revs(commit)
+	if err != nil {
 		return err
 	}
 	if w == nil {
@@ -33,10 +34,6 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	}
 	if limit < 1 || limit > maxStream {
 		return fmt.Errorf("%w: the cap %d is outside 1 to %d", errValue, limit, maxStream)
-	}
-	rc, err := rev(commit)
-	if err != nil {
-		return err
 	}
 	set, err := g.Programs(ctx, root)
 	if err != nil {
@@ -52,7 +49,7 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	if err := s.onTop(ctx); err != nil {
 		return err
 	}
-	c, err := s.resolve(ctx, rc)
+	c, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return err
 	}

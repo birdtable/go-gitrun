@@ -17,14 +17,7 @@ import (
 // one that names no commit is a *Missing; in a shallow clone, a *NotReady. A patch past 4 MiB is
 // a *Failed matching ErrPastCap, never a short one. No difference is an empty patch.
 func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error) {
-	if err := dashed(base, head); err != nil {
-		return nil, err
-	}
-	rb, err := rev(base)
-	if err != nil {
-		return nil, err
-	}
-	rh, err := rev(head)
+	rs, err := revs(base, head)
 	if err != nil {
 		return nil, err
 	}
@@ -35,11 +28,11 @@ func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error
 	if err := s.notShallow(ctx); err != nil {
 		return nil, err
 	}
-	cb, err := s.resolve(ctx, rb)
+	cb, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return nil, err
 	}
-	ch, err := s.resolve(ctx, rh)
+	ch, err := s.resolve(ctx, rs[1])
 	if err != nil {
 		return nil, err
 	}
@@ -77,10 +70,7 @@ func parsePatch(out []byte) error {
 // *NotReady. A patch past 4 MiB is a *Failed matching ErrPastCap, never a short one. A commit that
 // changes nothing is an empty patch.
 func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, error) {
-	if err := dashed(revision); err != nil {
-		return nil, err
-	}
-	r, err := rev(revision)
+	rs, err := revs(revision)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +81,7 @@ func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, e
 	if err := s.notShallow(ctx); err != nil {
 		return nil, err
 	}
-	c, err := s.resolve(ctx, r)
+	c, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return nil, err
 	}

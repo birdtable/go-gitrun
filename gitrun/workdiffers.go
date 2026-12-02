@@ -26,10 +26,7 @@ import (
 // *NotReady in a shallow clone where it may be past the cut. A root below the top of its work tree
 // is a *NotReady, BelowTop.
 func (g *Git) WorkDiffers(ctx context.Context, root, commit string, paths []string) (bool, error) {
-	if err := dashed(commit); err != nil {
-		return false, err
-	}
-	rc, err := rev(commit)
+	rs, err := revs(commit)
 	if err != nil {
 		return false, err
 	}
@@ -58,7 +55,7 @@ func (g *Git) WorkDiffers(ctx context.Context, root, commit string, paths []stri
 	if err := s.onTop(ctx); err != nil {
 		return false, err
 	}
-	c, err := s.resolve(ctx, rc)
+	c, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return false, err
 	}

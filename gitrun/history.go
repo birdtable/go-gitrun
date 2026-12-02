@@ -68,14 +68,7 @@ func dashed(texts ...string) error {
 // commit is a *Missing; no merge base, or more than one, is a *NoBase; in a shallow clone, a
 // *NotReady. None is an empty list.
 func (g *Git) Changed(ctx context.Context, root, base, head string) ([]string, error) {
-	if err := dashed(base, head); err != nil {
-		return nil, err
-	}
-	rb, err := rev(base)
-	if err != nil {
-		return nil, err
-	}
-	rh, err := rev(head)
+	rs, err := revs(base, head)
 	if err != nil {
 		return nil, err
 	}
@@ -86,11 +79,11 @@ func (g *Git) Changed(ctx context.Context, root, base, head string) ([]string, e
 	if err := s.notShallow(ctx); err != nil {
 		return nil, err
 	}
-	cb, err := s.resolve(ctx, rb)
+	cb, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return nil, err
 	}
-	ch, err := s.resolve(ctx, rh)
+	ch, err := s.resolve(ctx, rs[1])
 	if err != nil {
 		return nil, err
 	}
