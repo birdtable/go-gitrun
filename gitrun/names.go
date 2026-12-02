@@ -64,30 +64,9 @@ func (g *Git) Names(ctx context.Context, root, base, head string, r Renames) ([]
 	if err != nil {
 		return nil, s.lacking(ctx, "git diff-tree failed", err)
 	}
-	paths, err := parseNames(out)
+	paths, _, err := treePaths(out)
 	if err != nil {
 		return nil, &Failed{What: "git diff-tree printed what it does not print", Err: err}
-	}
-	return paths, nil
-}
-
-// parseNames reads NUL-ended paths of a tree and answers them in their order, each once.
-func parseNames(out []byte) ([]string, error) {
-	recs, err := records(out)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(recs))
-	seen := make(map[string]bool, len(recs))
-	for _, r := range recs {
-		p := string(r)
-		if err := checkTreePath(p); err != nil {
-			return nil, err
-		}
-		if !seen[p] {
-			seen[p] = true
-			paths = append(paths, p)
-		}
 	}
 	return paths, nil
 }

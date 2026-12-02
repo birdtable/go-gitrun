@@ -95,32 +95,14 @@ func (g *Git) Changed(ctx context.Context, root, base, head string) ([]string, e
 	if err != nil {
 		return nil, s.lacking(ctx, "git diff-tree failed", err)
 	}
-	paths, err := parseChanged(out)
+	paths, twice, err := treePaths(out)
+	if err == nil && twice != "" {
+		err = fmt.Errorf("%q is printed twice", clip(twice))
+	}
 	if err != nil {
 		return nil, &Failed{What: "git diff-tree printed what it does not print", Err: err}
 	}
-	return paths, nil
-}
-
-// parseChanged reads NUL-ended paths of a tree, each once, and answers them sorted.
-func parseChanged(out []byte) ([]string, error) {
-	recs, err := records(out)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(recs))
-	for _, r := range recs {
-		if err := checkTreePath(string(r)); err != nil {
-			return nil, err
-		}
-		paths = append(paths, string(r))
-	}
 	slices.Sort(paths)
-	for i := 1; i < len(paths); i++ {
-		if paths[i] == paths[i-1] {
-			return nil, fmt.Errorf("%q is printed twice", clip(paths[i]))
-		}
-	}
 	return paths, nil
 }
 

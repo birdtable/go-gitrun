@@ -154,6 +154,30 @@ func records(out []byte) ([][]byte, error) {
 	return bytes.Split(out[:len(out)-1], []byte{0}), nil
 }
 
+// treePaths reads NUL-ended paths of a tree, each one checkTreePath takes, and answers them in the
+// order printed, each once, and the least path printed twice, or "" for none.
+func treePaths(out []byte) (paths []string, twice string, err error) {
+	recs, err := records(out)
+	if err != nil {
+		return nil, "", err
+	}
+	paths = make([]string, 0, len(recs))
+	seen := make(map[string]bool, len(recs))
+	for _, r := range recs {
+		p := string(r)
+		if err := checkTreePath(p); err != nil {
+			return nil, "", err
+		}
+		if !seen[p] {
+			seen[p] = true
+			paths = append(paths, p)
+		} else if twice == "" || p < twice {
+			twice = p
+		}
+	}
+	return paths, twice, nil
+}
+
 // fileOf reads the fields every listing shares, a mode, an object name and a size, and answers the
 // entry when the mode is a regular file's, a link's (120000) or a submodule's (160000), the link
 // and the submodule marked so. Only a submodule's size is "-", and its entry's size is 0. width is
