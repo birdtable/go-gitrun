@@ -6,34 +6,44 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 )
 
-// TestMain lets the test binary stand in for a tier's members: run with one argument,
-// members:<what>, it does that and exits, so cpu's tests hand hatch a command whose CPU and wall
-// time they know.
+// TestMain lets the test binary stand in for a tier's members: run with members:<what> first, and
+// what's own arguments after it, it does that and exits, so cpu's tests hand hatch a command whose
+// CPU and wall time they know.
 func TestMain(m *testing.M) {
-	if len(os.Args) == 2 && strings.HasPrefix(os.Args[1], "members:") {
-		os.Exit(standIn(strings.TrimPrefix(os.Args[1], "members:")))
+	if len(os.Args) >= 2 && strings.HasPrefix(os.Args[1], "members:") {
+		os.Exit(standIn(strings.TrimPrefix(os.Args[1], "members:"), os.Args[2:]))
 	}
 	os.Exit(m.Run())
 }
 
-// standIn is the members a test names: ok exits 0, fail 1, spin uses 3 s of wall time on four CPUs, and sleep
-// waits 3 s of wall time using next to none.
-func standIn(what string) int {
+// The over-the-limit test holds spin to a CPU row of spinLimit seconds. spin burns until its burns'
+// own CPU time is over spinTarget, twice the row, so a loaded host that slows the burns still sees the
+// row passed; maxBurns bounds it, as a count of burns, where a host starves them for good.
+const (
+	spinLimit  = 1
+	spinTarget = 2 * spinLimit * time.Second
+	maxBurns   = 120
+)
+
+// standIn is the members a test names: ok exits 0, fail 1, burn spins four CPUs for half a second of
+// wall time, spin runs the burns it names as spin says and writes their CPU time to the file it names,
+// and sleep waits 3 s of wall time using next to none.
+func standIn(what string, args []string) int {
 	switch what {
 	case "ok":
 		return 0
 	case "fail":
 		return 1
-	case "spin":
-		// Four at once, so a loaded host that gives each a fifth of a CPU still sees 2.4 s used.
+	case "burn":
 		var wg sync.WaitGroup
-		end := time.Now().Add(3 * time.Second)
+		end := time.Now().Add(500 * time.Millisecond)
 		for range 4 {
 			wg.Go(func() {
 				for time.Now().Before(end) {
@@ -42,11 +52,44 @@ func standIn(what string) int {
 		}
 		wg.Wait()
 		return 0
+	case "spin":
+		if len(args) != 2 {
+			return 2
+		}
+		return spin(args[0], args[1])
 	case "sleep":
 		time.Sleep(3 * time.Second) //nolint:forbidigo // tests.isolation.6: no wait on a signal here; wall time passing with no CPU spent is what the stand-in is for
 		return 0
 	}
 	return 2
+}
+
+// spin runs the stand-in burn, each run a child of its own that it waits for, until the burns' CPU
+// time is over spinTarget or maxBurns have run, and writes that time to file in nanoseconds. The time
+// is the burns' own, user plus system, as the system gives it at each child's exit, and never hatch's
+// reading of the tree, which is what the test holds to the row: a host that starves the burns then
+// shows as burns within the row, and never as a tree that passed under it. burn must name the stand-in
+// burn, and the command line takes the constant, never the argument's own text.
+func spin(file, burn string) int {
+	if burn != "burn" {
+		return 2
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return 2
+	}
+	var used time.Duration
+	for n := 0; n < maxBurns && used <= spinTarget; n++ {
+		c := command(context.Background(), nil, self, "members:burn")
+		if c.Run() != nil {
+			return 2
+		}
+		used += c.ProcessState.UserTime() + c.ProcessState.SystemTime()
+	}
+	if os.WriteFile(file, []byte(strconv.FormatInt(used.Nanoseconds(), 10)), 0o600) != nil {
+		return 2
+	}
+	return 0
 }
 
 // cpuBudgets writes a budgets.yaml for the darwin-arm64 host with pre-commit's wall row at wall
@@ -64,15 +107,15 @@ func cpuBudgets(t *testing.T, wall, cpu int) string {
 	return f
 }
 
-// cpuBudgeter is testBudgeter whose members are the test binary standing in as what.
-func cpuBudgeter(t *testing.T, host string, hosted bool, budgets, what string) (*budgeter, fmt.Stringer, fmt.Stringer) {
+// cpuBudgeter is testBudgeter whose members are the test binary standing in as what, given args.
+func cpuBudgeter(t *testing.T, host string, hosted bool, budgets, what string, args ...string) (*budgeter, fmt.Stringer, fmt.Stringer) {
 	t.Helper()
 	b, out, errs := testBudgeter(t, host, hosted, budgets)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	b.members = func(string) []string { return []string{self, "members:" + what} }
+	b.members = func(string) []string { return append([]string{self, "members:" + what}, args...) }
 	return b, out, errs
 }
 
@@ -112,22 +155,41 @@ func TestBudgetCPUJudgesTheMembersCPUTime(t *testing.T) {
 
 // What it costs when this fails: a pre-commit that spent more CPU than its limit passes on a quiet
 // host. Above the CPU count hatch calls the time void and the tier is its members' result, so there a
-// pass must say so.
+// pass must say so. The burns' own CPU time decides whether the row was passed at all: burns a loaded
+// host starved to within the row make the run void, said in the test's log, and never a pass under
+// the budget that the test takes for hatch's.
 func TestBudgetCPUOverTheLimitIsRedOrVoidAtLoad(t *testing.T) {
 	t.Parallel()
-	b, out, errs := cpuBudgeter(t, "darwin-arm64", false, cpuBudgets(t, 100, 1), "spin")
+	overTheLimit(t, "burn")
+}
+
+// overTheLimit runs spin, with burn as its burns, as members held to a CPU row of spinLimit, and judges
+// the run by the burns' own CPU time: within the row it is void, and over it red, or void by hatch.
+func overTheLimit(t *testing.T, burn string) {
+	t.Helper()
+	burned := filepath.Join(t.TempDir(), "burned")
+	b, out, errs := cpuBudgeter(t, "darwin-arm64", false, cpuBudgets(t, 100, spinLimit), "spin", burned, burn)
 	err := b.run(context.Background(), []string{"pre-commit", "cpu"})
+	if err != nil && !errors.Is(err, errRed) {
+		t.Fatalf("cpu is %v, and want red, or a pass that says why: %s%s", err, out, errs)
+	}
+	data, readErr := os.ReadFile(burned)
+	ns, parseErr := strconv.ParseInt(string(data), 10, 64)
+	if readErr != nil || parseErr != nil {
+		t.Fatalf("spin wrote no CPU time to %s (%v, %v); cpu is %v: %s%s", burned, readErr, parseErr, err, out, errs)
+	}
+	used := time.Duration(ns)
+	if used <= spinLimit*time.Second {
+		t.Logf("void: the burns got %v of CPU, within the row of %d s, after spin's bound of %d burns: the host starved them, so the budget is not judged: %s%s", used, spinLimit, maxBurns, out, errs)
+		return
+	}
 	switch {
 	case errors.Is(err, errRed):
 		if !strings.Contains(errs.String(), "over its CPU budget") || !strings.Contains(errs.String(), fmt.Sprintf(cpuNote, "pre-commit")) {
 			t.Errorf("a red cpu printed %q, and want hatch's red and the gate's note", errs)
 		}
-	case err == nil:
-		if !strings.Contains(out.String()+errs.String(), "time void") {
-			t.Errorf("3 s of CPU against a limit of 1 passed, and said no load voided it: %s%s", out, errs)
-		}
-	default:
-		t.Errorf("cpu is %v, and want red, or void at load: %s%s", err, out, errs)
+	case !strings.Contains(out.String()+errs.String(), "time void"):
+		t.Errorf("burns of %v of CPU against a row of %d s passed, and said no load voided it: %s%s", used, spinLimit, out, errs)
 	}
 }
 
