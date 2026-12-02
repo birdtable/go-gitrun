@@ -84,11 +84,18 @@ func TestMergeTreeAnswersCleanOrItsConflicts(t *testing.T) {
 }
 
 // hostMergeTree is what the host's git merge-tree --write-tree prints for HEAD and ahead, the tree
-// on its first line: exit 0 for a clean merge and 1 for one with conflicts. It runs as hostGit
-// does, past gitrun, since a caller's Verb of merge-tree is refused.
+// on its first line: exit 0 for a clean merge and 1 for one with conflicts. It is handed the two
+// commits' full names, as MergeTree hands them, since a conflicted file's markers name the commits
+// as merge-tree was given them, and so its tree does. It runs as hostGit does, past gitrun, since
+// a caller's Verb of merge-tree is refused.
 func hostMergeTree(t *testing.T, repo string) string {
 	t.Helper()
-	c := proc.Cmd{Path: gittest.GitPath(t), Args: []string{"merge-tree", "--write-tree", "--name-only", "HEAD", "ahead"}, Dir: repo, Env: gittest.Git(t.TempDir()), Timeout: time.Minute, MaxOutput: maxListing, Drain: drain}
+	ends := strings.Fields(hostGit(t, repo, "rev-parse", "HEAD^{commit}", "ahead^{commit}"))
+	if len(ends) != 2 {
+		t.Fatalf("rev-parse of HEAD and ahead: %q", ends)
+	}
+	args := append([]string{"merge-tree", "--write-tree", "--name-only", "--end-of-options"}, ends...)
+	c := proc.Cmd{Path: gittest.GitPath(t), Args: args, Dir: repo, Env: gittest.Git(t.TempDir()), Timeout: time.Minute, MaxOutput: maxListing, Drain: drain}
 	res, err := proc.Run(t.Context(), c)
 	if err != nil || res.Code != 0 && res.Code != 1 {
 		t.Fatalf("the host's merge-tree: %v, exit %d: %s", err, res.Code, res.Stderr)
