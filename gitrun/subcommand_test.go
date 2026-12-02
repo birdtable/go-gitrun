@@ -16,22 +16,24 @@ import (
 	"github.com/birdtable/go-testkit/fake"
 )
 
-// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree and
-// blame, under Writes and with Transports where they take it, are ErrUnknownVerb and start
+// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree, blame
+// and merge-tree, under Writes and with Transports where they take it, are ErrUnknownVerb and start
 // nothing out of the form each runs in, or with an option refused for it: clone with -c, -u,
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
 // worktree but add or move, or a path out of a Path slot after --; diff-tree and blame but as
 // gitrun's closed verbs, argument for argument, the patch and changes reads' each one word off;
-// Transports on cat-file. Each form runs.
+// merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
+// off; Transports on cat-file. Each form runs.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
 // caller's verb's choosing for the remote's end; clone -c sets a hook or a filter in the repository
 // it makes before its checkout; clone --recurse-submodules clones and checks out what a remote's
 // .gitmodules names; merge without --ff-only, or with a strategy, merges content through the
 // repository's merge driver; worktree remove deletes a work tree; diff-tree or blame with
-// --textconv or --ext-diff runs the repository's diff program.
+// --textconv or --ext-diff runs the repository's diff program; a caller's merge-tree runs the merge
+// driver the repository's configuration defines, with no read before it to refuse one.
 func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 	t.Parallel()
 	text := NewKind("text", func(string) error { return nil }, nil)
@@ -119,6 +121,13 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"blame's verb but a Path slot":     verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), path)...),
 		"blame's verb but another kind":    verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(NewKind("path of a tree", checkTreePath, nil)))...),
 		"a Transports cat-file":            {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
+		"merge-tree":                       verb(Word("merge-tree"), Word("--write-tree"), Word("HEAD"), Word("HEAD")),
+		"merge-tree, gitrun's own Args":    verb(verbMergeTree().Args...),
+		"merge-tree, gitrun's own but -z": func() Verb {
+			v := verbMergeTree()
+			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("-z") })
+			return v
+		}(),
 	}
 	// each patch and changes read's closed verb one word off: each word dropped, cut short, with =
 	// or negated, and --textconv added
@@ -271,6 +280,33 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 		onlyNotHeld(t, "merge --ff-only, autoStash", mark, notHeld, err)
 		if err == nil {
 			t.Error("merge --ff-only over a change in the way, autoStash: <nil>, want it to fail with no stash")
+		}
+	})
+
+	t.Run("merge-tree, gitrun's own verb, and MergeTree", func(t *testing.T) {
+		t.Parallel()
+		for _, named := range []bool{false, true} {
+			repo, _, home, mark := everyKey(t)
+			if named {
+				appendConfig(t, repo, fmt.Sprintf("[hook \"probe\"]\n\tcommand = %s\n\tevent = post-checkout\n", slash(markProgram(t, filepath.Dir(mark), mark, "hook.probe.command"))))
+			}
+			g := newGit(t, git, &runs{}, WithHome(home))
+			s, err := g.open(t.Context(), repo, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			head := value(t, OID(), strings.TrimSpace(hostGit(t, repo, "rev-parse", "HEAD")))
+			ahead := value(t, OID(), strings.TrimSpace(hostGit(t, repo, "rev-parse", "ahead")))
+			_, err = s.withHooks(t.Context(), verbMergeTree(), Input{}, head, ahead)
+			onlyNotHeld(t, fmt.Sprintf("merge-tree, a named hook %t", named), mark, nil, err)
+			if err != nil {
+				t.Errorf("merge-tree, a named hook %t: %v, want the run", named, err)
+			}
+			_, err = g.MergeTree(t.Context(), repo, "HEAD", "ahead")
+			onlyNotHeld(t, fmt.Sprintf("MergeTree, a named hook %t", named), mark, nil, err)
+			if _, ok := errors.AsType[*NotReady](err); !ok {
+				t.Errorf("MergeTree, a named hook %t: %v, want a *NotReady for the driver and filters the repository defines", named, err)
+			}
 		}
 	})
 

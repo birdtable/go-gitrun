@@ -39,11 +39,8 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	for _, s := range set {
-		row, _ := programUse(s.Key)
-		if (s.Scope == "local" || s.Scope == "worktree") && (row.key == "filter.<driver>.clean" || row.key == "filter.<driver>.process") {
-			return Status{}, &NotReady{Reason: FilterConfig, Found: s.Key}
-		}
+	if err := definedHere(set, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+		return Status{}, err
 	}
 	sess, err := g.open(ctx, root, true)
 	if err != nil {

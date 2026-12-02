@@ -369,7 +369,7 @@ func result(ctx context.Context, wait time.Duration, res proc.Result, err error)
 		return nil, err
 	}
 	if res.Code != 0 {
-		return nil, &Exited{Code: res.Code, Stderr: res.Stderr}
+		return nil, &Exited{Code: res.Code, Stderr: res.Stderr, stdout: res.Stdout}
 	}
 	return res.Stdout, nil
 }

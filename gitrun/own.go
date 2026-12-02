@@ -234,3 +234,24 @@ func verbChanges() Verb {
 func verbTypes() Verb {
 	return Verb{Name: "object-types", Args: words("cat-file", "--batch-check=%(objectname) %(objecttype)"), Max: maxListing, Objects: true, Stdin: true}
 }
+
+// verbMergeTree merges two commits as git merge would, in the object store alone: it writes the
+// merged tree and its blobs, prints the tree's name, then, for a merge with conflicts, each
+// conflicted path once, every one NUL-ended and none quoted, and no message (--no-messages). It
+// moves no ref and writes no index or work tree. merge-tree is off the read list, since it writes
+// objects and runs the merge driver an attribute names, and the filters under merge.renormalize, so
+// it runs only as this own Writes verb (ownWrite), after MergeTree's read refuses a driver or filter
+// of the repository's own configuration, with an empty hooks folder of its own (withHooks). It
+// fires no hook event, so it is noHook: it runs without the hook read, on every git Ready passes.
+// It exits 0 for a clean merge and 1 for one with conflicts.
+func verbMergeTree() Verb {
+	return Verb{
+		Name:    "merge-tree",
+		Args:    append(words("merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "--end-of-options"), Slot(OID()), Slot(OID())),
+		Max:     maxListing,
+		Objects: true,
+		Writes:  true,
+		noHook:  true,
+		own:     true,
+	}
+}
