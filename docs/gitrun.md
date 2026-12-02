@@ -36,8 +36,9 @@ that checks a signature, `%G` in rev-list's or `%(signature` or `%(*signature` i
 or a slot's fixed text, and a value that writes one with its slot's fixed text is ErrValue. config is not on the list: git takes its action
 anywhere among its arguments, so `config -z a.b c --get` sets `a.b`, and no check of where its
 options stand tells a read from a write. A caller's config needs Writes; gitrun's own
-four config reads, the promisor read, Who's identity read, Programs' read of the program keys and
-RemoteURL's read of the remotes' urls, run without it as closed config verbs, each matched word
+five config reads, the promisor read, Who's identity read, Programs' read of the program keys,
+RemoteURL's read of the remotes' urls and HookKeys' read of a file's hook and include keys, run
+without it as closed config verbs, each matched word
 for word, as do Worktrees' `worktree list --porcelain -z`, the diff-tree of Changed, Patch,
 CommitPatch and Changes, and Blame's blame
 (the readers, below). A caller's own Run of one of
@@ -336,6 +337,7 @@ answers either all of it or an error and nothing:
 | merge-tree --write-tree --name-only --no-messages -z | `Merge`, MergeTree's | the merged tree's object name, of the commits' length, NUL-ended; then, for exit 1 alone, each conflicted path NUL-ended, a path as above, none twice; a clean merge (exit 0) prints no path |
 | blame --line-porcelain | `[]Line`, Blame's | each line's header of the commit, its number in that commit and in the file, and a count or none; one object name length; numbers of digits, the final ones from 1 with none skipped; a `filename` header, C-quoted or not, a path as above, once for each commit; the text after its tab, as stored |
 | worktree list --porcelain -z | `[]Worktree`, Worktrees' | each record ended by an empty field; a field git prints and no other: `worktree`, an absolute, clean path, `HEAD` of one object name length, `branch` in UTF-8 with no control character, `bare`, `detached`, `locked` and `prunable` with a reason or none |
+| config -z --no-includes --name-only --file - --get-regexp for `^(hook\|include\|includeif)\.` | `[]string`, HookKeys' | each key NUL-ended, UTF-8, with no control character, of the hook, include or includeif section and a variable past it; a file that sets none (exit 1, nothing on stderr) an empty list |
 | config -z --get-regexp for `^remote\..+\.url$` | a url, RemoteURL's | only keys of that form; the first url of the name asked for, UTF-8, with no user name or password, and its control characters and escape sequences taken out |
 
 A path any of them answers is relative and slash-separated, UTF-8, at most 4096 bytes, with no
@@ -360,6 +362,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `Tags(root)` | for-each-ref refs/tags/ | each tag with the commit it names, through tag objects |
 | `Who(root)` | config -z --get-regexp, word for word | user.name and user.email; one missing is NotReady, NoIdentity |
 | `Programs(root)` | config --list --show-scope -z, word for word | each key of the configuration git reads at root that a row of "Every key whose value git runs" names, in git's order: the scope git read it from (system, global, local or worktree; one behind include.path is the including scope's), the key as git prints it, the value cleaned as Who's is, and the row's Use; no row of the command scope, which holds gitrun's own pins; an extraHeader's and a credential key's value is `""`; a url, http or credential key's subsection, and a proxy's, a remote's url and pushurl and a url key's value, have no user or password; a read with no local row is a `*NotReady`, NoRepository; no other key, so no other value, is answered |
+| `HookKeys(path)` | a read of the file, then config -z --no-includes --name-only --file - --get-regexp `^(hook\|include\|includeif)\.`, word for word, the file's bytes on stdin, in an empty folder made for the run | each key of the file that names a hook git runs or brings in another file, in the file's order, once each time the file sets it: hook.<name>.<variable>, include.<variable> and includeif.<condition>.<variable>; no include is followed, so a file holding one cannot be read whole by it; the file is read as a regular file of at most 64 KiB reached through no link at its name, and its path never reaches git; a missing file is a `*fs.PathError` matching fs.ErrNotExist |
 | `Merging(root)` | rev-parse --git-path MERGE_HEAD, then a read of that file | the commits of a merge in progress, each resolved; never a rev named MERGE_HEAD |
 | `WorkObjects(root, paths)` | hash-object --no-filters --stdin-paths, no -w | each work-tree file's object name as its bytes are, `""` for a path that is no regular file reached through no link |
 | `Changed(root, base, head)` | merge-base --all, then diff-tree -r --name-only --no-renames -z --no-ext-diff --no-textconv | the paths that differ between the one merge base of base and head and head, as git diff --name-only base...head names them with renames off: a rename as both its paths; none or many bases is a `*NoBase` |
@@ -372,7 +375,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `RemoteURL(root, name)` | config -z --get-regexp `^remote\..+\.url$`, word for word | the url of the remote name as its first remote.<name>.url sets it, with no user name or password: the url configured, which url.<base>.insteadOf does not rewrite, as git remote get-url's would be; a remote named only in .git/remotes or .git/branches is not read; none is a `*fs.PathError` matching fs.ErrNotExist; the name never enters git's argv |
 | `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
 
-Every method but Who, Programs, Merging's read of the file, WorkObjects, Status, Worktrees and RemoteURL reads objects, so it runs only on a
+Every method but Who, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees and RemoteURL reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
 `*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
 status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
@@ -530,6 +533,9 @@ its error.
 | diff-tree and blame run only as the readers' closed verbs, Changed's, Patch's, CommitPatch's, Changes' and Blame's | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |
 | merge-tree runs only as MergeTree's own Writes verb: a caller's, in any words and in MergeTree's own, and MergeTree's words without `-z`, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any merge-tree verb | `merge-tree, gitrun's own Args, Writes true: <nil>, want ErrUnknownVerb` |
 | MergeTree runs no merge driver or filter the repository's own configuration defines, local, behind an [include] or in a worktree's config.worktree: NotReady, and merge-tree never starts | TestMergeTreeRefusesADriverOrFilterTheRepositoryDefines | MergeTree's definedHere call drops `"merge.<driver>.driver"` | `a local merge driver: the repository's program ran` |
+| HookKeys reads the file through no link at its name: a link is a `*Failed`, and git never starts | TestHookKeysNamesEachHookKeyOfTheFile | readConfigFile reads with os.ReadFile, which follows a link | `HookKeys of a link: ["hook.a.command"], <nil>, ran ["config-hook-keys"], want a *Failed and nothing run` |
+| HookKeys answers no key holding a control character, an escape sequence among them | TestHookKeysNamesEachHookKeyOfTheFile | parseHookKeys drops its control-character case | `HookKeys of a key holding an escape sequence: ["hook.a\x1b[31mb.command"], <nil>, want a *Failed` |
+| HookKeys' config read runs without Writes only word for word: one word off, or `--includes`, is ErrUnknownVerb | TestAVerbThatCanWriteRunsOnlyWithWrites | isClosed takes any config verb whose first three words are HookKeys' | `"config -z --no-includes --file - --get-regexp ^(hook\|include\|includeif)\\." without Writes: <nil>, want ErrUnknownVerb` |
 | merge `--ff-only` applies no stash merge.autoStash makes | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--no-autostash` after merge | `merge --ff-only, autoStash: the program of "merge.probe.driver" ran` |
 | clone copies no template's config | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | no `--template=` after clone | `a Transports clone: git was run with [...]` and `fatal: transport 'probe' not allowed` |
 | every Transports verb runs with `--upload-pack=git-upload-pack` | TestNoProgramTheRepositoryNamesRunsForANewSubcommand, TestTheArgvIsThePrefixThenTheVerb | the pin added for fetch alone | `ls-remote by url: the program of "remote.origin.uploadpack" ran` |
