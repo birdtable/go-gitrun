@@ -16,8 +16,8 @@ import (
 	"github.com/birdtable/go-testkit/fake"
 )
 
-// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree, blame
-// and merge-tree, under Writes and with Transports where they take it, are ErrUnknownVerb and start
+// TestASubcommandOutOfItsFormStartsNothing: clone, ls-remote, worktree, merge, diff-tree, blame,
+// merge-tree and stash, under Writes and with Transports where they take it, are ErrUnknownVerb and start
 // nothing out of the form each runs in, or with an option refused for it: clone with -c, -u,
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; ls-remote with --upload-pack or --exec; merge
@@ -26,7 +26,8 @@ import (
 // after --; diff-tree and blame but as
 // gitrun's closed verbs, argument for argument, the patch and changes reads' each one word off;
 // merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
-// off; Transports on cat-file. Each form runs.
+// off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off;
+// Transports on cat-file. Each form runs.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
 // caller's verb's choosing for the remote's end; clone -c sets a hook or a filter in the repository
@@ -34,7 +35,8 @@ import (
 // .gitmodules names; merge without --ff-only, or with a strategy, merges content through the
 // repository's merge driver; worktree remove deletes a work tree; diff-tree or blame with
 // --textconv or --ext-diff runs the repository's diff program; a caller's merge-tree runs the merge
-// driver the repository's configuration defines, with no read before it to refuse one.
+// driver the repository's configuration defines, with no read before it to refuse one; a caller's
+// stash runs a submodule's clean filter, or moves refs/stash.
 func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 	t.Parallel()
 	text := NewKind("text", func(string) error { return nil }, nil)
@@ -128,6 +130,15 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"merge-tree, gitrun's own but -z": func() Verb {
 			v := verbMergeTree()
 			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("-z") })
+			return v
+		}(),
+		"stash":                    verb(Word("stash")),
+		"stash create":             verb(Word("stash"), Word("create")),
+		"stash push":               verb(Word("stash"), Word("push")),
+		"stash, gitrun's own Args": verb(verbSnapshot().Args...),
+		"stash, gitrun's own but -c": func() Verb {
+			v := verbSnapshot()
+			v.Args = slices.Clone(v.Args[2:])
 			return v
 		}(),
 	}

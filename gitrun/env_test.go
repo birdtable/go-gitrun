@@ -3,6 +3,7 @@ package gitrun
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/birdtable/go-testkit/fake"
 
 	"github.com/birdtable/go-gitrun/gitenv"
+	"github.com/birdtable/go-gitrun/gitenv/gittest"
 	"github.com/birdtable/go-proc/proc"
 )
 
@@ -114,4 +116,28 @@ func envDiff(got, want []string) string {
 	slices.Sort(extra)
 	slices.Sort(changed)
 	return fmt.Sprintf("missing %q, extra %q, changed %q (%d entries, want %d)", missing, extra, changed, len(got), len(want))
+}
+
+// TestSnapshotsIdentityIsNoneTheProcessSets: with GIT_AUTHOR_* and GIT_COMMITTER_* set in the
+// process, and author.*, committer.* and user.* in the repository's own configuration, Snapshot's
+// commit and its index commit are gitrun <gitrun@invalid>'s.
+//
+// What it costs when this fails: a commit gitrun makes carries the name and email of whoever runs
+// the caller, or one the repository chose.
+func TestSnapshotsIdentityIsNoneTheProcessSets(t *testing.T) {
+	// serial: t.Setenv, which the identity variables of the process under test are
+	for _, name := range []string{"GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"} {
+		t.Setenv(name, "process")
+	}
+	for _, name := range []string{"GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"} {
+		t.Setenv(name, "process@example.invalid")
+	}
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, repo, identityConfig)
+	writeFile(t, filepath.Join(repo, "a.txt"), "b\n", 0o600)
+	id, err := newGit(t, gittest.GitPath(t), &runs{}).Snapshot(t.Context(), repo)
+	if err != nil || id == "" {
+		t.Fatalf("Snapshot: %q, %v, want a commit", id, err)
+	}
+	gitrunsOwn(t, repo, id, id+"^2")
 }

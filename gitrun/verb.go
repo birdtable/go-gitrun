@@ -26,7 +26,7 @@ import (
 //   - the subcommand is a Word, one of init, fetch, clone, ls-remote, config, version, rev-parse,
 //     rev-list, merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree,
 //     update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge, diff-tree,
-//     blame and merge-tree: git's own commands, which no alias and no git-<name> program on a search path can stand in
+//     blame, merge-tree and stash: git's own commands, which no alias and no git-<name> program on a search path can stand in
 //     for;
 //   - without Writes, the subcommand is one that writes nothing and runs no program: version,
 //     rev-parse, rev-list (without --output or --show-signature), merge-base, ls-tree, ls-files
@@ -38,7 +38,8 @@ import (
 //     config reads, worktree list, and diff-tree's and blame's reads) run without it, each matched
 //     argument for argument;
 //   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without, and
-//     merge-tree only as gitrun's own Writes verb, MergeTree's, so no caller's Verb of it runs; a
+//     merge-tree and stash only as gitrun's own Writes verbs, MergeTree's and Snapshot's, so no
+//     caller's Verb of either runs; a
 //     worktree's next word is add or move, and it ends in its only --, then a Path slot and at most
 //     one more argument for add, or two Path slots for move; a merge's next word is --ff-only, so
 //     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
@@ -91,6 +92,9 @@ type Verb struct {
 	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites); a
 	// caller's Verb never has it.
 	own bool
+	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
+	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
+	ident bool
 	// NoAccount is a verb that reads no configuration of the account's: GIT_CONFIG_GLOBAL is the
 	// null device. NoHome is one run with Input.Home, an empty folder, as its home (gitenv.NoHome),
 	// so curl reads no .netrc either.
@@ -193,7 +197,7 @@ func subcommands() []string {
 		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
 		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
 		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
-		"merge-tree",
+		"merge-tree", "stash",
 	}
 }
 
@@ -299,7 +303,7 @@ func form(v Verb, i int) string {
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
 	case ownWrite(v):
-	case sub == "merge-tree":
+	case sub == "merge-tree", sub == "stash":
 		if !ownWrite(v) {
 			return sub + " runs only as gitrun's own Writes verb, after the read that refuses a program the repository defines for it"
 		}
@@ -360,9 +364,13 @@ func closed() [][]Arg {
 
 // ownWrites is the Args of gitrun's own Writes verbs in a form no caller's Verb runs, with Writes or
 // without: merge-tree's, which runs a merge driver or a filter of the repository's configuration
-// that only MergeTree's read before the run refuses, and worktree remove's, which only
-// RemoveWorktree's read before the run holds to a linked work tree.
-func ownWrites() [][]Arg { return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args} }
+// that only MergeTree's read before the run refuses, worktree remove's, which only
+// RemoveWorktree's read before the run holds to a linked work tree, and stash create's, which runs
+// a filter of the repository's configuration and git status in a submodule that only Snapshot's
+// read before the run refuses.
+func ownWrites() [][]Arg {
+	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args}
+}
 
 // ownWrite is whether v is one of ownWrites as gitrun makes it: its own mark, which no caller's
 // Verb has, Writes, and its Args, argument for argument.

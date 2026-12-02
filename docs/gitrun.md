@@ -13,8 +13,8 @@ A Verb without Writes runs only a subcommand that, with the options the table na
 writes nothing and runs no hook. This is a list of what is allowed, not of what is refused: every
 other subcommand on gitrun's list (init, fetch, clone, ls-remote, config, hash-object, read-tree,
 update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge) needs Writes,
-diff-tree and blame run only as gitrun's own closed verbs, merge-tree only as gitrun's own
-Writes verb, MergeTree's, and worktree remove only as RemoveWorktree's, so one gitrun's list gains is held to
+diff-tree and blame run only as gitrun's own closed verbs, merge-tree and stash only as gitrun's own
+Writes verbs, MergeTree's and Snapshot's, and worktree remove only as RemoveWorktree's, so one gitrun's list gains is held to
 Writes until it is shown to read ([How a subcommand joins the list](#how-a-subcommand-joins-the-list)).
 
 | Subcommand | Why it writes nothing without Writes |
@@ -90,7 +90,9 @@ On every verb, with or without Writes:
     Changes' and Blame's, word for word and slot kind for slot kind, with Writes or without;
   - merge-tree runs only as MergeTree's own Writes verb, word for word, marked as gitrun's own,
     which no caller's Verb can be: a caller's merge-tree, with Writes or without and in MergeTree's
-    words among them, is refused.
+    words among them, is refused;
+  - stash runs only as Snapshot's own Writes verb, `stash create` word for word, the same way: a
+    caller's stash, in Snapshot's words among them, is refused.
 
 A checkout, worktree add's, merge --ff-only's and clone's, writes the work tree through the filters
 the repository's attributes and configuration name (`filter.<driver>.clean`, `.smudge` and
@@ -241,6 +243,7 @@ The subcommands that joined under these rules:
 | diff-tree | Changed's, Patch's, CommitPatch's and Changes' closed verbs alone | Changed's `--name-only --no-renames --no-ext-diff --no-textconv`, two object names; Patch's `-r -p -M` and the patch guard `--text --no-ext-diff --no-textconv --no-color --src-prefix=a/ --dst-prefix=b/ --ignore-submodules=none --unified=0`, two object names; CommitPatch's `-r -p --root --diff-merges=first-parent --no-commit-id --no-renames` and the patch guard, one object name; Changes' `--stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv`, full commit names on stdin alone, each checked as a commit's first |
 | blame | Blame's closed verb alone | `--line-porcelain --no-textconv --ignore-revs-file=`, an object name and a tree's path |
 | merge-tree | MergeTree's own Writes verb alone, with an empty hooks folder | `--write-tree --name-only --no-messages -z --end-of-options`, two commits' object names; after Programs' read finds no `merge.<driver>.driver` and no clean, smudge or process filter of the local or worktree scope |
+| stash | Snapshot's own Writes verb alone, with an empty hooks folder and the hook read | `-c user.name=gitrun -c user.email=gitrun@invalid -c commit.gpgSign=false stash create`, and argv's author and committer pins; after Programs' read finds no clean or process filter of the local or worktree scope, and the index no checked-out submodule |
 
 worktree add, merge `--ff-only` and clone each check out a tree, through filters gitrun does not
 hold: the caller's Programs read comes first (under One set of rules).
@@ -338,6 +341,7 @@ answers either all of it or an error and nothing:
 | diff-tree -p, Patch's and CommitPatch's | `[]byte` | nothing, or a file's `diff --git ` header first and its last line ended; the lines between are the files' |
 | diff-tree --stdin -z --raw --always | `[]CommitChanges`, Changes' | each commit asked for, in the order asked, once, and no other; each change a colon, two modes of a file, a link or a submodule or `000000`, two object names of the commits' length, all zeros on the side whose mode is `000000`, and a status A, D, M or T whose sides match it; a path as above after each |
 | merge-tree --write-tree --name-only --no-messages -z | `Merge`, MergeTree's | the merged tree's object name, of the commits' length, NUL-ended; then, for exit 1 alone, each conflicted path NUL-ended, a path as above, none twice; a clean merge (exit 0) prints no path |
+| stash create | `string`, Snapshot's | nothing, or one object name and its newline |
 | blame --line-porcelain | `[]Line`, Blame's | each line's header of the commit, its number in that commit and in the file, and a count or none; one object name length; numbers of digits, the final ones from 1 with none skipped; a `filename` header, C-quoted or not, a path as above, once for each commit; the text after its tab, as stored |
 | worktree list --porcelain -z | `[]Worktree`, Worktrees' | each record ended by an empty field; a field git prints and no other: `worktree`, an absolute, clean path, `HEAD` of one object name length, `branch` in UTF-8 with no control character, `bare`, `detached`, `locked` and `prunable` with a reason or none |
 | config -z --no-includes --name-only --file - --get-regexp for `^(hook\|include\|includeif)\.` | `[]string`, HookKeys' | each key NUL-ended, UTF-8, with no control character, of the hook, include or includeif section and a variable past it; a file that sets none (exit 1, nothing on stderr) an empty list |
@@ -378,6 +382,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `Changes(root, commits)` | cat-file --batch-check of the names, then diff-tree --stdin -r -z --raw --no-renames --root --diff-merges=first-parent --always --no-ext-diff --no-textconv, the names on stdin | for each commit, in the order given, each file it adds, deletes or changes against its first parent: status, both modes, both objects and the path; each of commits is a full object name of a commit by that name, or ErrBadRev and diff-tree never starts, since diff-tree reads a line of stdin as a commit and its parents |
 | `Blame(root, rev, path)` | the listing, then blame --line-porcelain --no-textconv --ignore-revs-file= `<commit>` -- `<path>` | each line of the file at rev with the commit that last changed it, its path there and its numbers; blame's textconv, which it runs by default, is off, and no blame.ignoreRevsFile is read; a link, a submodule or a path the listing lacks matches fs.ErrNotExist |
 | `MergeTree(root, into, commit)` | config --list (Programs), then merge-tree --write-tree --name-only --no-messages -z, two commits' object names, with an empty hooks folder | the merge of commit into into in the object store alone: the merged tree, Clean, and each conflicted path once; no ref, index or work file moves; a merge driver or a clean, smudge or process filter of the repository's own configuration is a `*NotReady`, MergeDriverConfig or FilterConfig, and merge-tree never starts; two commits with no common history are a `*Failed` |
+| `Snapshot(root)` | config --list (Programs), rev-parse --is-inside-work-tree --show-prefix, the index's ls-files, then `-c user.name=gitrun -c user.email=gitrun@invalid -c commit.gpgSign=false stash create`, with an empty hooks folder | the full name of a commit of the tracked work tree over HEAD, the index's commit its second parent, or `""` when neither differs from HEAD; no ref moves, refs/stash and the stash list among them; author and committer gitrun <gitrun@invalid>, unsigned; a clean or process filter of the repository's own configuration is a `*NotReady`, FilterConfig, a submodule with anything at its folder's `.git` a `*NotReady`, Submodule, and stash never starts |
 | `Worktrees(root)` | worktree list --porcelain -z, word for word | each work tree, the main one first, as git lists it |
 | `SetHooksPath(root, dir)` | rev-parse --path-format=absolute --git-common-dir, then config --local --replace-all -- core.hooksPath dir, with an empty hooks folder | the local core.hooksPath set to dir as given, every value it had there replaced; a dir not absolute and clean, holding a control character or starting with `-` is an ErrBadPath, and one that, links resolved, is no folder at or below the common git dir, links resolved, an ErrValue; config never starts to write |
 | `RemoveWorktree(root, tree)` | worktree list --porcelain -z and rev-parse --path-format=absolute --git-common-dir, then worktree remove --force -- tree, with an empty hooks folder | the linked work tree removed, modified or not, with its admin folder, and no clean filter or fsmonitor run; a tree Worktrees does not answer as given, the main one, a locked one, or one whose folder, links resolved, is or holds the main work tree or the common git dir, is an ErrValue, and worktree remove never starts |
@@ -452,6 +457,24 @@ Fix is one fixed line, and merge-tree never starts. A driver or filter of the ac
 WithHome, or of the system's runs as git runs it. merge-tree writes the merged tree and its blobs
 into the object store and nothing else: no ref, no index, no work file. What is written between
 the read and the merge is not held, as for Status.
+
+stash is off every list a caller's Verb runs from: stash push and the rest move refs/stash and
+rewrite the work tree, and stash create, which moves no ref, still refreshes and writes the index
+(post-index-change fires), runs the clean filter an attribute names for a file whose stat changed,
+and, for a submodule checked out in the work tree, runs `git status` inside it under the
+submodule's own configuration, a clean filter and an fsmonitor among it. stash reads diff.*
+through git's basic diff configuration alone, so diff.ignoreSubmodules does not reach it, and no
+key a run can pin keeps the submodule's status out. Snapshot's own verb is the one stash that runs:
+`stash create` with gitrun's user.name, user.email and commit.gpgSign=false as its own -c pairs,
+and argv pins author.name, author.email, committer.name and committer.email after them, keys no
+caller's `-c` takes, so the commit is gitrun <gitrun@invalid>'s whatever the repository or the
+process names (the environment gitrun hands git holds no GIT_AUTHOR_* or GIT_COMMITTER_*). It is a
+Writes verb marked as gitrun's own, word for word, with an empty hooks folder and the hook read,
+after Programs' read finds no clean or process filter of the local or worktree scope, the
+work-top read, and the index's read finds no submodule with anything at its folder's `.git` (a
+folder, a gitfile, or a folder reached through a link out of the work tree). One found is a
+`*NotReady`, FilterConfig or Submodule, and stash never starts. What is written between the reads
+and the stash is not held, as for Status.
 
 worktree remove is off every form a caller's Verb runs in: it deletes a folder, and without
 `--force` its clean check runs status in that tree, its clean filters and its fsmonitor among it.
@@ -584,6 +607,10 @@ its error.
 | diff-tree and blame run only as the readers' closed verbs, Changed's, Patch's, CommitPatch's, Changes' and Blame's | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |
 | merge-tree runs only as MergeTree's own Writes verb: a caller's, in any words and in MergeTree's own, and MergeTree's words without `-z`, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any merge-tree verb | `merge-tree, gitrun's own Args, Writes true: <nil>, want ErrUnknownVerb` |
 | MergeTree runs no merge driver or filter the repository's own configuration defines, local, behind an [include] or in a worktree's config.worktree: NotReady, and merge-tree never starts | TestMergeTreeRefusesADriverOrFilterTheRepositoryDefines | MergeTree's definedHere call drops `"merge.<driver>.driver"` | `a local merge driver: the repository's program ran` |
+| stash runs only as Snapshot's own Writes verb: a caller's, in any words and in Snapshot's own, and Snapshot's words a -c pair off, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any stash verb | `stash, gitrun's own Args, Writes true: <nil>, want ErrUnknownVerb` |
+| Snapshot's commit and its index commit are gitrun <gitrun@invalid>'s, whatever the repository's author.*, committer.* and user.* and the process's GIT_AUTHOR_* and GIT_COMMITTER_* name | TestSnapshotRecordsTheWorkTreeAndMovesNoRef, TestSnapshotsIdentityIsNoneTheProcessSets | argv leaves out identPins | `'s author is not gitrun <gitrun@invalid>` |
+| Snapshot runs no clean filter the repository's own configuration defines: NotReady, FilterConfig, and stash never starts | TestSnapshotRecordsTheWorkTreeAndMovesNoRef | Snapshot's definedHere call drops `"filter.<driver>.clean"` | `Snapshot, a local clean filter: the repository's program ran` |
+| Snapshot runs no git status in a checked-out submodule: NotReady, Submodule, naming it, and stash never starts | TestSnapshotRunsNoProgramASubmoduleOrTheRepositoryNames | Snapshot leaves out noSubmoduleOut | `Snapshot, a checked-out submodule: the repository's program ran` |
 | HookKeys reads the file through no link at its name: a link is a `*Failed`, and git never starts | TestHookKeysNamesEachHookKeyOfTheFile | readConfigFile reads with os.ReadFile, which follows a link | `HookKeys of a link: ["hook.a.command"], <nil>, ran ["config-hook-keys"], want a *Failed and nothing run` |
 | HookKeys answers no key holding a control character, an escape sequence among them | TestHookKeysNamesEachHookKeyOfTheFile | parseHookKeys drops its control-character case | `HookKeys of a key holding an escape sequence: ["hook.a\x1b[31mb.command"], <nil>, want a *Failed` |
 | HookKeys' config read runs without Writes only word for word: one word off, or `--includes`, is ErrUnknownVerb | TestAVerbThatCanWriteRunsOnlyWithWrites | isClosed takes any config verb whose first three words are HookKeys' | `"config -z --no-includes --file - --get-regexp ^(hook\|include\|includeif)\\." without Writes: <nil>, want ErrUnknownVerb` |

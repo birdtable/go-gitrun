@@ -28,8 +28,8 @@ import (
 // read checks a signature with whatever program the repository names.
 func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	t.Parallel()
-	// a subcommand with a caller's form runs in it; diff-tree, blame and merge-tree have none, and
-	// their own verbs are their readers' tests'
+	// a subcommand with a caller's form runs in it; diff-tree, blame, merge-tree and stash have
+	// none, and their own verbs are their readers' tests'
 	forms := map[string][]Arg{
 		"clone":    append(words("clone", "--", "x"), Slot(Path())),
 		"worktree": append(words("worktree", "add", "--"), Slot(Path())),
@@ -37,7 +37,7 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 	}
 	var refused []Verb
 	for _, sub := range subcommands() {
-		if sub == "diff-tree" || sub == "blame" || sub == "merge-tree" || slices.Contains(reads(), sub) {
+		if sub == "diff-tree" || sub == "blame" || sub == "merge-tree" || sub == "stash" || slices.Contains(reads(), sub) {
 			continue
 		}
 		args, ok := forms[sub]

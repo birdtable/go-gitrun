@@ -301,3 +301,26 @@ func verbMergeTree() Verb {
 		own:     true,
 	}
 }
+
+// verbSnapshot is git stash create, which writes a commit of the tracked work tree and the index
+// over HEAD, with the index's commit its second parent, prints its name, and moves no ref: not
+// refs/stash, and no reflog. It prints nothing when neither differs from HEAD. It sets user.name,
+// user.email and commit.gpgSign by its own -c pairs, each a key callerKeys holds, and argv pins
+// author.* and committer.* after them (ident), so the commit's identity is gitrun <gitrun@invalid>
+// whatever the repository names, and it is not signed. stash is off the read list, since it
+// writes the refreshed index and objects, runs the clean filter an attribute names and git status
+// in a checked-out submodule, so it runs only as this own Writes verb (ownWrite), after
+// Snapshot's read refuses a filter of the repository's own configuration and a checked-out
+// submodule, with an empty hooks folder of its own (withHooks) and the hook read: writing the
+// index can fire post-index-change.
+func verbSnapshot() Verb {
+	return Verb{
+		Name:    "snapshot",
+		Args:    words("-c", "user.name=gitrun", "-c", "user.email=gitrun@invalid", "-c", "commit.gpgSign=false", "stash", "create"),
+		Max:     maxStdout,
+		Objects: true,
+		Writes:  true,
+		own:     true,
+		ident:   true,
+	}
+}

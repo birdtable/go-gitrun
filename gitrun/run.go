@@ -125,7 +125,8 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // argv is every argument of a run of v after git's path: a Transports verb's resets, then v's -c
 // pairs, then the prefix, after them so that no pair sets a key the
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
-// init.defaultBranch for an init handed the home's (homeBranch), then the subcommand,
+// init.defaultBranch for an init handed the home's (homeBranch), or an ident verb's identPins,
+// after the verb's own pairs so that they stand over them, then the subcommand,
 // --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone, or
 // --no-autostash for merge, and the rest of rest, v's filled arguments.
 //
@@ -163,6 +164,9 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
+	if v.ident {
+		branch = identPins()
+	}
 	switch rest[i] {
 	case "init":
 		after = []string{"--template="}
@@ -175,6 +179,18 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		after = []string{"--no-autostash"}
 	}
 	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
+}
+
+// identPins is the -c pairs that make gitrun <gitrun@invalid> the author and committer of a commit
+// gitrun's own ident verb makes (argv): git takes author.* and committer.* over user.*, so the
+// verb's own user.name and user.email pairs alone would yield to a repository's author.email. No
+// GIT_AUTHOR_ or GIT_COMMITTER_ variable, which would win over both, reaches git (env).
+func identPins() []string {
+	var p []string
+	for _, who := range []string{"author", "committer"} {
+		p = append(p, "-c", who+".name=gitrun", "-c", who+".email=gitrun@invalid")
+	}
+	return p
 }
 
 // transportResets is the -c pairs a Transports verb's run starts with (argv).
