@@ -17,8 +17,8 @@ import (
 // stash create runs the clean filter an attribute names for a file whose stat changed, and, for a
 // checked-out submodule, git status inside it under the submodule's own configuration, which no
 // setting stash create reads keeps out. So Snapshot reads first, and starts no stash create when:
-// the repository's own configuration defines a clean or process filter, read as Programs reads
-// it, a *NotReady, FilterConfig, as for Status; root is not the top of its work tree, a *NotReady,
+// the repository's own configuration defines a clean, smudge or process filter, read as Programs
+// reads it, a *NotReady, FilterConfig, as for an index write; root is not the top of its work tree, a *NotReady,
 // BelowTop; the index holds a path at another stage than 0, a *NotReady, MergeInProgress; or the
 // index holds a submodule whose folder in the work tree has anything at .git, or is reached
 // through a link out of it, a *NotReady, Submodule, Found its path. stash create writes the
@@ -29,7 +29,7 @@ func (g *Git) Snapshot(ctx context.Context, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+	if err := defined(set, true, filterRows()...); err != nil {
 		return "", err
 	}
 	s, err := g.open(ctx, root, true)

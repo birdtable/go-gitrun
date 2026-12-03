@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // The refusals and failures of a run. Each refusal wraps the value its variable was built with, so
@@ -144,7 +145,11 @@ const (
 	// attribute names it for, and no pin can take back; for MergeTree, a smudge filter
 	// (filter.<driver>.smudge) too, which a merge under merge.renormalize runs with the clean; for
 	// Archive, a smudge or process filter of any scope git reads, which git archive runs for each
-	// file an attribute names it for.
+	// file an attribute names it for; for a verb that writes an index, and Snapshot and
+	// WorkDiffers, a clean, smudge or process filter, which git runs when it reads a racily clean
+	// entry's file again as it writes the index; for worktree add, an include.path or
+	// includeIf.<condition>.path of the local or worktree scope too, which its checkout reads
+	// under the new work tree's git dir and branch, not the read's.
 	FilterConfig
 	// FileTransport is a git without its fix for a local fetch or clone, for a verb whose
 	// Transports names file: such a git runs upload-pack in the repository fetched from and reads
@@ -196,6 +201,9 @@ func (e *NotReady) Error() string {
 	case NoRepository:
 		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, or another user owns it"
 	case FilterConfig:
+		if strings.HasPrefix(e.Found, "include") {
+			return fmt.Sprintf("the repository's configuration sets %q, an include git worktree add's checkout reads under the new work tree's git dir and branch, where a filter or hook it names would run unread", e.Found)
+		}
 		return fmt.Sprintf("the repository's configuration sets %q, a filter program git would run and no setting of gitrun's turns off", e.Found)
 	case MergeDriverConfig:
 		return fmt.Sprintf("the repository's configuration sets %q, a merge driver git merge-tree would run and no setting of gitrun's turns off", e.Found)
@@ -227,6 +235,9 @@ func (e *NotReady) Fix() string {
 	case NoRepository:
 		return "run on the work tree of a repository this user owns"
 	case FilterConfig:
+		if strings.HasPrefix(e.Found, "include") {
+			return `git config --show-scope --show-origin --get-regexp '^include(if\..*)?\.path$', and unset each local or worktree one in the file it names`
+		}
 		return `git config --show-scope --show-origin --get-regexp '^filter\..*\.(clean|smudge|process)$', and unset each local or worktree one, or for Archive each one, in the file it names`
 	case MergeDriverConfig:
 		return `git config --show-scope --show-origin --get-regexp '^merge\..*\.driver$', and unset each local or worktree one in the file it names`

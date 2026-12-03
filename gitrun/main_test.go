@@ -33,6 +33,10 @@ const gitVersion = "git version 2.47.1\n"
 // no hook: git config finding no key.
 func unhooked() fake.Step { return fake.When(`* config -z --get-regexp ^hook\.`, fake.Exit(1)) }
 
+// unfiltered is the filter read's answer before a verb that writes an index, from a stand-in whose
+// configuration defines no filter: git config listing nothing.
+func unfiltered() fake.Step { return fake.When("* config --list --show-scope -z", fake.Exit(0)) }
+
 // standIn is a stand-in for git in a folder of its own, doing steps, and its path.
 func standIn(t *testing.T, steps ...fake.Step) string {
 	t.Helper()

@@ -175,7 +175,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			slices.Concat(prefix, writes, []string{"merge", "--no-autostash", "--ff-only", oid}),
 		},
 	}
-	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), fake.PrintArgs())
+	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), unfiltered(), fake.PrintArgs())
 	for _, c := range cases {
 		r := &runs{}
 		g := newGit(t, path, r)

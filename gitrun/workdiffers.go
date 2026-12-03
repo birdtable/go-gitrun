@@ -17,9 +17,10 @@ import (
 // and starts nothing.
 //
 // diff may write the refreshed index back, so it runs as a Writes verb of gitrun's own, with an
-// empty hooks folder, and after a read before the run: a clean or process filter the repository's
-// own configuration (local or worktree scope) defines is a *NotReady, FilterConfig, and nothing
-// runs; one only the global or system scope defines is the user's own, as for Status. A commit
+// empty hooks folder, and after a read before the run: a clean, smudge or process filter the
+// repository's own configuration (local or worktree scope) defines is a *NotReady, FilterConfig,
+// and nothing runs, as for an index write; one only the global or system scope defines is the
+// user's own, as for Status. A commit
 // that starts with - is an ErrValue and starts nothing, and so is a path that is no path of a tree,
 // or one git would read as more than a path: one that starts with : or holds *, ?, [ or \. A
 // commit Rev refuses otherwise is an ErrBadRev; one that names no commit is a *Missing, or a
@@ -45,7 +46,7 @@ func (g *Git) WorkDiffers(ctx context.Context, root, commit string, paths []stri
 	if err != nil {
 		return false, err
 	}
-	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+	if err := defined(set, true, filterRows()...); err != nil {
 		return false, err
 	}
 	s, err := g.open(ctx, root, true)

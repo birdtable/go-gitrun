@@ -17,36 +17,37 @@ func writeTree(d time.Duration) Verb {
 }
 
 // TestADeadlineVerbEndsAtItsDeadlineScaled: a Writes verb's Deadline is its run's deadline, shortened
-// as WithDeadline shortens every run: 5 minutes under WithDeadline(100ms) is 3 seconds, not the 100
+// as WithDeadline shortens every run: 1 minute under WithDeadline(500ms) is 3 seconds, not the 500
 // milliseconds of a verb without one and not the 120 seconds of a Long verb's most.
 //
 // What it costs when this fails: a clone of a large repository is ended at 10 seconds, or at 120,
 // and leaves a half-made folder; or a Deadline ignores WithDeadline and a test's hung git waits for
 // 15 minutes.
 //
-// The hook read before the verb runs under the Git's own 100 milliseconds, so a machine slow to
-// start the stand-in ends that read instead; the observer then saw no write-tree, and the run is
-// tried again, up to five times.
+// The hook and filter reads before the verb run under the Git's own 500 milliseconds, so a machine
+// slow to start the stand-in ends a read instead; the observer then saw no write-tree, and the run is
+// tried again, up to five times. Under 100 milliseconds a Windows runner ended the hook read in all
+// five tries.
 func TestADeadlineVerbEndsAtItsDeadlineScaled(t *testing.T) {
 	t.Parallel()
-	path := standIn(t, fake.When("* version", fake.Out(gitVersion), fake.Exit(0)), unhooked(), fake.Sleep(10*time.Minute))
+	path := standIn(t, fake.When("* version", fake.Out(gitVersion), fake.Exit(0)), unhooked(), unfiltered(), fake.Sleep(10*time.Minute))
 	for try := 1; ; try++ {
 		r := &runs{}
-		g := newGit(t, path, r, WithDeadline(100*time.Millisecond))
+		g := newGit(t, path, r, WithDeadline(500*time.Millisecond))
 		start := time.Now()
-		_, err := g.Run(t.Context(), t.TempDir(), writeTree(5*time.Minute), Input{Hooks: value(t, Path(), t.TempDir())})
+		_, err := g.Run(t.Context(), t.TempDir(), writeTree(time.Minute), Input{Hooks: value(t, Path(), t.TempDir())})
 		took := time.Since(start)
 		if seen := r.verbs(); len(seen) == 0 || seen[len(seen)-1] != "write-tree" {
 			if try == 5 {
-				t.Fatalf("the hook read never ended within 100ms in 5 tries: runs %q, %v", seen, err)
+				t.Fatalf("the hook and filter reads never ended within 500ms in 5 tries: runs %q, %v", seen, err)
 			}
 			continue
 		}
 		if !errors.Is(err, ErrDeadline) {
-			t.Fatalf("a hung git under Deadline 5m: %v, want ErrDeadline", err)
+			t.Fatalf("a hung git under Deadline 1m: %v, want ErrDeadline", err)
 		}
 		if took < 3*time.Second || took > time.Minute {
-			t.Errorf("a hung git under Deadline 5m and WithDeadline(100ms) ended after %s, want from 3s and well before 120s", took)
+			t.Errorf("a hung git under Deadline 1m and WithDeadline(500ms) ended after %s, want from 3s and well before 120s", took)
 		}
 		return
 	}
@@ -122,7 +123,7 @@ func TestADeadlineVerbIsGivenItsStopGrace(t *testing.T) {
 			}
 			dir := t.TempDir()
 			term, ready := filepath.Join(dir, "term"), filepath.Join(dir, "ready")
-			path := trapgit.Program(t, t.TempDir(), "git", fake.When("* version", fake.Out(gitVersion), fake.Exit(0)), unhooked(),
+			path := trapgit.Program(t, t.TempDir(), "git", fake.When("* version", fake.Out(gitVersion), fake.Exit(0)), unhooked(), unfiltered(),
 				fake.Custom("trap", term), fake.WriteFile(ready, "x"), fake.Sleep(time.Minute))
 			g := newGit(t, path, &runs{}, WithDeadline(wait))
 			_, err := g.Run(t.Context(), t.TempDir(), writeTree(c.deadline), Input{Hooks: value(t, Path(), t.TempDir())})
