@@ -3,6 +3,7 @@ package gitrun
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -112,6 +113,47 @@ func TestAnIndexWriteRefusesAFilterTheRepositoryDefines(t *testing.T) {
 			}
 			if now, err := os.ReadFile(filepath.Join(repo, ".git", "index")); err != nil || !bytes.Equal(now, index) {
 				t.Errorf("%s: the index changed (%v)", c.name, err)
+			}
+		})
+	}
+}
+
+// TestWorktreeAddRefusesAnIncludeTheRepositoryDefines: a caller's worktree add is a *NotReady,
+// FilterConfig, whose Found is the include's key, where the repository's own configuration holds
+// an includeIf whose condition holds only for the new work tree (gitdir:worktrees/, or onbranch:
+// of the branch it checks out), and the file it names defines a smudge filter every path's
+// attribute names. The read before the verb runs in the repository's own git dir and on its
+// branch, where the condition does not hold, so the filter is not in what it reads; worktree add's
+// checkout runs under the new work tree's git dir and branch, where it is. The mark is never left
+// and no work tree is made.
+//
+// What it costs when this fails: a caller adds a work tree to a repository whose configuration
+// names a filter behind such an include, and the checkout runs that program on the caller's
+// account.
+func TestWorktreeAddRefusesAnIncludeTheRepositoryDefines(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, condition, commit string }{
+		{"includeIf gitdir:worktrees/", "gitdir:worktrees/", "HEAD"},
+		{"includeIf onbranch:", "onbranch:side", "side"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			repo, prog, mark := planted(t)
+			hostGit(t, repo, "branch", "side")
+			writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n", 0o600)
+			writeFile(t, filepath.Join(repo, ".git", "f.cfg"), "[filter \"x\"]\n\tsmudge = "+slash(prog)+"\n", 0o600)
+			appendConfig(t, repo, "[includeIf \""+c.condition+"\"]\n\tpath = f.cfg\n")
+			at := filepath.Join(t.TempDir(), "w")
+			v := Verb{Name: "worktree", Args: append(append(words("worktree", "add", "--"), Slot(Path())), Word(c.commit)), Max: maxStdout, Writes: true}
+			in := Input{Hooks: value(t, Path(), t.TempDir())}
+			_, err := newGit(t, gittest.GitPath(t), &runs{}).Run(t.Context(), repo, v, in, value(t, Path(), at))
+			noMark(t, c.name, mark, err)
+			key := "includeif." + c.condition + ".path"
+			if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != FilterConfig || nr.Found != key {
+				t.Errorf("%s: %v, want a *NotReady, FilterConfig, whose Found is %s", c.name, err, key)
+			}
+			if _, err := os.Lstat(at); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s: worktree add made %s (%v)", c.name, at, err)
 			}
 		})
 	}
