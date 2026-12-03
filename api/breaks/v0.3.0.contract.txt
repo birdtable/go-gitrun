@@ -1,0 +1,1 @@
+gitrun	TestADeadlineVerbEndsAtItsDeadlineScaled	all	A Writes verb with Deadline 5 minutes under WithDeadline(100ms) ends a hung git with ErrDeadline after 3 seconds at the least and well before 120.

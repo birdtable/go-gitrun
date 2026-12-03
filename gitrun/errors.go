@@ -144,7 +144,9 @@ const (
 	// attribute names it for, and no pin can take back; for MergeTree, a smudge filter
 	// (filter.<driver>.smudge) too, which a merge under merge.renormalize runs with the clean; for
 	// Archive, a smudge or process filter of any scope git reads, which git archive runs for each
-	// file an attribute names it for.
+	// file an attribute names it for; for a verb that writes an index, and Snapshot and
+	// WorkDiffers, a clean, smudge or process filter, which git runs when it reads a racily clean
+	// entry's file again as it writes the index.
 	FilterConfig
 	// FileTransport is a git without its fix for a local fetch or clone, for a verb whose
 	// Transports names file: such a git runs upload-pack in the repository fetched from and reads

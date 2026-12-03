@@ -25,7 +25,12 @@ import (
 // or clone, read by its version first, and is a *NotReady, FileTransport, on any other, having run
 // nothing else. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
-// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. An
+// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. A
+// verb that writes an index (update-index, read-tree, write-tree, merge, worktree add) whose
+// repository's own configuration (local or worktree scope), read after the hook read as its run
+// reads it, defines a clean, smudge or process filter is a *NotReady, FilterConfig, and starts
+// nothing: git reads a racily clean entry's file again through its filter when it writes an
+// index, and no setting turns that off. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
 // its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
 // (initReady); under WithHome, Run reads the home's init.defaultBranch before an init, and one that
@@ -217,6 +222,11 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	if v.Writes && !v.noHook {
 		if err := g.hooksOff(ctx, path, dir, v, in); err != nil {
 			return nil, err
+		}
+		if writesIndex(v) {
+			if err := g.filtersOff(ctx, path, dir, v, in); err != nil {
+				return nil, err
+			}
 		}
 	}
 	wait := g.wait

@@ -225,10 +225,13 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 // add and move and merge --ff-only, run through gitrun under Writes, in a repository whose
 // configuration, attributes, hooks folders and template name a program for every key of the docs'
 // table, each leaving a mark that names its key, leave no mark but a filter's, which the table
-// says is not held on a checkout. A remote whose url insteadOf makes ext:: is refused by
-// GIT_ALLOW_PROTOCOL, and a hook the configuration names makes each a *NotReady, HookConfig, on
-// 2.54 and later. merge.autoStash, with a change in the work tree the merge would take, leaves no
-// merge driver's mark: --no-autostash stands over it, so the merge fails and merges nothing.
+// holds only where the repository's own configuration defines it. worktree add and merge
+// --ff-only, which write an index, are a *NotReady, FilterConfig, while the repository's filter
+// stands, and run once its section is removed, the home's filter then the user's own. A remote
+// whose url insteadOf makes ext:: is refused by GIT_ALLOW_PROTOCOL, and a hook the configuration
+// names makes each a *NotReady, HookConfig, on 2.54 and later. merge.autoStash, with a change in
+// the work tree the merge would take and the repository's filter removed, leaves no merge driver's
+// mark: --no-autostash stands over it, so the merge fails and merges nothing.
 //
 // What it costs when this fails: a caller who clones, merges or adds a work tree in a repository
 // it does not own runs a program the repository's configuration chose, on the caller's account.
@@ -243,15 +246,30 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 	notHeld := []string{"filter.probe.clean", "filter.probe.smudge", "filter.probe.process"}
 	runIn := func(t *testing.T, name string, v Verb, vals func(repo, rem string) []Value, ok bool) {
 		t.Helper()
-		repo, rem, home, mark := everyKey(t)
-		g := newGit(t, git, &runs{}, WithHome(home))
-		_, err := g.Run(t.Context(), repo, v, hooks(), vals(repo, rem)...)
-		onlyNotHeld(t, name, mark, notHeld, err)
-		if ok && err != nil {
-			t.Errorf("%s: %v, want the run", name, err)
+		owns := []bool{false}
+		if writesIndex(v) {
+			owns = append(owns, true)
 		}
-		if !ok && err == nil {
-			t.Errorf("%s: <nil>, want it to fail", name)
+		for _, own := range owns {
+			repo, rem, home, mark := everyKey(t)
+			if !own && writesIndex(v) {
+				hostGit(t, repo, "config", "--remove-section", "filter.probe")
+			}
+			g := newGit(t, git, &runs{}, WithHome(home))
+			_, err := g.Run(t.Context(), repo, v, hooks(), vals(repo, rem)...)
+			onlyNotHeld(t, name, mark, notHeld, err)
+			if own {
+				if nr, isNR := errors.AsType[*NotReady](err); !isNR || nr.Reason != FilterConfig {
+					t.Errorf("%s, the repository's own filter: %v, want a *NotReady, FilterConfig", name, err)
+				}
+				continue
+			}
+			if ok && err != nil {
+				t.Errorf("%s: %v, want the run", name, err)
+			}
+			if !ok && err == nil {
+				t.Errorf("%s: <nil>, want it to fail", name)
+			}
 		}
 	}
 	file := func(p string) string { return "file:///" + strings.TrimPrefix(slash(p), "/") }
@@ -311,6 +329,7 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 	t.Run("merge --ff-only with merge.autoStash and a change in the way", func(t *testing.T) {
 		t.Parallel()
 		repo, _, home, mark := everyKey(t)
+		hostGit(t, repo, "config", "--remove-section", "filter.probe")
 		appendConfig(t, repo, "[merge]\n\tautoStash = true\n")
 		writeFile(t, filepath.Join(repo, "a.txt"), "c\n", 0o600)
 		g := newGit(t, git, &runs{}, WithHome(home))

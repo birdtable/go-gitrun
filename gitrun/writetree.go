@@ -25,7 +25,9 @@ const maxMessage = 64 << 10
 // folder after the check redirects the write.
 //
 // write-tree writes the index's cache tree back, which fires post-index-change, so it runs as
-// gitrun's own Writes verb with an empty hooks folder and the hook read. An index with an
+// gitrun's own Writes verb with an empty hooks folder and the hook read. As every index write, it
+// is a *NotReady, FilterConfig, when the repository's own configuration defines a clean, smudge
+// or process filter, and write-tree never starts (Run says why). An index with an
 // unmerged path, one naming an object the repository lacks, or a file git does not read as an
 // index, is git's exit 128, a *Failed that says so.
 func (g *Git) WriteTree(ctx context.Context, root, index string) (string, error) {
