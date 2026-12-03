@@ -30,7 +30,10 @@ import (
 // repository's own configuration (local or worktree scope), read after the hook read as its run
 // reads it, defines a clean, smudge or process filter is a *NotReady, FilterConfig, and starts
 // nothing: git reads a racily clean entry's file again through its filter when it writes an
-// index, and no setting turns that off. An
+// index, and no setting turns that off. worktree add is one too where that configuration holds an
+// include.path or includeIf.<condition>.path: its checkout reads the configuration under the new
+// work tree's git dir and branch, which the read's conditions are not judged for. What is written
+// between a read and the verb is not held. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
 // its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
 // (initReady); under WithHome, Run reads the home's init.defaultBranch before an init, and one that

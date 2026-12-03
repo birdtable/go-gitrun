@@ -101,8 +101,12 @@ On every verb, with or without Writes:
 A checkout, worktree add's, merge --ff-only's and clone's, writes the work tree through the filters
 the repository's attributes and configuration name (`filter.<driver>.clean`, `.smudge` and
 `.process`). worktree add and merge --ff-only write an index, so a filter the repository's own
-configuration defines refuses them (An index write, below); one of the account's or the system's
-runs, and clone's new repository has no configuration of its own before it runs. A caller that
+configuration defines refuses them (An index write, below); one of the account's, under WithHome,
+runs, no run reads the system's, and clone's new repository has no configuration of its own
+before it runs. worktree add's checkout reads the configuration under the new work tree's git dir
+and branch, where an includeIf `gitdir:` or `onbranch:` condition can hold that does not at the
+folder, so an include.path or includeIf.<condition>.path of the repository's own refuses it too:
+neither its read nor Programs at the folder sees what such an include brings in. A caller that
 runs worktree add or merge --ff-only in a clone whose configuration another program can write
 still reads its program keys with Programs first, and refuses the verb on any key of Use
 UseCheckout.
@@ -286,7 +290,7 @@ them through the auto maintenance a fetch ends in.
 | `gc.recentObjectsHook` | gc.auto=0 and maintenance.auto=false, pinned, and both off the caller's `-c` list, so no write ends in auto maintenance; the key takes several values, and a `-c` adds to the repository's rather than replacing them, so no pin of its own could stand; neither gc nor maintenance is on gitrun's list; a caller's fetch ends in auto maintenance, which can run it | fetch |
 | `diff.<driver>.textconv` | cat-file `--textconv` refused on every verb; blame runs only as Blame's closed verb, with `--no-textconv`, since blame runs it by default, and diff-tree only as its closed verbs, each with `--no-textconv`, which plumbing diff-tree is besides; no diff or log subcommand is on the list | read |
 | `trailer.<key>.cmd`, `trailer.<key>.command` | tag `--trailer` refused on every verb; no commit or interpret-trailers subcommand is on the list | read |
-| `filter.<driver>.clean`, `filter.<driver>.smudge`, `filter.<driver>.process` | held for the repository's own configuration: a verb that writes an index (update-index, read-tree, write-tree, merge `--ff-only`, worktree add, WriteTree, Snapshot, WorkDiffers) is NotReady, FilterConfig, where the local or worktree scope sets a clean, smudge or process filter, Status where it sets a clean or process filter, and MergeTree where it sets any of the three; one of the account's or the system's runs where git runs it, as does the clone's checkout; a caller's status, which refreshes the index in memory and reads a racily clean entry's file again, and a caller's hash-object without `--no-filters`, which cleans the file for its path, write no index and run a filter of any scope, the repository's own among them, where git runs it; ls-files `-m` and cat-file `--filters` are refused without Writes, and WorkObjects hashes with `--no-filters`; a caller reads Programs before a checkout verb in a clone another program can write, and refuses it on a key of this Use | checkout |
+| `filter.<driver>.clean`, `filter.<driver>.smudge`, `filter.<driver>.process` | held for the repository's own configuration: a verb that writes an index (update-index, read-tree, write-tree, merge `--ff-only`, worktree add, WriteTree, Snapshot, WorkDiffers) is NotReady, FilterConfig, where the local or worktree scope sets a clean, smudge or process filter, and worktree add where it sets an include.path or includeIf.<condition>.path too, which its checkout reads under the new work tree's git dir and branch; Status where it sets a clean or process filter, and MergeTree where it sets any of the three; no run reads the system scope (GIT_CONFIG_NOSYSTEM), the command scope is gitrun's own pins, and the global scope is the account's only under WithHome, where its filter runs where git runs it, as does the clone's checkout; a caller's status, which refreshes the index in memory and reads a racily clean entry's file again, a caller's hash-object without `--no-filters`, which cleans the file for its path, a caller's Writes ls-files `-m` or `--modified`, which cleans each file it compares, and a caller's Writes cat-file `--filters`, which runs the smudge or process filter for the path it names (both refused only without Writes), write no index and run a filter of any scope, the repository's own among them, where git runs it, with no read first; WorkObjects hashes with `--no-filters`; a caller reads Programs before a checkout verb in a clone another program can write, and refuses it on a key of this Use | checkout |
 | `man.viewer`, `man.<tool>.cmd`, `man.<tool>.path`, `help.browser`, `web.browser`, `browser.<tool>.cmd`, `browser.<tool>.path` | `--help` and its kin refused; help and instaweb are not on the list | read |
 | `core.sshCommand`, `core.askPass` | no transport without Transports; on a Transports verb, reset before the verb's own `-c` pairs | fetch |
 | `credential.*` | no transport without Transports; on a Transports verb, credential.helper is reset before the verb's own `-c` pairs, and credential.<url>.helper and the rest are not held; Programs answers each value as `""`, since a helper line can hold a password | fetch |
@@ -323,7 +327,7 @@ changes.
 | 2.38 to 2.43 | the repository's configuration is read for a promisor remote (extensions.partialClone, or a remote's promisor or partialclonefilter, which git takes for one alone), with GIT_DIR at the folder for a Bare verb, as the verb runs; one named is NotReady, PartialClone, and none runs the verb with no `--no-lazy-fetch`, which these gits do not have |
 | 2.44 and later | the verb, with `--no-lazy-fetch` first, so a partial clone fetches no missing object |
 | any, for a Writes verb | the configuration's hook.* keys are read first, as the verb's run reads them; one naming any hook.<name>.command or hook.<name>.event has `git version` read then, and on 2.54 and later is NotReady, HookConfig; before 2.54, or with none, the verb runs. These gits run the hooks a configuration names beside the hooks folder, and no pin takes a command key back; before 2.54 git runs no such hook. WorkObjects' hash-object fires no hook event and runs without the read |
-| any, for a verb that writes an index | after the hook read, the configuration is read as Programs reads it, as the verb's run reads it; a clean, smudge or process filter of the local or worktree scope is NotReady, FilterConfig, and the verb never starts; with none, it runs |
+| any, for a verb that writes an index | after the hook read, the configuration is read as Programs reads it, as the verb's run reads it; a clean, smudge or process filter of the local or worktree scope is NotReady, FilterConfig, and so, for worktree add, is an include.path or includeIf.<condition>.path of those scopes, and the verb never starts; with none, it runs |
 
 A verb that reads no object and writes nothing runs on any git. Ready reads root as a verb without
 Bare does, so a bare repository's configuration is read only by a Bare verb's own check. A lazy fetch is held off on every verb and every git
@@ -477,15 +481,23 @@ Bare, home and account), with Programs' `config --list --show-scope -z`: update-
 write-tree, merge `--ff-only` and worktree add in Run, and WriteTree through it; Snapshot and
 WorkDiffers read Programs themselves, once, before any of their runs. A `filter.<driver>.clean`,
 `.smudge` or `.process` of the local or worktree scope (include.path followed) is a `*NotReady`,
-FilterConfig, whose Found names the key, and the verb never starts, so nothing is written. A filter
-of the account's or the system's runs as git runs it, as for Status. Status writes no index
+FilterConfig, whose Found names the key, and the verb never starts, so nothing is written. worktree
+add is one too for an include.path or includeIf.<condition>.path of those scopes: its checkout
+reads the configuration under the new work tree's git dir and branch, where an includeIf `gitdir:`
+or `onbranch:` condition the read judged false can hold. The same refusal keeps out a hook key
+(`hook.<name>.command` or `.event`, which git 2.54 and later runs) behind such an include, which
+the hook read before it does not see either. No run reads the system scope (GIT_CONFIG_NOSYSTEM),
+the command scope is gitrun's own pins, and the global scope is the account's only under
+WithHome, whose filter runs as git runs it, as for Status. Status writes no index
 (`--no-optional-locks`), and none of commit-tree, update-ref, tag, hash-object, config, fetch,
 init, ls-remote, worktree move, RemoveWorktree, MergeTree or Archive writes one. Writing no index
 is not running no filter: Status, gitrun's own, refuses a clean or process filter of the
 repository's own configuration, but a caller's status still reads a racily clean entry's file
-again through one, and a caller's hash-object without `--no-filters` cleans its path's file
-through one; neither reads the configuration first, so each runs a filter of any scope where git
-runs it. clone writes its
+again through one, a caller's hash-object without `--no-filters` cleans its path's file through
+one, a caller's Writes ls-files `-m` or `--modified` cleans each file it compares through one,
+and a caller's Writes cat-file `--filters` runs the smudge or process filter for its path (both
+are refused only without Writes); none reads the configuration first, so each runs a filter of
+any scope where git runs it. clone writes its
 new repository's index, whose configuration is only what clone writes. What is written between
 the read and the verb is not held, as for Status.
 
@@ -712,6 +724,7 @@ its error.
 | archive runs only as Archive's own Writes verb: a caller's, in any words and with `--remote`, and in Archive's own, and Archive's words a word off or added, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any archive verb | `archive, gitrun's own Args, Writes true: gitrun: the values or the input do not fit the verb: "probe": value 1 is missing or not of its slot's kind, want ErrUnknownVerb` |
 | Archive runs no smudge or process filter of any scope git reads, the account's under WithHome among them: NotReady, FilterConfig, and archive never starts | TestArchiveWritesTheCommitsTree | Archive's `defined(set, false, ...)` call drops `"filter.<driver>.smudge"` | `Archive, a local smudge filter: the repository's program ran` |
 | Every verb that writes an index (update-index, read-tree, write-tree, merge `--ff-only`, worktree add, WriteTree, Snapshot, WorkDiffers) runs no clean, smudge or process filter the repository's own configuration defines, with an entry racily clean: NotReady, FilterConfig, Found the key, the verb never starts and the index is unchanged | TestAnIndexWriteRefusesAFilterTheRepositoryDefines | start without the filtersOff read; Snapshot's and WorkDiffers' `defined` calls without `"filter.<driver>.smudge"` (the test's first commit, before the refusal) | `update-index --index-info, a process filter: the repository's program ran (".../prog \n"); the run gave <nil>` |
+| worktree add runs no filter behind an include the repository's own configuration holds whose condition holds only for the new work tree (`gitdir:worktrees/`, `onbranch:` of its branch): NotReady, FilterConfig, Found the include's key, and no work tree is made | TestWorktreeAddRefusesAnIncludeTheRepositoryDefines | filtersOff without its includeKey check (the test's first commit, before the refusal) | `includeIf gitdir:worktrees/: ... want a *NotReady, FilterConfig, whose Found is includeif.gitdir:worktrees/.path` |
 | WriteTree reads only an index in the repository's own git dir or below the temporary folder, out of the work tree and any `.git` folder, each read through its links, and not itself a link: one in the work tree, another repository's git dir, or reached through a link is an ErrValue, and write-tree never starts | TestWriteTreeWritesAnIndexsTrees | WriteTree drops its indexPlace call | `WriteTree, an index in the work tree: "<tree>", <nil>, want ErrValue` |
 | HookKeys reads the file through no link at its name: a link is a `*Failed`, and git never starts | TestHookKeysNamesEachHookKeyOfTheFile | HookKeys reads with os.ReadFile, which follows a link, in place of readCapped | `HookKeys of a link: ["hook.a.command"], <nil>, ran ["config-hook-keys"], want a *Failed and nothing run` |
 | HookKeys answers no key holding a control character, an escape sequence among them | TestHookKeysNamesEachHookKeyOfTheFile | parseHookKeys drops its control-character case | `HookKeys of a key holding an escape sequence: ["hook.a\x1b[31mb.command"], <nil>, want a *Failed` |
