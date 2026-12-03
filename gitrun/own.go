@@ -163,12 +163,9 @@ func verbChanged() Verb {
 	}
 }
 
-// verbNames lists the paths that differ between two trees, every folder down (-r), NUL-ended, in
-// the one form r names: NoRenames' a rename as its two paths (--no-renames), NewPaths' each path
-// the second tree holds that differs, a rename by its new path (-M) and no deleted path
-// (--diff-filter=d). --name-only prints no content, and --no-ext-diff and --no-textconv keep it
-// so: no program the repository names runs. Each is one of the closed verbs: diff-tree runs no
-// other way (form). A Renames off the list is no verb, Name "".
+// verbNames is Names' diff-tree in r's form: NoRenames' --no-renames, NewPaths' -M and
+// --diff-filter=d. A Renames off the list is no verb, Name "". It is one of the closed verbs:
+// diff-tree runs no other way (form).
 func verbNames(r Renames) Verb {
 	var name string
 	var form []string
@@ -210,10 +207,8 @@ func verbCommonDir() Verb {
 	return Verb{Name: "common-dir", Args: words("rev-parse", "--path-format=absolute", "--git-common-dir"), Max: maxStdout}
 }
 
-// verbSetHooksPath sets core.hooksPath in the repository's own config file to a folder, every value
-// it had replaced; the -- ends config's options, so no value is read as one. config fires no hook
-// event, so it is noHook: it runs without the hook read, with an empty hooks folder of its own
-// (withHooks), after SetHooksPath's read of the common git dir.
+// verbSetHooksPath is SetHooksPath's config --replace-all of core.hooksPath in the local file, its
+// options ended by --. config fires no hook event, so it is noHook, run with withHooks.
 func verbSetHooksPath() Verb {
 	return Verb{
 		Name:   "config-set-hooks-path",
@@ -224,11 +219,9 @@ func verbSetHooksPath() Verb {
 	}
 }
 
-// verbRemoveWorktree removes a linked work tree, its files and its admin folder. One --force skips
-// git's clean check, which would run status in that tree, and so its clean filters and its fsmonitor;
-// a locked tree, which two would remove, is still refused. A caller's worktree is add or move
-// (form), so it runs only as this own Writes verb (ownWrite), after RemoveWorktree's read, with an
-// empty hooks folder of its own (withHooks).
+// verbRemoveWorktree is RemoveWorktree's worktree remove. One --force skips git's clean check, and
+// so the status it runs in that tree; a locked tree, which two would remove, is still refused. A
+// caller's worktree is add or move (form), so this runs only as gitrun's own, with withHooks.
 func verbRemoveWorktree() Verb {
 	return Verb{
 		Name:   "worktree-remove",
@@ -275,10 +268,8 @@ func verbPatch() Verb {
 	}
 }
 
-// verbCommitPatch prints one commit's patch against its first parent (--diff-merges=first-parent),
-// a root commit's against the empty tree (--root), every folder down, a rename as the path it left
-// and the path it took (--no-renames), with no header line of the commit's (--no-commit-id), under
-// patchWords' guard. It is one of the closed verbs: diff-tree runs no other way (form).
+// verbCommitPatch is CommitPatch's diff-tree of one commit, with no header line of its own
+// (--no-commit-id), under patchWords' guard. It is one of the closed verbs (form).
 func verbCommitPatch() Verb {
 	args := append(words("diff-tree", "-r", "-p", "--root", "--diff-merges=first-parent", "--no-commit-id", "--no-renames"), words(patchWords()...)...)
 	return Verb{
@@ -289,12 +280,9 @@ func verbCommitPatch() Verb {
 	}
 }
 
-// verbChanges prints, for each commit named on stdin, its object name and each file it changes
-// against its first parent (--diff-merges=first-parent), or against the empty tree for a root
-// commit (--root): both modes, both objects, a status and the path, NUL-ended, every folder down,
-// a rename as the path it left and the path it took (--no-renames), and a commit that changes
-// nothing as its name alone (--always). --raw prints no content, and --no-ext-diff and
-// --no-textconv keep it so. It is one of the closed verbs: diff-tree runs no other way (form).
+// verbChanges is Changes' diff-tree --raw of each commit named on stdin, NUL-ended, a commit that
+// changes nothing as its name alone (--always). It is one of the closed verbs: diff-tree runs no
+// other way (form).
 func verbChanges() Verb {
 	return Verb{
 		Name:    "commit-changes",
@@ -311,15 +299,9 @@ func verbTypes() Verb {
 	return Verb{Name: "object-types", Args: words("cat-file", "--batch-check=%(objectname) %(objecttype)"), Max: maxListing, Objects: true, Stdin: true}
 }
 
-// verbMergeTree merges two commits as git merge would, in the object store alone: it writes the
-// merged tree and its blobs, prints the tree's name, then, for a merge with conflicts, each
-// conflicted path once, every one NUL-ended and none quoted, and no message (--no-messages). It
-// moves no ref and writes no index or work tree. merge-tree is off the read list, since it writes
-// objects and runs the merge driver an attribute names, and the filters under merge.renormalize, so
-// it runs only as this own Writes verb (ownWrite), after MergeTree's read refuses a driver or filter
-// of the repository's own configuration, with an empty hooks folder of its own (withHooks). It
-// fires no hook event, so it is noHook: it runs without the hook read, on every git Ready passes.
-// It exits 0 for a clean merge and 1 for one with conflicts.
+// verbMergeTree is MergeTree's merge-tree --write-tree: the tree's name, then each conflicted path
+// once, NUL-ended, and no message; it exits 1 for conflicts. It runs only as gitrun's own, with
+// withHooks, and fires no hook event, so it is noHook.
 func verbMergeTree() Verb {
 	return Verb{
 		Name:    "merge-tree",
@@ -332,17 +314,10 @@ func verbMergeTree() Verb {
 	}
 }
 
-// verbSnapshot is git stash create, which writes a commit of the tracked work tree and the index
-// over HEAD, with the index's commit its second parent, prints its name, and moves no ref: not
-// refs/stash, and no reflog. It prints nothing when neither differs from HEAD. It sets user.name,
-// user.email and commit.gpgSign by its own -c pairs, each a key callerKeys holds, and argv pins
-// author.* and committer.* after them (ident), so the commit's identity is gitrun <gitrun@invalid>
-// whatever the repository names, and it is not signed. stash is off the read list, since it
-// writes the refreshed index and objects, runs the clean filter an attribute names and git status
-// in a checked-out submodule, so it runs only as this own Writes verb (ownWrite), after
-// Snapshot's read refuses a filter of the repository's own configuration and a checked-out
-// submodule, with an empty hooks folder of its own (withHooks) and the hook read: writing the
-// index can fire post-index-change.
+// verbSnapshot is Snapshot's stash create: it prints a commit's name, or nothing when neither the
+// work tree nor the index differs from HEAD, and moves no ref. Its -c pairs, each a key callerKeys
+// holds, and argv's author.* and committer.* pins (ident) make it gitrun <gitrun@invalid>'s and
+// unsigned. It runs only as gitrun's own, with withHooks and the hook read (post-index-change).
 func verbSnapshot() Verb {
 	return Verb{
 		Name:    "snapshot",
@@ -355,14 +330,9 @@ func verbSnapshot() Verb {
 	}
 }
 
-// verbWorkDiffers has git diff compare the work tree with a commit at one path of its tree, and
-// say nothing (--quiet): it exits 0 for the same and 1 for a difference. --no-ext-diff and
-// --no-textconv keep the repository's diff programs out, and --ignore-submodules=all reads no
-// submodule. The path is a tree's path after --, never a pathspec's magic, which WorkDiffers
-// refuses before the run. diff is off the read list, since it runs the clean filter an attribute
-// names for a file whose stat changed and may write the refreshed index back, so it runs as a
-// Writes verb of gitrun's own (ownWrites), after WorkDiffers' read, with an empty hooks folder
-// (withHooks), the hook read and every hook event's pin; a caller's diff runs in no form.
+// verbWorkDiffers is WorkDiffers' diff --quiet of the work tree against a commit at one tree path
+// after --: it exits 1 for a difference. --ignore-submodules=all reads no submodule. It runs only
+// as gitrun's own, with withHooks and the hook read; a caller's diff runs in no form.
 func verbWorkDiffers() Verb {
 	return Verb{
 		Name:    "work-differs",
@@ -374,15 +344,10 @@ func verbWorkDiffers() Verb {
 	}
 }
 
-// verbArchive has git archive write a tar of a commit's tree to stdout, which goes to Archive's
-// writer as git prints it (stream), under limit, a cap Archive's caller passes, up to maxStream.
-// --format=tar is git's built-in tar, registered before any tar.<format>.command a configuration
-// names, so no archive format runs a program; no --remote, --exec, --output or
-// --worktree-attributes is in its form. archive is off the read list, since it runs the smudge
-// filter an attribute names for each file, so it runs only as this own Writes verb (ownWrite),
-// after Archive's read refuses a smudge or process filter of any scope git reads, with an empty
-// hooks folder of its own (withHooks). It fires no hook event, so it is noHook. export-subst's
-// %G? checks a signature through gpg.program, which the prefix pins to the null device.
+// verbArchive is Archive's archive --format=tar, git's built-in tar, before any
+// tar.<format>.command, streamed to Archive's writer (stream) under limit. export-subst's %G?
+// reads gpg.program, which the prefix pins to the null device. It runs only as gitrun's own, with
+// withHooks, and fires no hook event, so it is noHook.
 func verbArchive(limit int) Verb {
 	return Verb{
 		Name:    "archive",

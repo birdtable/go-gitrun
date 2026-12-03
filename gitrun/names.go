@@ -20,11 +20,8 @@ const (
 
 // String is the form's name.
 func (r Renames) String() string {
-	switch r {
-	case NoRenames:
-		return "NoRenames"
-	case NewPaths:
-		return "NewPaths"
+	if r >= NoRenames && r <= NewPaths {
+		return [...]string{"NoRenames", "NewPaths"}[r-1]
 	}
 	return "Renames(" + strconv.Itoa(int(r)) + ")"
 }
@@ -40,30 +37,23 @@ func (r Renames) String() string {
 // where it may be past the cut. A path git prints that a tree cannot hold, one holding a control
 // character among them, is a *Failed, never answered in part. None is an empty list.
 func (g *Git) Names(ctx context.Context, root, base, head string, r Renames) ([]string, error) {
-	if err := dashed(base, head); err != nil {
+	rs, err := revs(base, head)
+	if err != nil {
 		return nil, err
 	}
 	v := verbNames(r)
 	if v.Name == "" {
 		return nil, fmt.Errorf("%w: %v is no form of Names", errValue, r)
 	}
-	rb, err := rev(base)
-	if err != nil {
-		return nil, err
-	}
-	rh, err := rev(head)
-	if err != nil {
-		return nil, err
-	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return nil, err
 	}
-	tb, err := s.resolveAs(ctx, rb, treeOf())
+	tb, err := s.resolveAs(ctx, rs[0], treeOf())
 	if err != nil {
 		return nil, err
 	}
-	th, err := s.resolveAs(ctx, rh, treeOf())
+	th, err := s.resolveAs(ctx, rs[1], treeOf())
 	if err != nil {
 		return nil, err
 	}
@@ -71,30 +61,9 @@ func (g *Git) Names(ctx context.Context, root, base, head string, r Renames) ([]
 	if err != nil {
 		return nil, s.lacking(ctx, "git diff-tree failed", err)
 	}
-	paths, err := parseNames(out)
+	paths, _, err := treePaths(out)
 	if err != nil {
 		return nil, &Failed{What: "git diff-tree printed what it does not print", Err: err}
-	}
-	return paths, nil
-}
-
-// parseNames reads NUL-ended paths of a tree and answers them in their order, each once.
-func parseNames(out []byte) ([]string, error) {
-	recs, err := records(out)
-	if err != nil {
-		return nil, err
-	}
-	paths := make([]string, 0, len(recs))
-	seen := make(map[string]bool, len(recs))
-	for _, r := range recs {
-		p := string(r)
-		if err := checkTreePath(p); err != nil {
-			return nil, err
-		}
-		if !seen[p] {
-			seen[p] = true
-			paths = append(paths, p)
-		}
 	}
 	return paths, nil
 }

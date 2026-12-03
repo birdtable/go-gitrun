@@ -29,7 +29,7 @@ func (g *Git) Snapshot(ctx context.Context, root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if err := definedHere(set, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
+	if err := defined(set, true, "filter.<driver>.clean", "filter.<driver>.process"); err != nil {
 		return "", err
 	}
 	s, err := g.open(ctx, root, true)

@@ -142,6 +142,23 @@ func rev(s string) (Value, error) {
 	return Rev().Value(s)
 }
 
+// revs is each of texts as rev's Value, in order, after dashed: one that starts with - is an
+// ErrValue, and one Rev refuses otherwise an ErrBadRev, each before anything starts.
+func revs(texts ...string) ([]Value, error) {
+	if err := dashed(texts...); err != nil {
+		return nil, err
+	}
+	vals := make([]Value, len(texts))
+	for i, t := range texts {
+		v, err := rev(t)
+		if err != nil {
+			return nil, err
+		}
+		vals[i] = v
+	}
+	return vals, nil
+}
+
 // resolve is the full object name of the commit r names, resolveAs's of commitOf.
 func (s *session) resolve(ctx context.Context, r Value) (Value, error) {
 	return s.resolveAs(ctx, r, commitOf())

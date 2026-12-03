@@ -17,40 +17,11 @@ import (
 // one that names no commit is a *Missing; in a shallow clone, a *NotReady. A patch past 4 MiB is
 // a *Failed matching ErrPastCap, never a short one. No difference is an empty patch.
 func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error) {
-	if err := dashed(base, head); err != nil {
-		return nil, err
-	}
-	rb, err := rev(base)
+	rs, err := revs(base, head)
 	if err != nil {
 		return nil, err
 	}
-	rh, err := rev(head)
-	if err != nil {
-		return nil, err
-	}
-	s, err := g.open(ctx, root, true)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.notShallow(ctx); err != nil {
-		return nil, err
-	}
-	cb, err := s.resolve(ctx, rb)
-	if err != nil {
-		return nil, err
-	}
-	ch, err := s.resolve(ctx, rh)
-	if err != nil {
-		return nil, err
-	}
-	out, err := s.run(ctx, verbPatch(), Input{}, cb, ch)
-	if err != nil {
-		return nil, s.lacking(ctx, "git diff-tree failed", err)
-	}
-	if err := parsePatch(out); err != nil {
-		return nil, &Failed{What: "git diff-tree printed what it does not print", Err: err}
-	}
-	return out, nil
+	return g.patchOf(ctx, root, verbPatch(), rs)
 }
 
 // parsePatch holds a patch to what diff-tree -p prints for two trees: nothing, or a file's
@@ -77,13 +48,16 @@ func parsePatch(out []byte) error {
 // *NotReady. A patch past 4 MiB is a *Failed matching ErrPastCap, never a short one. A commit that
 // changes nothing is an empty patch.
 func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, error) {
-	if err := dashed(revision); err != nil {
-		return nil, err
-	}
-	r, err := rev(revision)
+	rs, err := revs(revision)
 	if err != nil {
 		return nil, err
 	}
+	return g.patchOf(ctx, root, verbCommitPatch(), rs)
+}
+
+// patchOf is Patch's and CommitPatch's tail: in a repository that is not a shallow clone, it
+// resolves each of rs to its commit, runs v over them, and answers the patch it printed.
+func (g *Git) patchOf(ctx context.Context, root string, v Verb, rs []Value) ([]byte, error) {
 	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return nil, err
@@ -91,11 +65,13 @@ func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, e
 	if err := s.notShallow(ctx); err != nil {
 		return nil, err
 	}
-	c, err := s.resolve(ctx, r)
-	if err != nil {
-		return nil, err
+	cs := make([]Value, len(rs))
+	for i, r := range rs {
+		if cs[i], err = s.resolve(ctx, r); err != nil {
+			return nil, err
+		}
 	}
-	out, err := s.run(ctx, verbCommitPatch(), Input{}, c)
+	out, err := s.run(ctx, v, Input{}, cs...)
 	if err != nil {
 		return nil, s.lacking(ctx, "git diff-tree failed", err)
 	}

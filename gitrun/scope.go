@@ -117,22 +117,11 @@ func scopeVerbs() [][]Arg {
 // read (Scope): ScopeValues of ScopeSystem reads its key. A value is answered as stored. None set
 // is an empty list.
 func (g *Git) HooksPaths(ctx context.Context, root string) ([]Scoped, error) {
-	s, err := g.open(ctx, root, false)
-	if err != nil {
+	out, err := g.scopeRead(ctx, root, verbHooksPaths())
+	if out == nil || err != nil {
 		return nil, err
 	}
-	out, err := s.run(ctx, verbHooksPaths(), Input{})
-	if silent(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, answer("git config could not be read", err)
-	}
-	set, err := parseScoped(out)
-	if err != nil {
-		return nil, &Failed{What: "git config printed what it does not print", Err: err}
-	}
-	return set, nil
+	return scopeParsed(parseScoped(out))
 }
 
 // ScopeHookKeys answers the name of every hook.*, include.* and includeIf.* key of the scope's file
@@ -170,7 +159,8 @@ func (g *Git) ScopeValues(ctx context.Context, root string, scope Scope, key Sco
 	return scopeParsed(parseScopeValues(out, key == WorktreeConfigKey))
 }
 
-// scopeRead runs v, a scope read, and answers what it printed, or nil when no key matched.
+// scopeRead runs v, a scope read or HooksPaths' read, and answers what it printed, or nil when no
+// key matched.
 func (g *Git) scopeRead(ctx context.Context, root string, v Verb) ([]byte, error) {
 	s, err := g.open(ctx, root, false)
 	if err != nil {
@@ -188,7 +178,7 @@ func (g *Git) scopeRead(ctx context.Context, root string, v Verb) ([]byte, error
 
 // scopeParsed is a scope read's answer: what its parser read, or a *Failed for output git does not
 // print.
-func scopeParsed(set []string, err error) ([]string, error) {
+func scopeParsed[T any](set []T, err error) ([]T, error) {
 	if err != nil {
 		return nil, &Failed{What: "git config printed what it does not print", Err: err}
 	}

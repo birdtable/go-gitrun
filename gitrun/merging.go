@@ -142,18 +142,22 @@ func (g *Git) WorkObjects(ctx context.Context, root string, paths []string) ([]s
 
 // withHooks runs v, a Writes verb of gitrun's own, with in, vals and an empty hooks folder made for
 // this run alone, readable by this account alone, and removed after it.
-func (s *session) withHooks(ctx context.Context, v Verb, in Input, vals ...Value) (_ []byte, err error) {
+func (s *session) withHooks(ctx context.Context, v Verb, in Input, vals ...Value) ([]byte, error) {
+	return emptyHooks(in, func(in Input) ([]byte, error) { return s.run(ctx, v, in, vals...) })
+}
+
+// emptyHooks answers run's, given in with an empty hooks folder made for this run alone, readable by
+// this account alone, and removed after it: withHooks' folder, and login's.
+func emptyHooks(in Input, run func(Input) ([]byte, error)) (_ []byte, err error) {
 	dir, err := os.MkdirTemp("", "gitrun-hooks-")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { err = errors.Join(err, os.Remove(dir)) }()
-	hooks, err := Path().Value(dir)
-	if err != nil {
+	if in.Hooks, err = Path().Value(dir); err != nil {
 		return nil, err
 	}
-	in.Hooks = hooks
-	return s.run(ctx, v, in, vals...)
+	return run(in)
 }
 
 // regularFiles answers the index in paths of each that is a regular file under dir, reached

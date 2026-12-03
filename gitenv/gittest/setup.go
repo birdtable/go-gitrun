@@ -2,6 +2,7 @@ package gittest
 
 import (
 	"bytes"
+	"io"
 	"os"
 	"os/exec" //nolint:depguard // gittest is a leaf and cannot import the proc runner; a test's git runs under t's context
 	"path/filepath"
@@ -328,8 +329,15 @@ func setupGit(t testing.TB, dir, stdin string, args ...string) string {
 	for _, p := range ps {
 		argv = append(argv, "-c", p.key+"="+p.value)
 	}
-	cmd := exec.CommandContext(t.Context(), GitPath(t), append(argv, args...)...) //nolint:gosec // the host's git, with gittest's literal subcommands and the test's own values
-	cmd.Dir, cmd.Env, cmd.Stdin = dir, Git(t.TempDir()), strings.NewReader(stdin)
+	return runGit(t, Git(t.TempDir()), dir, strings.NewReader(stdin), argv, args...)
+}
+
+// runGit runs the host's git, GitPath's, with pre, then args, in dir under env, with stdin, and is
+// its stdout, trimmed. A git that fails fails t with args and its stderr. It is gittest's one start.
+func runGit(t testing.TB, env []string, dir string, stdin io.Reader, pre []string, args ...string) string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), GitPath(t), append(pre, args...)...) //nolint:gosec // the host's git, with gittest's literal subcommands and the test's own values
+	cmd.Dir, cmd.Env, cmd.Stdin = dir, env, stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {

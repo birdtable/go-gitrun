@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"slices"
 )
 
 // Archive writes to w a tar of commit's tree, as git archive --format=tar makes it, up to limit
@@ -25,7 +24,8 @@ import (
 // ErrBadRev, and one that names no commit a *Missing, or a *NotReady in a shallow clone where it
 // may be past the cut.
 func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, limit int64) error {
-	if err := dashed(commit); err != nil {
+	rs, err := revs(commit)
+	if err != nil {
 		return err
 	}
 	if w == nil {
@@ -34,15 +34,11 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	if limit < 1 || limit > maxStream {
 		return fmt.Errorf("%w: the cap %d is outside 1 to %d", errValue, limit, maxStream)
 	}
-	rc, err := rev(commit)
-	if err != nil {
-		return err
-	}
 	set, err := g.Programs(ctx, root)
 	if err != nil {
 		return err
 	}
-	if err := definedAnywhere(set, "filter.<driver>.smudge", "filter.<driver>.process"); err != nil {
+	if err := defined(set, false, "filter.<driver>.smudge", "filter.<driver>.process"); err != nil {
 		return err
 	}
 	s, err := g.open(ctx, root, true)
@@ -52,23 +48,12 @@ func (g *Git) Archive(ctx context.Context, root, commit string, w io.Writer, lim
 	if err := s.onTop(ctx); err != nil {
 		return err
 	}
-	c, err := s.resolve(ctx, rc)
+	c, err := s.resolve(ctx, rs[0])
 	if err != nil {
 		return err
 	}
 	if _, err := s.withHooks(ctx, verbArchive(int(limit)), Input{out: w}, c); err != nil {
 		return s.lacking(ctx, "git archive failed", err)
-	}
-	return nil
-}
-
-// definedAnywhere is a *NotReady, FilterConfig, for the first key of set, of any scope, that one of
-// rows names, with Found the key; nil when there is none.
-func definedAnywhere(set []Setting, rows ...string) error {
-	for _, s := range set {
-		if row, _ := programUse(s.Key); slices.Contains(rows, row.key) {
-			return &NotReady{Reason: FilterConfig, Found: s.Key}
-		}
 	}
 	return nil
 }
