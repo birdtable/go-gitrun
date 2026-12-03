@@ -172,8 +172,14 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 			t.Errorf("%q without Writes: %v", argText(v), err)
 		}
 	}
-	if got, want := len(r.list()), 2*len(refused)+len(allowed); got != want {
-		t.Errorf("%d runs were seen, want %d: a hook read and the verb for each Writes verb, and each other verb", got, want)
+	want := 2*len(refused) + len(allowed)
+	for _, v := range refused {
+		if writesIndex(v) {
+			want++
+		}
+	}
+	if got := len(r.list()); got != want {
+		t.Errorf("%d runs were seen, want %d: a hook read and the verb for each Writes verb, a filter read besides for each that writes an index, and each other verb", got, want)
 	}
 }
 

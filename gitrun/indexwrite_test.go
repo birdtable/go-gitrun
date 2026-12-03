@@ -26,9 +26,13 @@ import (
 // when the timing makes an entry racily clean.
 func TestAnIndexWriteRefusesAFilterTheRepositoryDefines(t *testing.T) {
 	t.Parallel()
-	hooks := func(t *testing.T) Input { return Input{Hooks: value(t, Path(), t.TempDir())} }
+	hooks := func(t *testing.T) Input {
+		t.Helper()
+		return Input{Hooks: value(t, Path(), t.TempDir())}
+	}
 	run := func(v Verb, in func(*testing.T, string) Input, vals ...func(*testing.T) Value) func(*testing.T, *Git, string) error {
 		return func(t *testing.T, g *Git, repo string) error {
+			t.Helper()
 			var vs []Value
 			for _, f := range vals {
 				vs = append(vs, f(t))
@@ -37,15 +41,25 @@ func TestAnIndexWriteRefusesAFilterTheRepositoryDefines(t *testing.T) {
 			return err
 		}
 	}
-	plain := func(t *testing.T, _ string) Input { return hooks(t) }
+	plain := func(t *testing.T, _ string) Input {
+		t.Helper()
+		return hooks(t)
+	}
 	info := func(t *testing.T, repo string) Input {
+		t.Helper()
 		in := hooks(t)
 		blob := strings.TrimSpace(hostGit(t, repo, "rev-parse", "HEAD:a.txt"))
 		in.Stdin = []byte("100644 " + blob + " 0\tb.txt\n")
 		return in
 	}
-	head := func(t *testing.T) Value { return value(t, Rev(), "HEAD") }
-	folder := func(t *testing.T) Value { return value(t, Path(), filepath.Join(t.TempDir(), "w")) }
+	head := func(t *testing.T) Value {
+		t.Helper()
+		return value(t, Rev(), "HEAD")
+	}
+	folder := func(t *testing.T) Value {
+		t.Helper()
+		return value(t, Path(), filepath.Join(t.TempDir(), "w"))
+	}
 	for _, c := range []struct {
 		name, key, verb string
 		do              func(*testing.T, *Git, string) error
@@ -65,14 +79,17 @@ func TestAnIndexWriteRefusesAFilterTheRepositoryDefines(t *testing.T) {
 		{"worktree add", "process", "worktree",
 			run(Verb{Name: "worktree", Args: append(append(words("worktree", "add", "--detach", "--"), Slot(Path())), Word("HEAD")), Max: maxStdout, Writes: true}, plain, folder)},
 		{"WriteTree", "process", "write-tree", func(t *testing.T, g *Git, repo string) error {
+			t.Helper()
 			_, err := g.WriteTree(t.Context(), repo, "")
 			return err
 		}},
 		{"Snapshot, a smudge filter", "smudge", "stash", func(t *testing.T, g *Git, repo string) error {
+			t.Helper()
 			_, err := g.Snapshot(t.Context(), repo)
 			return err
 		}},
 		{"WorkDiffers, a smudge filter", "smudge", "diff", func(t *testing.T, g *Git, repo string) error {
+			t.Helper()
 			_, err := g.WorkDiffers(t.Context(), repo, "HEAD", []string{"a.txt"})
 			return err
 		}},
