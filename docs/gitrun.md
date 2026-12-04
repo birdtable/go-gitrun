@@ -128,7 +128,9 @@ transport that gitrun can pin:
   reset. With NoAccount, those pairs are all that the run and its hook read take of the account's
   configuration: GIT_CONFIG_GLOBAL is still the null device, so no hook, address rewrite or other
   key of the account's reaches the run, and the home is still the account's, so a helper finds its
-  own login. A Login verb on a Git made without WithHome, or with NoHome or Input.Home, is
+  own login. Files a transport reads from that home (curl's `.netrc`, a store helper's
+  `.git-credentials`, ssh's `~/.ssh/config`) are still read, as for any NoAccount verb; only
+  NoHome or Input.Home takes them away. A Login verb on a Git made without WithHome, or with NoHome or Input.Home, is
   ErrSlots; Login on a verb with no Transports is ErrUnknownVerb; an entry git prints with no
   value, or a key that holds an `=` (a `-c` pair is cut at its first), is a `*Failed`, and no
   run starts. The observer's Ran.Argv shows each such pair's key with no user or password, as

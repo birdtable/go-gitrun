@@ -100,9 +100,10 @@ type Verb struct {
 	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
 	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
 	ident bool
-	// NoAccount is a verb that reads no configuration of the account's: GIT_CONFIG_GLOBAL is the
-	// null device. NoHome is one run with Input.Home, an empty folder, as its home (gitenv.NoHome),
-	// so curl reads no .netrc either.
+	// NoAccount is a verb that reads no configuration of the account's but, with Login, its helper
+	// keys (Login): GIT_CONFIG_GLOBAL is the null device. Its home stays the account's, so files a
+	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
+	// NoHome, one run with Input.Home, an empty folder, as its home (gitenv.NoHome), takes them away.
 	NoAccount, NoHome bool
 	// Long is a verb whose deadline is twelve times the Git's, as a fetch's is.
 	Long bool

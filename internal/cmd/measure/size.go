@@ -12,7 +12,7 @@ import (
 // change itself raises Ceiling to its measured count, in a commit that says what the added lines
 // are for. The module's size is held there so a pull request past the ceiling fails at its own head,
 // not at the tag.
-const Ceiling = 7851
+const Ceiling = 7852
 
 // Count is the module's size in its two parts: the test support, gitenv/gittest, exported for a
 // caller's tests and run by none of its programs, and the runtime packages, which are every other
