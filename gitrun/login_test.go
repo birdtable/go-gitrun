@@ -23,7 +23,7 @@ import (
 //   - the same fetch without Login runs no helper at all;
 //   - the observer's Ran.Argv has the resets, then the account's pair as loginShown, then the
 //     verb's own -c pairs, and no helper's path;
-//   - a Login verb with no WithHome, NoAccount, NoHome or Input.Home is ErrSlots, one with no
+//   - a Login verb with no WithHome, with NoHome or with Input.Home is ErrSlots, one with no
 //     Transports ErrUnknownVerb, and the account's helper with no value, or under a key holding an
 //     =, a *Failed: each started no fetch, and ran no helper.
 //
@@ -114,8 +114,8 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 	t.Run("refused", func(t *testing.T) {
 		t.Parallel()
 		noTransports := Verb{Name: "fetch", Args: []Arg{Word("fetch"), Slot(text), Word("HEAD")}, Max: maxStdout, Writes: true, Login: true}
-		noAccount, noHome := fetch(true), fetch(true)
-		noAccount.NoAccount, noHome.NoHome = true, true
+		noHome := fetch(true)
+		noHome.NoHome = true
 		// homed is a Writes verb's Input with a home of the run's own.
 		homed := func(t *testing.T) Input {
 			t.Helper()
@@ -132,7 +132,6 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 			want    error
 		}{
 			{"no WithHome", false, "", fetch(true), nil, ErrSlots},
-			{"NoAccount", true, "", noAccount, nil, ErrSlots},
 			{"NoHome", true, "", noHome, homed, ErrSlots},
 			{"Input.Home", true, "", fetch(true), homed, ErrSlots},
 			{"no Transports", true, "", noTransports, nil, ErrUnknownVerb},
@@ -161,6 +160,124 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 			if slices.Contains(r.verbs(), "fetch") {
 				t.Errorf("%s: the fetch started: %q", c.name, r.verbs())
 			}
+		}
+	})
+}
+
+// TestALoginNoAccountRunTakesTheAccountsHelpersAlone: a real git's Login fetch with NoAccount, under
+// WithHome, whose home's configuration names a hook (hook.x.command and hook.x.event), a
+// credential.helper, and a url.<base>.insteadOf that sends every file:// and https:// address to a
+// folder that is not there:
+//   - from a file:// remote, the fetch runs and succeeds: the hook read did not read the account's
+//     hook keys, and the fetch did not read its insteadOf; Ran.Argv has the resets, then the
+//     account's credential.helper pair as loginShown;
+//   - from a server that answers 401, the account's credential.helper runs, as the -c pair names
+//     it, and the fetch fails at the prompt, not at the insteadOf;
+//   - the same file:// fetch with Login and no NoAccount is a *NotReady, HookConfig, on git 2.54
+//     and later, with no fetch started; before 2.54 it fails, the insteadOf read;
+//   - with no hook keys in the home, that fetch fails on every git, so the insteadOf is where git
+//     looks;
+//   - the hook's program never runs.
+//
+// What it costs when this fails: a caller whose account keeps hooks in its global configuration
+// cannot log in without copying the account's home; or a NoAccount Login run reads the account's
+// configuration, its hooks and its address rewrites, on the caller's account.
+func TestALoginNoAccountRunTakesTheAccountsHelpersAlone(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Basic realm="probe"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	git := gittest.GitPath(t)
+	text := NewKind("text", func(string) error { return nil }, nil)
+	hooks := func() Input { return Input{Hooks: value(t, Path(), t.TempDir())} }
+	fetch := func(transport string, noAccount bool, args ...Arg) Verb {
+		return Verb{
+			Name: "fetch", Max: maxStdout, Writes: true, Transports: []string{transport}, Login: true, NoAccount: noAccount,
+			Args: append(args, Word("fetch"), Slot(text), Word("HEAD")),
+		}
+	}
+	fileURL := value(t, text, "file:///"+strings.TrimPrefix(slash(remote(t)), "/"))
+	// setup is a repository to fetch into, and a home naming the account's helper, the insteadOf
+	// and, when hooked, the hook; marks is the helper's and the hook's.
+	setup := func(t *testing.T, hooked bool) (repo, home string, marks [2]string) {
+		t.Helper()
+		var progs [2]string
+		repo, progs[0], marks[0] = planted(t)
+		_, progs[1], marks[1] = planted(t)
+		cfg := fmt.Sprintf("[credential]\n\thelper = %s\n[url \"file:///gone/\"]\n\tinsteadOf = file:///\n\tinsteadOf = https://\n", slash(progs[0]))
+		if hooked {
+			cfg += fmt.Sprintf("[hook \"x\"]\n\tcommand = %s\n\tevent = pre-push\n", slash(progs[1]))
+		}
+		home = t.TempDir()
+		writeFile(t, filepath.Join(home, ".gitconfig"), cfg, 0o600)
+		return repo, home, marks
+	}
+
+	t.Run("file, NoAccount", func(t *testing.T) {
+		t.Parallel()
+		repo, home, marks := setup(t, true)
+		r := &runs{}
+		_, err := newGit(t, git, r, WithHome(home)).Run(t.Context(), repo, fetch("file", true), hooks(), fileURL)
+		noMark(t, "a NoAccount Login fetch, the hook", marks[1], err)
+		if err != nil {
+			t.Errorf("a NoAccount Login fetch from a file:// remote: %v, want it to run, reading no hook and no insteadOf of the account's", err)
+		}
+		var ran []string
+		for _, x := range r.list() {
+			if x.Verb == "fetch" {
+				ran = x.Argv
+			}
+		}
+		want := slices.Concat(transportResets(), []string{"-c", "credential.helper=" + loginShown})
+		if len(ran) < len(want)+1 || !slices.Equal(ran[1:len(want)+1], want) {
+			t.Errorf("a NoAccount Login fetch: Ran.Argv %q, want %q after git's path", ran, want)
+		}
+	})
+
+	t.Run("https, NoAccount", func(t *testing.T) {
+		t.Parallel()
+		repo, home, marks := setup(t, true)
+		g := newGit(t, git, &runs{}, WithHome(home))
+		_, err := g.Run(t.Context(), repo, fetch("https", true, Word("-c"), Word("http.sslVerify=false")), hooks(), value(t, text, srv.URL+"/r.git"))
+		noMark(t, "a NoAccount Login fetch from https, the hook", marks[1], err)
+		if b, rerr := os.ReadFile(marks[0]); rerr != nil || !strings.Contains(string(b), " get") {
+			t.Errorf("a NoAccount Login fetch from https: the account's credential.helper did not run (%q, %v); the run gave %v", b, rerr, err)
+		}
+		if _, ok := errors.AsType[*NotReady](err); ok || err == nil {
+			t.Errorf("a NoAccount Login fetch from a server that answers 401: %v, want it to fail at the prompt", err)
+		}
+	})
+
+	t.Run("Login without NoAccount", func(t *testing.T) {
+		t.Parallel()
+		repo, home, marks := setup(t, true)
+		r := &runs{}
+		g := newGit(t, git, r, WithHome(home))
+		_, err := g.Run(t.Context(), repo, fetch("file", false), hooks(), fileURL)
+		noMark(t, "a Login fetch, the hook", marks[1], err)
+		found, verr := g.version(t.Context(), git, repo)
+		if verr != nil {
+			t.Fatal(verr)
+		}
+		nr, ok := errors.AsType[*NotReady](err)
+		switch {
+		case found.atLeast(2, 54) && (!ok || nr.Reason != HookConfig):
+			t.Errorf("a Login fetch whose account names a hook, on git %s: %v, want a *NotReady, HookConfig", found.text, err)
+		case found.atLeast(2, 54) && slices.Contains(r.verbs(), "fetch"):
+			t.Errorf("a Login fetch whose account names a hook, on git %s: the fetch started: %q", found.text, r.verbs())
+		case err == nil:
+			t.Errorf("a Login fetch whose account sends file:// elsewhere, on git %s: <nil>, want it to fail", found.text)
+		}
+	})
+
+	t.Run("the insteadOf, read", func(t *testing.T) {
+		t.Parallel()
+		repo, home, _ := setup(t, false)
+		_, err := newGit(t, git, &runs{}, WithHome(home)).Run(t.Context(), repo, fetch("file", false), hooks(), fileURL)
+		if err == nil {
+			t.Error("a Login fetch whose account sends file:// elsewhere: <nil>, want it to fail, so the plant is where git looks")
 		}
 	})
 }

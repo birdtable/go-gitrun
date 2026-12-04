@@ -100,9 +100,10 @@ type Verb struct {
 	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
 	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
 	ident bool
-	// NoAccount is a verb that reads no configuration of the account's: GIT_CONFIG_GLOBAL is the
-	// null device. NoHome is one run with Input.Home, an empty folder, as its home (gitenv.NoHome),
-	// so curl reads no .netrc either.
+	// NoAccount is a verb that reads no configuration of the account's but, with Login, its helper
+	// keys (Login): GIT_CONFIG_GLOBAL is the null device. Its home stays the account's, so files a
+	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
+	// NoHome, one run with Input.Home, an empty folder, as its home (gitenv.NoHome), takes them away.
 	NoAccount, NoHome bool
 	// Long is a verb whose deadline is twelve times the Git's, as a fetch's is.
 	Long bool
@@ -133,12 +134,13 @@ type Verb struct {
 	Transports []string
 	// Login is a Transports verb that logs in as the account: before the run, gitrun reads the
 	// account's credential.helper and credential.<url>.helper keys, its global scope alone and its
-	// includes not followed, and
-	// gives each back, in order and under its own name, as a -c pair after the resets and before the
-	// verb's own pairs, so the account's helpers run and the repository's stay reset. A Git made
-	// without WithHome, NoAccount, NoHome or Input.Home is ErrSlots. The observer's Ran.Argv shows
-	// each pair's key with no user or password, as Programs answers it, and loginShown for its
-	// value, which can hold a password; git's own stderr may still name a helper it cannot start.
+	// includes not followed, and gives each back, in order and under its own name, as a -c pair
+	// after the resets and before the verb's own, so the account's helpers run and the repository's
+	// stay reset. With NoAccount these pairs are all the run, and the hook read, take of the
+	// account's configuration, and the home stays the account's, so a helper finds its login. A Git
+	// made without WithHome, NoHome or Input.Home is ErrSlots. The observer's Ran.Argv shows each
+	// pair's key with no user or password, as Programs answers it, and loginShown for its value,
+	// which can hold a password; git's own stderr may still name a helper it cannot start.
 	Login bool
 }
 
@@ -719,8 +721,8 @@ func fits(v Verb, in Input) error {
 		return refuse("no home for a verb with NoHome")
 	case home && !v.NoHome && !v.Writes:
 		return refuse("a home for a verb that neither has NoHome nor writes")
-	case v.Login && (v.NoAccount || v.NoHome || home):
-		return refuse("Login logs in as the account, which NoAccount, NoHome and a home of the run's take away")
+	case v.Login && (v.NoHome || home):
+		return refuse("Login logs in as the account, which NoHome and a home of the run's take away")
 	}
 	return checkEnv(v.Name, in.Env)
 }
