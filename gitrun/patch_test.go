@@ -2,6 +2,7 @@ package gitrun
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -60,5 +61,61 @@ func TestPatchIsWhatTheRangeAddsAsText(t *testing.T) {
 	none, err := g.Patch(t.Context(), repo, "HEAD", "HEAD")
 	if err != nil || len(none) != 0 {
 		t.Errorf("Patch HEAD HEAD = %q, %v, want an empty patch", none, err)
+	}
+}
+
+// TestAPatchPastTheCapIsAnsweredWhenDeletionsMakeIt: Patch and CommitPatch answer a patch that
+// deletes two files of more than 4 MiB each as each file's diff --git, deleted file mode and index
+// lines alone, none of its text, a marker line among it; a patch that deletes one such file,
+// changes a line of another and adds a third as the deletion's header lines, the changed line and
+// the added one; and a patch that adds such a file as a *Failed matching ErrPastCap.
+//
+// What it costs when this fails: a push that deletes a large folder is refused by a scan of the
+// lines it adds, the patch past the cap with lines the scan never reads; or a patch past the cap
+// is answered cut short, and the scan passes added lines it never saw.
+func TestAPatchPastTheCapIsAnsweredWhenDeletionsMakeIt(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t, map[string]string{"seed.txt": "seed\n"})
+	const marker = "deleted-text-marker"
+	big := func(name string) string {
+		return name + " " + marker + "\n" + strings.Repeat(strings.Repeat("d", 63)+"\n", maxListing/64)
+	}
+	c0 := r.commit(r.files(map[string]string{"a.big": big("a.big"), "b.big": big("b.big"), "keep.txt": "one\ntwo\n"}), "two files past the cap")
+	c1 := r.commit(r.files(map[string]string{"keep.txt": "one\ntwo\n"}), "both deleted", c0)
+	c2 := r.commit(r.files(map[string]string{"c.big": big("c.big"), "keep.txt": "one\ntwo\n"}), "one added", c1)
+	c3 := r.commit(r.files(map[string]string{"keep.txt": "one\nTWO\n", "new.txt": "added\n"}), "one deleted, one changed, one added", c2)
+	// header is the lines git prints for a deleted file with -D: no --- and +++ pair, no hunk
+	header := func(name, commit string) string {
+		blob := r.git("", "", "rev-parse", "--short", commit+":"+name)
+		return "diff --git a/" + name + " b/" + name + "\ndeleted file mode 100644\nindex " + blob + ".." + strings.Repeat("0", len(blob)) + "\n"
+	}
+	reads := map[string]func(base, head string) ([]byte, error){
+		"Patch":       func(base, head string) ([]byte, error) { return r.g.Patch(t.Context(), r.dir, base, head) },
+		"CommitPatch": func(_, head string) ([]byte, error) { return r.g.CommitPatch(t.Context(), r.dir, head) },
+	}
+	for name, read := range reads {
+		got, err := read(c0, c1)
+		if want := header("a.big", c0) + header("b.big", c0); err != nil || string(got) != want {
+			t.Errorf("%s of two deletions past the cap = %.300q, %v, want %q", name, got, err, want)
+		}
+		if bytes.Contains(got, []byte(marker)) {
+			t.Errorf("%s of two deletions past the cap holds the deleted files' text", name)
+		}
+		got, err = read(c2, c3)
+		if err != nil {
+			t.Errorf("%s of a deletion past the cap, a change and an addition: %v, want the patch", name, err)
+		}
+		if !bytes.HasPrefix(got, []byte(header("c.big", c2)+"diff --git a/keep.txt b/keep.txt\n")) || bytes.Contains(got, []byte(marker)) {
+			t.Errorf("%s of a deletion past the cap, a change and an addition = %.300q, want c.big's header lines alone first", name, got)
+		}
+		for _, want := range []string{"--- a/keep.txt\n+++ b/keep.txt\n@@ -2 +2 @@\n-two\n+TWO\n", "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+added\n"} {
+			if !bytes.Contains(got, []byte(want)) {
+				t.Errorf("%s of a deletion past the cap, a change and an addition = %.300q, want it to hold %q", name, got, want)
+			}
+		}
+		got, err = read(c1, c2)
+		if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || got != nil {
+			t.Errorf("%s of an addition past the cap: %d bytes, %v, want a *Failed matching ErrPastCap and nothing", name, len(got), err)
+		}
 	}
 }
