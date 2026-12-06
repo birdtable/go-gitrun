@@ -50,9 +50,9 @@ func patchHistory(t *testing.T) (repo, mark string, commits [5]string) {
 }
 
 // TestCommitPatchIsAgainstTheFirstParentOrNothing: on patchHistory's repository, CommitPatch answers
-// the root commit's file as added, the rename as the path it left and the path it took, the merge
-// as what it brings over its first parent and nothing of the main commit's, the empty commit as
-// an empty patch, and leaves no mark.
+// the root commit's file as added, the rename as the path it left, its header lines alone, and the
+// path it took, the merge as what it brings over its first parent and nothing of the main commit's,
+// the empty commit as an empty patch, and leaves no mark.
 //
 // What it costs when this fails: a per-commit secrets scan reads a merge as nothing and passes
 // what the merge brings, or reads a rename as a rename and never sees the file's lines.
@@ -80,6 +80,9 @@ func TestCommitPatchIsAgainstTheFirstParentOrNothing(t *testing.T) {
 	}
 	if strings.Contains(got, "rename from") {
 		t.Errorf("CommitPatch of the rename = %q, want no rename", got)
+	}
+	if strings.Contains(got, "--- a/a.txt") || strings.Contains(got, "\n-a\n") {
+		t.Errorf("CommitPatch of the rename = %q, want the path it left as its header lines alone", got)
 	}
 	if got := patch(commits[3]); !strings.Contains(got, "diff --git a/b.txt b/b.txt\nnew file mode 100644\n") || strings.Contains(got, "c.txt") {
 		t.Errorf("CommitPatch of the merge = %q, want b.txt added over its first parent, and no c.txt", got)

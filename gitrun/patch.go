@@ -7,15 +7,17 @@ import (
 	"fmt"
 )
 
-// Patch answers the patch from base's tree to head's, as git diff --text -M base head prints it
+// Patch answers the patch from base's tree to head's, as git diff --text -M -D base head prints it
 // with no line of context, every file's lines as text: a rename as one, under the repository's
-// rename limit, and a submodule as the change of its commit. No diff, external or textconv program
-// the repository's configuration or attributes name runs, and no color or prefix setting of the
-// repository's changes what is printed; the path in a patch's header lines is quoted as
-// core.quotePath says, so a caller that needs a file's path reads it from Changes. A base or head
-// that starts with - is an ErrValue and starts nothing; one Rev refuses otherwise is an ErrBadRev;
-// one that names no commit is a *Missing; in a shallow clone, a *NotReady. A patch past 4 MiB is
-// a *Failed matching ErrPastCap, never a short one. No difference is an empty patch.
+// rename limit, with its lines; a deleted file as its diff --git, deleted file mode and index lines
+// alone, with none of its lines; and a submodule as the change of its commit. No diff, external or
+// textconv program the repository's configuration or attributes name runs, and no color or prefix
+// setting of the repository's changes what is printed; the path in a patch's header lines is
+// quoted as core.quotePath says, so a caller that needs a file's path reads it from Changes. A base
+// or head that starts with - is an ErrValue and starts nothing; one Rev refuses otherwise is an
+// ErrBadRev; one that names no commit is a *Missing; in a shallow clone, a *NotReady. A patch past
+// 4 MiB is a *Failed matching ErrPastCap, never a short one; the cap counts what is printed, so a
+// deleted file counts its header lines alone. No difference is an empty patch.
 func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error) {
 	rs, err := revs(base, head)
 	if err != nil {
@@ -40,12 +42,13 @@ func parsePatch(out []byte) error {
 }
 
 // CommitPatch answers the patch of the commit revision names against its first parent, as git
-// show --first-parent --text --no-renames --format= prints it with no line of context, a root
+// show --first-parent --text --no-renames -D --format= prints it with no line of context, a root
 // commit's against the empty tree, every file's lines as text, under the same guard as Patch: no
-// diff, external or textconv program the repository names runs, and a rename is the path it left
-// and the path it took. A revision that starts with - is an ErrValue and starts nothing; one Rev
-// refuses otherwise is an ErrBadRev; one that names no commit is a *Missing; in a shallow clone, a
-// *NotReady. A patch past 4 MiB is a *Failed matching ErrPastCap, never a short one. A commit that
+// diff, external or textconv program the repository names runs, a deleted file is its header lines
+// alone, as in Patch, and a rename is the path it left, deleted, and the path it took. A revision
+// that starts with - is an ErrValue and starts nothing; one Rev refuses otherwise is an ErrBadRev;
+// one that names no commit is a *Missing; in a shallow clone, a *NotReady. A patch past 4 MiB is a
+// *Failed matching ErrPastCap, never a short one; the cap counts what is printed. A commit that
 // changes nothing is an empty patch.
 func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, error) {
 	rs, err := revs(revision)
