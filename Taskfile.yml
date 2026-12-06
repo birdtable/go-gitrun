@@ -145,11 +145,17 @@ tasks:
   # the member's, so a test that hangs is reported by go test, with every goroutine's stack, before
   # either kills the run. hatch counts leaf tests only, so a parent that calls t.Skip after its
   # subtests passed is not red here, as it was under the grep this replaced; go-gitrun has none.
+  #
+  # The three are hang guards, 14m, 15m and 16m. This member's time, from task's line to hatch's verdict
+  # on the release tier's hosted runners: macOS 8m25s at v0.3.1 (run 47067702591) and 9m03s at v0.3.2
+  # (47254152773), Windows 8m17s and 6m23s; at 5a9bce9 both ended at hatch's old 9m with no test failed
+  # (47591112569), where Linux took 6m54s. A hosted runner has no budget (budgets.yaml): its job's
+  # timeout-minutes, 35 (.github/workflows/release-tier.yml), is the bound, and these sit under it.
   test:
     desc: the whole suite with the race detector, shuffled, and no skip, judged by hatch tests; the release tier's, and every native run's
     cmds:
-      - cmd: GORACE="{{.GORACE_TESTS}}" CGO_ENABLED=1 {{.TOOL}}/hatch.mod hatch tests --timeout 9m --red-when failed,none-ran,any-skipped --green-word passed --red-word failed -count=1 -race -shuffle=on -timeout 8m ./...
-        timeout: 10m
+      - cmd: GORACE="{{.GORACE_TESTS}}" CGO_ENABLED=1 {{.TOOL}}/hatch.mod hatch tests --timeout 15m --red-when failed,none-ran,any-skipped --green-word passed --red-word failed -count=1 -race -shuffle=on -timeout 14m ./...
+        timeout: 16m
 
   # gitleaks git passes, having scanned 0 commits, where git reads no history:
   # a tree taken from a tarball, or a .git it may not read. So secrets asks git
