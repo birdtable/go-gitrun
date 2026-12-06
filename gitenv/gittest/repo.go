@@ -30,16 +30,20 @@ func GitPath(t testing.TB) string {
 // is a symbolic link to its target, committed through git's index and never made on disk, so the
 // repository holds a link where this account may make none, and its work tree lacks the path. git
 // is the host's (GitPath), run with Git's environment of a folder of its own, so none of the host's
-// configuration is read, and an identity of Git's.
+// configuration is read, and an identity of Git's. The repository holds gc.auto 0 and
+// maintenance.auto false in its own configuration from straight after its init, and each git that
+// makes it runs with both as -c pairs, so no git maintenance runs in it.
 func Repo(t testing.TB, files, links map[string]string) string {
 	t.Helper()
 	dir, env := t.TempDir(), Git(t.TempDir())
 	Write(t, dir, files)
 	run := func(stdin string, args ...string) string {
 		t.Helper()
-		return runGit(t, env, dir, strings.NewReader(stdin), nil, args...)
+		return runGit(t, env, dir, strings.NewReader(stdin), []string{"-c", "gc.auto=0", "-c", "maintenance.auto=false"}, args...)
 	}
 	run("", "init", "-q")
+	run("", "config", "--file", filepath.Join(dir, ".git", "config"), "gc.auto", "0")
+	run("", "config", "--file", filepath.Join(dir, ".git", "config"), "maintenance.auto", "false")
 	run("", "add", "-A")
 	for name, target := range links {
 		blob := run(target, "hash-object", "-w", "--stdin")
