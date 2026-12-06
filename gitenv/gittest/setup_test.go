@@ -104,21 +104,25 @@ func TestEachRepositoryGittestMakesHoldsNoMaintenance(t *testing.T) {
 	for name, config := range map[string]func(t *testing.T) string{
 		"Repo": func(*testing.T) string { return filepath.Join(from, ".git", "config") },
 		"Init": func(t *testing.T) string {
+			t.Helper()
 			dir := filepath.Join(t.TempDir(), "work")
 			Init(t, dir)
 			return filepath.Join(dir, ".git", "config")
 		},
 		"InitBare": func(t *testing.T) string {
+			t.Helper()
 			dir := filepath.Join(t.TempDir(), "remote.git")
 			InitBare(t, dir)
 			return filepath.Join(dir, "config")
 		},
 		"Clone at depth 0": func(t *testing.T) string {
+			t.Helper()
 			dir := filepath.Join(t.TempDir(), "clone")
 			Clone(t, from, dir, 0)
 			return filepath.Join(dir, ".git", "config")
 		},
 		"Clone at depth 1": func(t *testing.T) string {
+			t.Helper()
 			dir := filepath.Join(t.TempDir(), "shallow")
 			Clone(t, from, dir, 1)
 			return filepath.Join(dir, ".git", "config")
