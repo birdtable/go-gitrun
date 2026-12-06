@@ -91,6 +91,50 @@ func TestEachSetupHelperRunsNoProgramTheRepositoryNames(t *testing.T) {
 	}
 }
 
+// Each repository gittest makes, by Repo, Init, InitBare and Clone at depth 0 and at depth 1, holds
+// gc.auto 0 and maintenance.auto false in its own configuration file.
+//
+// What it costs when this fails: a test's own git in that repository starts git's background
+// maintenance, which takes and drops maintenance.lock there, so a copy of the folder fails on a file
+// that went between its walk and its stat, and the maintenance outlives the test and writes in a
+// TempDir its cleanup is removing.
+func TestEachRepositoryGittestMakesHoldsNoMaintenance(t *testing.T) {
+	t.Parallel()
+	from := Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	for name, config := range map[string]func(t *testing.T) string{
+		"Repo": func(*testing.T) string { return filepath.Join(from, ".git", "config") },
+		"Init": func(t *testing.T) string {
+			t.Helper()
+			dir := filepath.Join(t.TempDir(), "work")
+			Init(t, dir)
+			return filepath.Join(dir, ".git", "config")
+		},
+		"InitBare": func(t *testing.T) string {
+			t.Helper()
+			dir := filepath.Join(t.TempDir(), "remote.git")
+			InitBare(t, dir)
+			return filepath.Join(dir, "config")
+		},
+		"Clone at depth 0": func(t *testing.T) string {
+			t.Helper()
+			dir := filepath.Join(t.TempDir(), "clone")
+			Clone(t, from, dir, 0)
+			return filepath.Join(dir, ".git", "config")
+		},
+		"Clone at depth 1": func(t *testing.T) string {
+			t.Helper()
+			dir := filepath.Join(t.TempDir(), "shallow")
+			Clone(t, from, dir, 1)
+			return filepath.Join(dir, ".git", "config")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			holdsNoMaintenance(t, config(t))
+		})
+	}
+}
+
 // What it costs when this fails: a value that starts with - reaches git as an option, so a helper
 // deletes a branch, aborts a merge, or names a program as its upload-pack, where the test meant a
 // name; or a message, a value of the test's, that starts with - is refused, or read as an option.
