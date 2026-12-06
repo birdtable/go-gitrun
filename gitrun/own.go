@@ -256,10 +256,10 @@ func patchWords() []string {
 }
 
 // verbPatch prints the patch from one commit's tree to another's, every folder down, a rename found
-// as one (-M), under patchWords' guard. It is one of the closed verbs: diff-tree runs no other way
-// (form).
+// as one (-M), a deleted file as its header lines alone (--irreversible-delete), under patchWords'
+// guard. It is one of the closed verbs: diff-tree runs no other way (form).
 func verbPatch() Verb {
-	args := append(words("diff-tree", "-r", "-p", "-M"), words(patchWords()...)...)
+	args := append(words("diff-tree", "-r", "-p", "-M", "--irreversible-delete"), words(patchWords()...)...)
 	return Verb{
 		Name:    "range-patch",
 		Args:    append(append(args, Word("--end-of-options")), Slot(OID()), Slot(OID())),
@@ -269,9 +269,10 @@ func verbPatch() Verb {
 }
 
 // verbCommitPatch is CommitPatch's diff-tree of one commit, with no header line of its own
-// (--no-commit-id), under patchWords' guard. It is one of the closed verbs (form).
+// (--no-commit-id), a deleted file as its header lines alone (--irreversible-delete), under
+// patchWords' guard. It is one of the closed verbs (form).
 func verbCommitPatch() Verb {
-	args := append(words("diff-tree", "-r", "-p", "--root", "--diff-merges=first-parent", "--no-commit-id", "--no-renames"), words(patchWords()...)...)
+	args := append(words("diff-tree", "-r", "-p", "--irreversible-delete", "--root", "--diff-merges=first-parent", "--no-commit-id", "--no-renames"), words(patchWords()...)...)
 	return Verb{
 		Name:    "commit-patch",
 		Args:    append(append(args, Word("--end-of-options")), Slot(OID())),

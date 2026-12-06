@@ -13,9 +13,10 @@ import (
 
 // TestPatchIsWhatTheRangeAddsAsText: in a repository whose attributes give every path the diff
 // driver x and a file -diff, and whose configuration names diff.x.textconv, diff.x.command and
-// diff.external, sets diff.noprefix and diff.relative, renames a file, and has a replace ref over
-// the -diff file's blob, Patch answers the stored file's added line as text, a/ and b/ before each
-// path, the rename as one, and leaves no mark.
+// diff.external, sets diff.noprefix and diff.relative, renames a file and changes a line of it,
+// deletes another, and has a replace ref over the -diff file's blob, Patch answers the stored
+// file's added line as text, a/ and b/ before each path, the rename as one with its changed line,
+// the deleted file as its header lines alone, and leaves no mark.
 //
 // What it costs when this fails: a secrets scan of a pushed range reads "Binary files differ" for
 // a file the pusher marked -diff, and passes what it never saw; or a range's patch runs a program
@@ -23,7 +24,7 @@ import (
 func TestPatchIsWhatTheRangeAddsAsText(t *testing.T) {
 	t.Parallel()
 	repo, prog, mark := planted(t)
-	writeFile(t, filepath.Join(repo, "moved.txt"), "one\ntwo\nthree\nfour\n", 0o600)
+	writeFile(t, filepath.Join(repo, "moved.txt"), "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n", 0o600)
 	hostGit(t, repo, "add", "moved.txt")
 	hostGit(t, repo, "commit", "-q", "-m", "moved")
 	first := strings.TrimSpace(hostGit(t, repo, "rev-parse", "HEAD"))
@@ -31,6 +32,9 @@ func TestPatchIsWhatTheRangeAddsAsText(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "key.bin"), "token=planted\n", 0o600)
 	hostGit(t, repo, "add", ".gitattributes", "key.bin")
 	hostGit(t, repo, "mv", "moved.txt", "renamed.txt")
+	writeFile(t, filepath.Join(repo, "renamed.txt"), "one\ntwo\nthree\nfour\nfive\nsix\nseven\nEIGHT\n", 0o600)
+	hostGit(t, repo, "add", "renamed.txt")
+	hostGit(t, repo, "rm", "-q", "a.txt")
 	hostGit(t, repo, "commit", "-q", "-m", "attributes")
 	// info/attributes outranks the tree's file, so it says key.bin -diff too, after its * line: a
 	// later line wins, and without it key.bin would take diff=x and read as text with no --text.
@@ -47,10 +51,13 @@ func TestPatchIsWhatTheRangeAddsAsText(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
-	for _, want := range []string{"diff --git a/key.bin b/key.bin\n", "+token=planted\n", "rename from moved.txt\nrename to renamed.txt\n"} {
+	for _, want := range []string{"diff --git a/key.bin b/key.bin\n", "+token=planted\n", "rename from moved.txt\nrename to renamed.txt\n", "-eight\n+EIGHT\n", "diff --git a/a.txt b/a.txt\ndeleted file mode 100644\nindex "} {
 		if !bytes.Contains(patch, []byte(want)) {
 			t.Errorf("Patch = %q, want it to hold %q", patch, want)
 		}
+	}
+	if bytes.Contains(patch, []byte("--- a/a.txt")) || bytes.Contains(patch, []byte("\n-a\n")) {
+		t.Errorf("Patch = %q, want the deleted a.txt as its header lines alone", patch)
 	}
 	if bytes.Contains(patch, []byte("Binary files")) {
 		t.Errorf("Patch = %q, want key.bin as text", patch)
