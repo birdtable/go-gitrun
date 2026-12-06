@@ -115,9 +115,11 @@ func TestAPatchPastTheCapIsAnsweredWhenDeletionsMakeIt(t *testing.T) {
 		if !bytes.HasPrefix(got, []byte(header("c.big", c2)+"diff --git a/keep.txt b/keep.txt\n")) || bytes.Contains(got, []byte(marker)) {
 			t.Errorf("%s of a deletion past the cap, a change and an addition = %.300q, want c.big's header lines alone first", name, got)
 		}
-		for _, want := range []string{"--- a/keep.txt\n+++ b/keep.txt\n@@ -2 +2 @@\n-two\n+TWO\n", "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@\n+added\n"} {
-			if !bytes.Contains(got, []byte(want)) {
-				t.Errorf("%s of a deletion past the cap, a change and an addition = %.300q, want it to hold %q", name, got, want)
+		// a hunk header is compared up to its closing @@: git may print the line before the change
+		// after it, as the function the change is in
+		for _, want := range [][2]string{{"--- a/keep.txt\n+++ b/keep.txt\n@@ -2 +2 @@", "-two\n+TWO\n"}, {"--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1 @@", "+added\n"}} {
+			if !hunk(got, want[0], want[1]) {
+				t.Errorf("%s of a deletion past the cap, a change and an addition = %.300q, want it to hold %q, the rest of that line, then %q", name, got, want[0], want[1])
 			}
 		}
 		got, err = read(c1, c2)
@@ -125,4 +127,15 @@ func TestAPatchPastTheCapIsAnsweredWhenDeletionsMakeIt(t *testing.T) {
 			t.Errorf("%s of an addition past the cap: %d bytes, %v, want a *Failed matching ErrPastCap and nothing", name, len(got), err)
 		}
 	}
+}
+
+// hunk reports whether patch holds head, a hunk header up to its closing @@, then the rest of that
+// line, whatever git printed after the @@, then body.
+func hunk(patch []byte, head, body string) bool {
+	_, rest, ok := bytes.Cut(patch, []byte(head))
+	if !ok {
+		return false
+	}
+	_, rest, ok = bytes.Cut(rest, []byte("\n"))
+	return ok && bytes.HasPrefix(rest, []byte(body))
 }
