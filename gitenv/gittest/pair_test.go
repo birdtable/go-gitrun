@@ -159,6 +159,42 @@ func TestASecondPairRunsNoGit(t *testing.T) {
 	}
 }
 
+// holdsNoMaintenance fails t unless the git configuration file file answers gc.auto 0 and
+// maintenance.auto false, as the host's git reads them from that file alone, run from a folder of
+// t's own so that no git runs in the folder that holds file.
+func holdsNoMaintenance(t *testing.T, file string) {
+	t.Helper()
+	env, dir := Git(t.TempDir()), t.TempDir()
+	for _, k := range []struct{ key, want, typ string }{{"gc.auto", "0", ""}, {"maintenance.auto", "false", "--type=bool"}} {
+		args := []string{"config", "--file", file}
+		if k.typ != "" {
+			args = append(args, k.typ)
+		}
+		if got, err := out(t, env, dir, append(args, "--get", k.key)...); err != nil || got != k.want {
+			t.Errorf("git config --file %s --get %s: %q, %v, and want %q", file, k.key, got, err, k.want)
+		}
+	}
+}
+
+// What it costs when this fails: git's background maintenance runs in the source pair, and takes and
+// drops maintenance.lock in remote.git while a later Pair copies the folder, so that Pair fails on a
+// file that went between its walk and its stat, by turns, on a loaded machine.
+func TestTheSourcePairHoldsNoMaintenance(t *testing.T) {
+	t.Parallel()
+	remote, clone := made(t)
+	holdsNoMaintenance(t, filepath.Join(remote, "config"))
+	holdsNoMaintenance(t, filepath.Join(clone, ".git", "config"))
+}
+
+// What it costs when this fails: a test's own git in its Pair starts git's background maintenance,
+// which outlives the test and writes in a TempDir its cleanup is removing.
+func TestAPairHoldsNoMaintenance(t *testing.T) {
+	t.Parallel()
+	remote, clone := Pair(t)
+	holdsNoMaintenance(t, filepath.Join(remote, "config"))
+	holdsNoMaintenance(t, filepath.Join(clone, ".git", "config"))
+}
+
 // What it costs when this fails: a rewrite with a space, a quote or a backslash in its base is
 // written so that git reads another base, or none, and the product's git goes to the network.
 func TestRewriteRoundTripsItsBase(t *testing.T) {
