@@ -89,7 +89,6 @@ func initRepo(t testing.TB, dir string, bare bool) {
 func quiet(t testing.TB, gitDir string) {
 	t.Helper()
 	var b strings.Builder
-	b.WriteString("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n")
 	for _, s := range hooksOff(t.TempDir()) {
 		section, rest, _ := strings.Cut(s.key, ".")
 		sub, name := "", rest
