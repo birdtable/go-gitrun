@@ -77,6 +77,9 @@ On every verb, with or without Writes:
     the new repository before its checkout, the next two clone and check out what a remote's
     `.gitmodules` names, and the last three put a folder's config or a remote's bundle in. gitrun
     adds `--template=` after clone, as after init. `--reference-if-able` is allowed;
+  - fetch's `--recurse-submodules` and `--recurse-submodules-default`, and read-tree's
+    `--recurse-submodules`, are refused: each runs git in a submodule, which reads the
+    submodule's own configuration, where a hook no read before the verb sees can be named;
   - ls-remote's `--upload-pack` and `--exec`, its other name, are refused;
   - a worktree's next word is `add` or `move`, and it ends in its only `--`, then a Path slot and
     at most one more argument for add, or two Path slots for move: no `remove`, `prune`, `repair`
@@ -174,7 +177,10 @@ Each run is:
   reads objects, on git 2.44 or later;
 - `-c core.hooksPath=<Input.Hooks>` and `-c hook.<event>.enabled=false` for each of the 28 events
   githooks(5) names, after the prefix on a Writes verb, so no hook in the repository's .git/hooks,
-  in a folder its own core.hooksPath names, or of the account's runs. A git before 2.54 runs no
+  in a folder its own core.hooksPath names, or of the account's runs. With them go `-c
+  submodule.recurse=false -c fetch.recurseSubmodules=false`, and fetch takes `--no-recurse-submodules`
+  after it, over its on-demand default: a git run in a submodule reads the submodule's own
+  configuration, which the hook read below, run in the repository, never sees. A git before 2.54 runs no
   hook a configuration names. Every Writes verb first reads `config -z --get-regexp
   ^(hook\.|include\.path$|includeif\..+\.path$)` as its own run reads it (its Bare, home and
   account), and one whose configuration names any `hook.<name>.command` or `hook.<name>.event`,
@@ -327,7 +333,7 @@ them through the auto maintenance a fetch ends in.
 | `diff.external`, `diff.<driver>.command`, `diff.tool`, `difftool.<tool>.cmd`, `merge.tool`, `mergetool.<tool>.cmd`, `interactive.diffFilter` | out of reach: diff-tree runs only as its closed verbs, each with `--no-ext-diff`, which plumbing diff-tree is besides, and no diff, difftool, mergetool or add subcommand is on the list | read |
 | `merge.<driver>.driver` | merge runs only with `--ff-only`, which merges no content, and gitrun's `--no-autostash` after it, over merge.autoStash, so no stash is applied back; merge's `--ff` (so `--no-ff`), `--strategy`, `--strategy-option` and `--autostash` refused on every verb; read-tree -m merges trees alone; merge-tree runs only as MergeTree's own verb, which is NotReady, MergeDriverConfig, where the repository's own configuration sets a driver | checkout |
 | `alias.*` | out of reach: the subcommand is a word from gitrun's list of git's own commands, which no alias stands in for | read |
-| `submodule.<name>.update`, `guitool.<name>.cmd` | out of reach: submodule and gui are not on the list, and clone's `--recurse-submodules` and `--recursive` are refused on every verb | read |
+| `submodule.<name>.update`, `guitool.<name>.cmd` | out of reach: submodule and gui are not on the list, and clone's `--recurse-submodules` and `--recursive` are refused on every verb, fetch's and read-tree's `--recurse-submodules` too, and every Writes verb runs with `submodule.recurse=false` and `fetch.recurseSubmodules=false` | read |
 
 ## The bands
 
@@ -681,7 +687,7 @@ its error.
 | A Deadline run ended at its deadline is sent SIGTERM and given its grace where proc holds one | TestADeadlineVerbIsGivenItsStopGrace | start runs a Deadline verb with no Grace | `a Deadline run, grace held here true: the git's SIGTERM mark written false, want true` |
 | Output past a cap is ErrPastCap | TestAGitThatPrintsPastItsCapFails | result returns the cut stdout | `stdout past the cap: 1024 bytes, <nil>` |
 | git's stderr is quoted in an error | TestAnExitIsExitedWithGitsWordsQuoted | Exited.Error prints %s | `the error carries git's words as "...\x1b..."` |
-| The prefix comes after the verb's -c pairs, hooksPath and every hook event off on a write | TestTheArgvIsThePrefixThenTheVerb | prefix drops --no-replace-objects | `git was run with [...], want [...]` |
+| The prefix comes after the verb's -c pairs, hooksPath, every hook event and submodule recursion off on a write, and `--no-recurse-submodules` after fetch | TestTheArgvIsThePrefixThenTheVerb | prefix drops --no-replace-objects | `git was run with [...], want [...]` |
 | Under Writes, a real git runs no hook in the repository's .git/hooks or in a folder its own core.hooksPath names, for update-ref, tag, fetch, read-tree and update-index; with Input.Hooks the hooks' own folder, each does run | TestUnderWritesNoHookOfTheRepositoryRuns | argv drops core.hooksPath | `update-ref, hooks in .git/hooks, ...: a hook ran true, want false` |
 | A Writes verb handed Input.Home runs with it under gitenv.NoHome, not WithHome's folder: a real git's config --get then reads none of the account's .gitconfig | TestAWritesVerbHandedAHomeReadsNotTheAccounts, TestEachVerbFlagSetsItsPartOfTheEnvironment | env takes Input.Home only for a NoHome verb | `config --get with an empty Input.Home: "account\n", <nil>, want an exit of 1 and nothing` |
 | The environment is bare whatever the caller's holds | TestTheEnvironmentIsBare | env passes os.Environ | `GIT_DIR reached git` |
@@ -735,6 +741,8 @@ its error.
 | merge runs only with `--ff-only` | TestASubcommandOutOfItsFormStartsNothing | form takes any merge verb | `merge HEAD, Writes true: <nil>, want ErrUnknownVerb` |
 | clone runs only as `... -- <repository> <Path>` | TestASubcommandOutOfItsFormStartsNothing | form takes any clone verb | `clone with no --, Writes true: ... value 1 is missing or not of its slot's kind, want ErrUnknownVerb` |
 | clone's `--config`, `--recursive`, `--template` and the rest are refused, whole or cut short | TestASubcommandOutOfItsFormStartsNothing | clone's refused long options are none | `clone --config x.y=z, Writes true: <nil>, want ErrUnknownVerb` |
+| fetch's `--recurse-submodules` and `--recurse-submodules-default`, and read-tree's `--recurse-submodules`, are refused, whole, cut short, negated or with `=`; fetch and read-tree without them run | TestASubcommandOutOfItsFormStartsNothing | fetch's and read-tree's refused long options are none | RED-LINE-PENDING |
+| A real git's fetch, in a repository with a populated submodule and submodule.recurse set, whose remote moves the gitlink, runs, leaves no mark of the hook the submodule's own configuration names, and fetches nothing into the submodule | TestAFetchRunsNoHookASubmodulesConfigurationNames | no submodule pins and no `--no-recurse-submodules` (main 73151dc) | RED-LINE-PENDING |
 | a refused short letter is refused in a cluster and joined to its value (`-qs ours`, `-cx.y=z`) | TestASubcommandOutOfItsFormStartsNothing | shortIn takes a letter only alone | `merge --ff-only -qs ours, Writes true: <nil>, want ErrUnknownVerb` |
 | Transports is for fetch, clone and ls-remote alone | TestASubcommandOutOfItsFormStartsNothing | transporting takes every subcommand | `a Transports cat-file, Writes true: <nil>, want ErrUnknownVerb` |
 | diff-tree and blame run only as the readers' closed verbs, Changed's, Names', Patch's, CommitPatch's, Changes' and Blame's | TestASubcommandOutOfItsFormStartsNothing | form takes any diff-tree or blame verb | `diff-tree, Writes true: <nil>, want ErrUnknownVerb` |

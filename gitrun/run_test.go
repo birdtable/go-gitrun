@@ -89,9 +89,10 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 // TestTheArgvIsThePrefixThenTheVerb: every run is git at its path with the verb's -c pairs, then
 // the fixed prefix, then the rest of the verb's words with each slot filled; a Writes verb takes
 // core.hooksPath at Input.Hooks and hook.<event>.enabled=false for every event githooks(5) names
-// after the prefix, and an Objects verb on 2.44 or later
-// --no-lazy-fetch before it; a Transports fetch takes the credential, ssh and askPass resets before
-// its own pairs, and --upload-pack=git-upload-pack after fetch, as a Transports clone or ls-remote
+// after the prefix, with submodule.recurse=false and fetch.recurseSubmodules=false, and an Objects
+// verb on 2.44 or later --no-lazy-fetch before it; a Transports fetch takes the credential, ssh and
+// askPass resets before its own pairs, and --upload-pack=git-upload-pack and
+// --no-recurse-submodules after fetch, as a Transports clone or ls-remote
 // does after its subcommand; init and clone take --template= after it, and merge --no-autostash.
 //
 // What it costs when this fails: a run reads replace refs, the commit-graph or the fsmonitor's
@@ -125,6 +126,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 	} {
 		writes = append(writes, "-c", "hook."+e+".enabled=false")
 	}
+	writes = append(writes, "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false")
 	tag := NewKind("refspec", func(string) error { return nil }, func(s string) string { return "refs/tags/" + s + ":refs/tags/" + s })
 	cases := []struct {
 		name string
@@ -140,7 +142,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			Verb{Name: "fetch", Args: []Arg{Word("-c"), Joined("core.sshCommand=", Path()), Word("fetch"), Joined("^", Rev()), Slot(tag)}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, Path(), hooks), value(t, Rev(), "v1"), value(t, tag, "v2")},
 			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null, "-c", "core.sshCommand=" + hooks}, prefix,
-				writes, []string{"fetch", "--upload-pack=git-upload-pack", "^v1", "refs/tags/v2:refs/tags/v2"}),
+				writes, []string{"fetch", "--upload-pack=git-upload-pack", "--no-recurse-submodules", "^v1", "refs/tags/v2:refs/tags/v2"}),
 		},
 		{
 			"a Writes verb",

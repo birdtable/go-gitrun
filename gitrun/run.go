@@ -147,7 +147,10 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // A Writes verb's hooks pins are core.hooksPath at Input.Hooks and hook.<event>.enabled=false
 // for each of hookEvents, which git 2.55 and later read as an event's switch, a second guard
 // behind hooksOff's read: an event whose name a configuration also gives a hook of its own is no
-// event's switch to git, and an older git ignores the key it does not know.
+// event's switch to git, and an older git ignores the key it does not know. They go on with
+// submodule.recurse=false and fetch.recurseSubmodules=false, and fetch takes --no-recurse-submodules
+// after it over its on-demand default: a git run in a submodule reads that submodule's own
+// configuration, which hooksOff's read never sees, so a hook it names would run there.
 //
 // The resets come first so that a caller's own credential.helper or core.sshCommand follows them:
 // credential.helper= empties git's list of helpers, core.sshCommand=ssh and core.askPass the null
@@ -161,6 +164,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		for _, e := range hookEvents() {
 			hooks = append(hooks, "-c", "hook."+e+".enabled=false")
 		}
+		hooks = append(hooks, "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false")
 	}
 	if len(v.Transports) > 0 {
 		resets = transportResets()
@@ -181,6 +185,8 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		if in.branch != "" {
 			branch = []string{"-c", "init.defaultBranch=" + in.branch}
 		}
+	case "fetch":
+		after = append(after, "--no-recurse-submodules")
 	case "clone":
 		after = append(after, "--template=")
 	case "merge":
