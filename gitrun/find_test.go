@@ -143,8 +143,9 @@ func TestFindTakesNoGitFromARelativePathEntry(t *testing.T) {
 	wantFound(t, got, err, later)
 }
 
-// TestFindSkipsAPathNewRefusesAndAFolder: a listed place New refuses (relative, unclean) or that is
-// a folder is skipped, with ErrProgram naming it, and Find answers the next.
+// TestFindSkipsAPathNewRefusesAndAFolder: a listed place New refuses (relative, unclean, or a git
+// trust takes in a folder whose name holds an =) or that is a folder is skipped, with ErrProgram
+// naming it, and Find answers the next.
 //
 // What it costs when this fails: Find answers a path New refuses, or a folder no run can start.
 func TestFindSkipsAPathNewRefusesAndAFolder(t *testing.T) {
@@ -155,12 +156,13 @@ func TestFindSkipsAPathNewRefusesAndAFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	good := plantGit(t, base)
+	equals := plantGit(t, filepath.Join(base, "a=b"))
 	unclean := base + string(filepath.Separator) + "folder" + string(filepath.Separator) + ".." + string(filepath.Separator) + gitName
-	bad := append(onPath(), place{path: gitName}, place{path: unclean}, place{path: folder})
+	bad := append(onPath(), place{path: gitName}, place{path: unclean}, place{path: equals}, place{path: folder})
 	got, err := find(append(bad, place{path: good}))
 	wantFound(t, got, err, good)
 	got, err = find(bad)
-	wantRefused(t, got, err, gitName, unclean, folder)
+	wantRefused(t, got, err, gitName, unclean, equals, folder)
 }
 
 // TestFindSkipsAGitOthersMayWrite: a git on PATH or at a listed place that its group or others may
