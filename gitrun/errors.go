@@ -130,7 +130,8 @@ const (
 	NoIdentity
 	// HookConfig is git 2.54 or later, for a Writes verb, in a repository whose configuration or
 	// the account's names a hook of its own (hook.<name>.command or hook.<name>.event), which such
-	// a git runs beside the hooks folder and no pin turns off.
+	// a git runs beside the hooks folder and no pin turns off, or includes a file, read as though
+	// its condition held, that names one or cannot be read.
 	HookConfig
 	// InitGitDir is a git dir init would make a repository in that is already there, and is no
 	// empty folder: init reads a config or a commondir it finds there as the new repository's, and
@@ -195,7 +196,7 @@ func (e *NotReady) Error() string {
 	case NoIdentity:
 		return fmt.Sprintf("git config sets no %s, so there is no one to commit as", e.Missing)
 	case HookConfig:
-		return fmt.Sprintf("the configuration names a hook (hook.<name>.command or hook.<name>.event), which git %q runs and no setting of gitrun's turns off", e.Found)
+		return fmt.Sprintf("the configuration names a hook (hook.<name>.command or hook.<name>.event), or includes a file that names one or cannot be read, which git %q runs and no setting of gitrun's turns off", e.Found)
 	case InitGitDir:
 		return fmt.Sprintf("init's git dir %q is already there, and is no empty folder; init would read what it holds as the new repository's", e.Found)
 	case NoRepository:
@@ -223,7 +224,7 @@ func (e *NotReady) Fix() string {
 	case PartialClone:
 		return "install git 2.44 or later"
 	case HookConfig:
-		return `git config --get-regexp '^hook\.', and unset each command and event it lists`
+		return `git config --show-origin --get-regexp '^(hook\.|include\.path$|includeif\..+\.path$)', and unset each command and event it lists, and each include whose file names one or cannot be read`
 	case InitGitDir:
 		return "init in a new folder, or one whose git dir is not there yet"
 	case Shallow:

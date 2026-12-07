@@ -277,6 +277,9 @@ func repoPrograms(sub string) []string {
 //     and check out each submodule .gitmodules names; --template, whose folder's config and hooks
 //     become the new repository's; --separate-git-dir, a git dir no Path slot holds; and
 //     --bundle-uri, an address the repository argument is not;
+//   - fetch's --recurse-submodules, which fetches into each submodule, whose own configuration
+//     hooksOff's read never sees, over the pins of argv, and --recurse-submodules-default;
+//   - read-tree's --recurse-submodules, which checks out each submodule, as clone's does;
 //   - ls-remote's --upload-pack and --exec, its other name;
 //   - merge's --ff, whose --no-ff, after --ff-only, makes a merge commit by a strategy; --strategy
 //     (-s), which runs git-merge-<strategy> from a search path; --strategy-option (-X); --autostash,
@@ -286,6 +289,10 @@ func refusedOptions(sub string) (long []string, short string) {
 	switch sub {
 	case "clone":
 		return []string{"--upload-pack", "--config", "--recurse-submodules", "--recursive", "--template", "--separate-git-dir", "--bundle-uri"}, "uc"
+	case "fetch":
+		return []string{"--recurse-submodules", "--recurse-submodules-default"}, ""
+	case "read-tree":
+		return []string{"--recurse-submodules"}, ""
 	case "ls-remote":
 		return []string{"--upload-pack", "--exec"}, ""
 	case "merge":

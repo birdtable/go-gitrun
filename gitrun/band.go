@@ -92,26 +92,36 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 // account), names no hook.<name>.command or hook.<name>.event, a name or none, of any value (the
 // key table's UseHook rows, programKeys, which Programs answers from); or the git, by a version
 // read then and not kept (a launcher's file stays as the git it starts changes), is before 2.54.
-// Nothing read reaches argv. The read is off closed, so it is started as it is and no caller's
-// verb of its words runs without Writes.
+// The same read lists the configuration's include.path and includeIf.<condition>.path keys; where
+// there is one, on 2.54 and later, the file of each, read as though its condition held, names no
+// hook and can be read (includedHooks), or the verb is refused as for a hook key. Nothing read
+// reaches argv. The reads are off closed, so each is started as it is and no caller's verb of
+// their words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
-	read := verbHooks()
-	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
-	rest, err := fill(read, nil)
+	r := hookReader{g: g, path: path, dir: dir, v: v, in: in}
+	raw, err := r.read(ctx, verbHooks(), nil)
+	keys, err := configKeys(raw, err)
 	if err != nil {
 		return err
 	}
-	keys, err := configKeys(g.start(ctx, path, dir, read, Input{Home: in.Home, Env: in.Env}, argv(read, Input{}, rest, false)))
+	hooked, includes := false, false
 	for _, key := range keys {
-		if row, ok := programUse(string(key)); ok && row.use == UseHook {
-			found, err := g.readVersion(ctx, path, dir)
-			if err != nil || !found.atLeast(2, 54) {
-				return err
-			}
-			return &NotReady{Reason: HookConfig, Found: found.text}
+		hooked = hooked || hookKey(string(key))
+		includes = includes || isInclude(string(key))
+	}
+	if !hooked && !includes {
+		return nil
+	}
+	found, err := g.readVersion(ctx, path, dir)
+	if err != nil || !found.atLeast(2, 54) {
+		return err
+	}
+	if !hooked {
+		if hooked, err = r.includedHooks(ctx, raw); err != nil || !hooked {
+			return err
 		}
 	}
-	return err
+	return &NotReady{Reason: HookConfig, Found: found.text}
 }
 
 // configKeys is the key of each entry a git config -z --get-regexp read printed, out, and ended
@@ -249,9 +259,10 @@ func verbVersion() Verb {
 	return Verb{Name: "version", Args: words("version"), Max: maxStdout}
 }
 
-// verbHooks reads every hook.* key of the configuration, NUL-separated as verbPromisor's are.
+// verbHooks reads every hook.* key of the configuration, and every include.path and
+// includeIf.<condition>.path, NUL-separated as verbPromisor's are.
 func verbHooks() Verb {
-	return Verb{Name: "config-hooks", Args: words("config", "-z", "--get-regexp", `^hook\.`), Max: maxStdout}
+	return Verb{Name: "config-hooks", Args: words("config", "-z", "--get-regexp", `^(hook\.|include\.path$|includeif\..+\.path$)`), Max: maxStdout}
 }
 
 // verbPromisor reads whether the repository fetches a missing object from a promisor remote,

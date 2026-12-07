@@ -40,8 +40,9 @@ import (
 //   - under Writes, a hook a template's config names, for init: through a home's init.templateDir
 //     the run copies no template and runs, and a --template or --no-template word, whole or cut
 //     short, is refused;
-//   - under Writes, for init, a hook a home's includeIf gitdir: of the new folder names, which the
-//     run never reads, and one a folder's .git/config with no HEAD names, from its parent or in
+//   - under Writes, for init, a hook a home's includeIf gitdir: of the new folder names, which never
+//     runs, and on 2.54 and later is a *NotReady, HookConfig, as the hook read takes each include's
+//     condition as holding; and one a folder's .git/config with no HEAD names, from its parent or in
 //     it, or a common dir's a .git holding only commondir names, a *NotReady, InitGitDir; a home's
 //     init.defaultBranch is the new branch, and one that is no Rev is ErrBadRev.
 //

@@ -31,7 +31,9 @@ const gitVersion = "git version 2.47.1\n"
 
 // unhooked is the hook read's answer before a Writes verb, from a stand-in whose configuration names
 // no hook: git config finding no key.
-func unhooked() fake.Step { return fake.When(`* config -z --get-regexp ^hook\.`, fake.Exit(1)) }
+func unhooked() fake.Step {
+	return fake.When(`* config -z --get-regexp ^(hook\.|include\.path$|includeif\..+\.path$)`, fake.Exit(1))
+}
 
 // unfiltered is the filter read's answer before a verb that writes an index, from a stand-in whose
 // configuration defines no filter: git config listing nothing.
