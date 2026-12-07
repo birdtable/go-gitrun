@@ -20,9 +20,10 @@ import (
 // these behind such an include: a relative path, read from the including file's folder; a relative
 // path whose `..` follows a link, read from where the link leads; an include inside the included
 // file; a target that is no file git reads (a folder); and each of includeRows, for a system: a
-// path that starts :(optional), which git includes as it stands; a Windows path from a drive's
-// current folder. An include whose file names no hook runs the verb, and so does one whose file is
-// not there, which git skips. A git before 2.54 runs every one, as it runs no hook a configuration
+// path that starts :(optional), which git includes as it stands, and a stow-style `../` include
+// read from where its linked folder leads, outside Windows; a Windows path from a drive's current
+// folder. An include whose file names no hook runs the verb, the stow-style one too, and so does
+// one whose file is not there, which git skips. A git before 2.54 runs every one, as it runs no hook a configuration
 // names. A row whose link cannot be made is not run.
 //
 // What it costs when this fails: the read before the verb runs where the condition does not hold,

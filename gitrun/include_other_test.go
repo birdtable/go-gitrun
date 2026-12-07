@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -14,15 +15,43 @@ import (
 	"github.com/birdtable/go-proc/proc"
 )
 
-// includeRows is the row of a path that starts :(optional), which git includes as it stands, from
-// the including file's folder, while --type=path prints no value for it: a file's name may hold
-// the colon here.
+// includeRows are the rows of this system: a path that starts :(optional), which git includes as it
+// stands, from the including file's folder, while --type=path prints no value for it, as a file's
+// name may hold the colon here; and a stow-style `../` include, from a file in a linked folder, that
+// git reads from where the link leads, once naming a hook and once naming none, which runs.
 func includeRows() []includeRow {
-	return []includeRow{{"clone, a path that starts :(optional)", false, func(t *testing.T, f includeFixture) string {
-		t.Helper()
-		writeFile(t, filepath.Join(f.home, ":(optional)hook.cfg"), hookedConfig(f.prog), 0o600)
-		return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = :(optional)hook.cfg\n", slash(f.at))
-	}, true}}
+	return []includeRow{
+		{"clone, a path that starts :(optional)", false, func(t *testing.T, f includeFixture) string {
+			t.Helper()
+			writeFile(t, filepath.Join(f.home, ":(optional)hook.cfg"), hookedConfig(f.prog), 0o600)
+			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = :(optional)hook.cfg\n", slash(f.at))
+		}, true},
+		{"clone, a stow-style ../ include that names a hook", false, func(t *testing.T, f includeFixture) string {
+			t.Helper()
+			return stowed(t, f, hookedConfig(f.prog))
+		}, true},
+		{"clone, a stow-style ../ include that names no hook", false, func(t *testing.T, f includeFixture) string {
+			t.Helper()
+			return stowed(t, f, "[x]\n\ty = 1\n")
+		}, false},
+	}
+}
+
+// stowed is a home laid out as stow lays out dotfiles: its .gitconfig includes stow/config, where
+// stow is a link to a folder of another tree, and that file includes ../common.cfg, which holds
+// common: on this system, the file beside the link's target, not beside the link.
+func stowed(t *testing.T, f includeFixture, common string) string {
+	t.Helper()
+	dots := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dots, "git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dots, "git", "config"), "[include]\n\tpath = ../common.cfg\n", 0o600)
+	writeFile(t, filepath.Join(dots, "common.cfg"), common, 0o600)
+	if err := os.Symlink(filepath.Join(dots, "git"), filepath.Join(f.home, "stow")); err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = stow/config\n", slash(f.at))
 }
 
 // TestAWritesVerbRefusesAnIncludedPipe: a Writes verb in a repository whose own configuration

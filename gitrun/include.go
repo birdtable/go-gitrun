@@ -34,15 +34,14 @@ const optional = ":(optional)"
 //
 // Each path is as git reads it: `~` and `%(prefix)` expanded by git (--type=path), and a relative
 // one put after the folder of the file that names it, as text, as git joins it. A file is read by
-// gitrun through its links, a `..` after a link climbing from where the link leads, as git reads
-// it on Unix, a regular file of at most 64 KiB, opened with no wait for a pipe, and handed to git
+// gitrun where git reads it (resolve), a regular file of at most 64 KiB, opened with no wait for a pipe, and handed to git
 // on stdin, so no path read reaches argv; it is read with no include followed, and each include it
 // names is read in turn, each file once and 64 files at most. A file that is not there names
 // nothing, as git skips it. Anything else that cannot be read is true: an include from no file (a
 // blob's or the command line's), a path that starts :(optional), or that --type=path does not
 // print, a path that is not absolute once read (a Windows path from a drive's current folder,
-// C:x, is one), a path whose `..` after a link names another file than its text does, as Windows
-// reads it, a file of another kind, one past 64 KiB, one git cannot read as a configuration, or a
+// C:x, is one), on Windows a path whose `..` after a link names another file than its text does, a
+// file of another kind, one past 64 KiB, one git cannot read as a configuration, or a
 // 65th file.
 func (r hookReader) includedHooks(ctx context.Context, raw []byte) (bool, error) {
 	entries, err := parseEntries(raw)
@@ -247,19 +246,12 @@ func parseEntries(out []byte) ([]configEntry, error) {
 
 // readConfigFile reads the file at p, a path as git joins it, as git reads an included one: a
 // regular file of at most maxConfigFile bytes, or an error; one that is not there matches
-// fs.ErrNotExist. It is opened with no wait for a pipe's other end (go-files' nowait), so a pipe is
-// refused at once as no regular file, at the path p's links lead to, where each `..` climbs from
-// where the link before it leads, as Unix reads p. Windows reads each `..` of p before any link, as
-// filepath.Clean does: where the two name different files, or one is there and the other not, p is
-// refused, since either may be the file git reads.
+// fs.ErrNotExist. It is opened at the file resolve says git reads, with no wait for a pipe's other
+// end (go-files' nowait), so a pipe is refused at once as no regular file.
 func readConfigFile(p string) (_ []byte, err error) {
-	at, err := filepath.EvalSymlinks(p)
-	text, terr := filepath.EvalSymlinks(filepath.Clean(p))
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && errors.Is(terr, fs.ErrNotExist):
-		return nil, fmt.Errorf("an included file: %w", err)
-	case err != nil || terr != nil || at != text:
-		return nil, fmt.Errorf("an included file: %s: %w", p, errTwoReads)
+	at, err := resolve(p)
+	if err != nil {
+		return nil, err
 	}
 	f, err := nowait.Open(at, os.O_RDONLY, 0)
 	if err != nil {
@@ -279,10 +271,6 @@ func readConfigFile(p string) (_ []byte, err error) {
 	}
 	return b, err
 }
-
-// errTwoReads is an included path that names different files through its links and by its text,
-// or that either reading cannot resolve.
-var errTwoReads = errors.New("its links and its text name different files, or either cannot be resolved")
 
 // verbIncludes reads every include.path and includeIf.<condition>.path of the configuration, the
 // includes git follows followed, each with the file it is read from (--show-origin) and its path

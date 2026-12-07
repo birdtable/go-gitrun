@@ -193,7 +193,8 @@ Each run is:
   folder does not: clone's `includeIf "gitdir:"` of the new repository, worktree add's
   `includeIf "onbranch:"` of the branch it checks out. `config -z --show-origin --type=path` lists
   each path, `~` and `%(prefix)` expanded by git, a relative one put after the folder of the file
-  that names it as text, as git joins it, so a `..` after a link climbs from where the link leads.
+  that names it as text, as git joins it, so on Unix a `..` after a link climbs from where the link
+  leads, as for a stow-style `../` include from a file in a linked folder.
   A relative path of the repository's own configuration is read from the run's folder, as git
   prints its origin there; run below the work tree's top, git reads it from the top, and gitrun
   refuses nothing for what that file names. gitrun reads each file through its links, a regular
@@ -202,9 +203,9 @@ Each run is:
   is read in turn, each file once and 64 at most. A file that names a hook, or cannot be read (an
   include from no file, a path that starts `:(optional)`, which an include reads as it stands, or
   that `--type=path` does not print, one git takes as absolute and Go does not, such as Windows'
-  `C:x`, one whose `..` after a link names another file than its text, as Windows reads it, a
-  folder, a pipe, one past 64 KiB, one git cannot read as a configuration, a 65th), is HookConfig;
-  one that is not there names nothing, as git skips it.
+  `C:x`, on Windows one whose `..` after a link names another file than its text, which Windows
+  reads first, a folder, a pipe, one past 64 KiB, one git cannot read as a configuration, a 65th),
+  is HookConfig; one that is not there names nothing, as git skips it.
   Nothing the reads find reaches the argv, and gitrun's own hash-object for WorkObjects, which
   fires no hook event, runs without them. The reads and the verb are separate processes, so a
   hook key or include written to the configuration after the reads and before the verb starts is
