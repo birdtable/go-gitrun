@@ -38,6 +38,9 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 
 - `New(path, opts...)`: a `Git` at one path, with `WithCheck`, `WithHome`, `WithDeadline` and
   `WithOnRun`.
+- `Find()`: the path of the git on `PATH`, or else at this system's usual places, held to `New`'s
+  rules and taken only where go-files' `trust.Path` passes it as a program. It answers the path as
+  found, and with none, an error naming every place it looked and why each gave none.
 - `Verb`, `Word`, `Slot` and `Joined`: what one run does, and the rules `Run` refuses a verb by.
   A `Bare` verb is you saying the folder is a bare repository, which git then reads as one under
   `safe.bareRepository=explicit`.

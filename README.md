@@ -19,7 +19,7 @@ Run git from Go on repositories you don't trust, without letting them run code o
 - Read a repository someone else made, such as a pull request or an upload, and its config can't start a program: no hooks, file system monitor, filters, editor or signing program, and no fetch from a remote it names.
 - What you pass in stays a value. A branch name like `--output=/etc/passwd` is refused before git starts, never read as an option.
 - Every run has a deadline and a cap on its output, and runs in its own process tree, killed whole when it ends.
-- git is the program at the path you give. `PATH` is never searched.
+- git is the program at the path you give. `gitrun.Find` looks one up when you ask, on `PATH` and then in this system's usual places, and takes only a git that no other account can change.
 - Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `Tags`, `Names`, `Patch`, `Blame` and more. Each gives you everything it read or an error, never half.
 - `gitenv` cleans the environment for your own `os/exec` calls. It uses the standard library only.
 - `gittest` gives your tests real repositories, and a remote with its clone, that never read your own git config or keys.
@@ -37,7 +37,7 @@ You need Go 1.27.4 or later, and git 2.38 or later where your program runs (2.44
 Read a repository with `gitrun`:
 
 ```go
-git, err := exec.LookPath("git") // you choose the git; gitrun never looks it up
+git, err := gitrun.Find() // or the path of the git you choose
 if err != nil {
 	return err
 }
@@ -129,7 +129,7 @@ A program that doesn't import `gittest` links none of it.
 ## Platforms
 
 go-gitrun is tested on Linux, macOS and Windows. Give `New` the full path, such as
-`C:\Program Files\Git\cmd\git.exe` on Windows.
+`C:\Program Files\Git\cmd\git.exe` on Windows, or the one `Find` answers.
 
 - When a command you gave its own `Deadline` runs out of time, git gets 5 seconds on Linux and macOS
   to remove its locks before it's killed. On Windows it's killed at once.

@@ -13,7 +13,7 @@ import (
 
 // TestQuickStart runs the README's gitrun quick start, from gitrun.New to its last print, and holds
 // what it prints to the README's text. Two things differ from the README, as a test of this module's
-// must: git comes from gittest, where a program finds it with exec.LookPath, and each print goes to
+// must: git comes from gittest, where a program finds it with gitrun.Find, and each print goes to
 // w, where a program prints to stdout.
 func TestQuickStart(t *testing.T) {
 	t.Parallel()

@@ -1024,6 +1024,12 @@ linters:
       - path: (^|/)gitrun/env_test\.go$
         linters: [paralleltest]
         text: "missing the call to method parallel"
+      # cli.config.3: gitrun.Find takes no arguments, so it reads PATH and, on Windows,
+      # %ProgramFiles% itself, in find.go alone; find_windows.go is handed os.Getenv. Any other read of
+      # the environment in gitrun stays refused. Stays for as long as Find does.
+      - path: (^|/)gitrun/find\.go$
+        linters: [forbidigo]
+        text: "cli\\.config\\.3:"
       # x/sys: a raw system call is allowed only in a file built for one system: one whose name
       # Go itself reads as that system (_linux, _darwin or _windows, an architecture after it, _test last).
       # Stays for as long as those files make raw calls.
