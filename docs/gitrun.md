@@ -175,16 +175,27 @@ Each run is:
 - `-c core.hooksPath=<Input.Hooks>` and `-c hook.<event>.enabled=false` for each of the 28 events
   githooks(5) names, after the prefix on a Writes verb, so no hook in the repository's .git/hooks,
   in a folder its own core.hooksPath names, or of the account's runs. A git before 2.54 runs no
-  hook a configuration names. Every Writes verb first reads `config -z --get-regexp ^hook\.` as
-  its own run reads it (its Bare, home and account), and one whose configuration names any
-  `hook.<name>.command` or `hook.<name>.event`, with a name or none, on a git that `git version`,
-  read then, gives as 2.54 or later, is NotReady, HookConfig, and starts nothing (the bands): no
-  pin takes a command key back, and an
+  hook a configuration names. Every Writes verb first reads `config -z --get-regexp
+  ^(hook\.|include\.path$|includeif\..+\.path$)` as its own run reads it (its Bare, home and
+  account), and one whose configuration names any `hook.<name>.command` or `hook.<name>.event`,
+  with a name or none, on a git that `git version`, read then, gives as 2.54 or later, is
+  NotReady, HookConfig, and starts nothing (the bands): no pin takes a command key back, and an
   event whose name a configuration gives a hook of its own is no switch for that event, so the
-  `hook.<event>.enabled` pins, which 2.55 and later read, are a second guard. Nothing the read
-  finds reaches the argv, and gitrun's own hash-object for WorkObjects, which fires no hook
-  event, runs without it. The read and the verb are two processes, so a hook key written to the
-  configuration after the read and before the verb starts is not seen;
+  `hook.<event>.enabled` pins, which 2.55 and later read, are a second guard. Where the read
+  lists an `include.path` or `includeIf.<condition>.path`, on 2.54 and later, the file each names
+  is read as though its condition held, since the verb's git may meet a condition the read's
+  folder does not: clone's `includeIf "gitdir:"` of the new repository, worktree add's
+  `includeIf "onbranch:"` of the branch it checks out. `config -z --show-origin --type=path` lists
+  each path, `~` and `%(prefix)` expanded by git, a relative one read from the folder of the file
+  that names it; gitrun reads each file, through its links as git does, a regular file of at most
+  64 KiB, and hands it to `config -z --no-includes --type=path --file -` on stdin, and each include
+  it names is read in turn, each file once and 64 at most. A file that names a hook, or cannot be
+  read (an include from no file, a folder, one past 64 KiB, one git cannot read as a
+  configuration, a 65th), is HookConfig; one that is not there names nothing, as git skips it.
+  Nothing the reads find reaches the argv, and gitrun's own hash-object for WorkObjects, which
+  fires no hook event, runs without them. The reads and the verb are separate processes, so a
+  hook key or include written to the configuration after the reads and before the verb starts is
+  not seen;
 - `--upload-pack=git-upload-pack` after the subcommand of a Transports verb; `--template=` after
   init and clone (after the upload-pack pin), which copies no template, so no config of a folder
   `init.templateDir`, `GIT_TEMPLATE_DIR` or git's own templates name becomes the new repository's:
@@ -656,6 +667,8 @@ its error.
 | The read starts on 2.54 itself | TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | the version gate at 2.55 | `2.54.0, a hook named: <nil>, want NotReady HookConfig with the version found and a fix` |
 | hook.command and hook.event with no name, which 2.54 runs as a hook named "", are refused | TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | only three-part keys match | `2.54.0, hook.command and hook.event, no name: <nil>, want NotReady HookConfig with the version found and a fix` |
 | A key's last part matches in any case | TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | no case fold | `2.56.0, a dotted name, upper case: <nil>, want NotReady HookConfig with the version found and a fix` |
+| A real git's clone and worktree add under WithHome, where the account's configuration names a hook only behind an include whose condition holds for the new repository or work tree and not where the hook read runs (`includeIf "gitdir:"` of the clone's folder, `includeIf "onbranch:"` of the branch worktree add checks out), and so a relative include, an include inside the included file and an include of a folder, leave no mark and are NotReady, HookConfig, on 2.54 and later, with no folder made; an included file that names no hook, and one that is not there, run the verb | TestAWritesVerbSeesAHookBehindAnInclude | hooksOff reads no include (main 73151dc) | RED-LINE-PENDING |
+| An include's path is read from the folder of the file that names it, the repository's own origin from the run's folder; an include from no file is a file that cannot be read | TestParseIncludesReadsEachPathFromItsOrigin | parseIncludes reads a relative path from the run's folder | RED-LINE-PENDING |
 | The hook read runs with the verb's Bare, NoAccount and NoHome, and its Input.Home and Env | TestTheHookReadRunsInTheWritesVerbsOwnEnvironment | the read without the verb's flags; the read handed no Input | `NoAccount: the read's environment is not the verb's: [...] beside [... "GIT_CONFIG_GLOBAL=/dev/null"]`; `Input.Home: the read's environment is not the verb's: [...]` |
 | RemoteRefs of each form, in a repository whose configuration, its remote's and its home's name a hook for every event hookEvents lists, answers the refs and runs no hook on every git, as the host's ls-remote of each form does with no pin; a caller's Writes verb of its words is NotReady, HookConfig, on 2.54 and later; the host's commit there runs the pre-commit hook on 2.54 and later | TestRemoteRefsRunsNoHookAConfigurationNames | lsRemote without noHook | `RemoteRefs of AllRefs on git 2.56.1, a hook named for every event: [], the configuration names a hook (hook.<name>.command or hook.<name>.event), which git "2.56.1" runs and no setting of gitrun's turns off, want the remote's refs`, and the same for HeadSymref, TagRef v1 and Ref, on Linux, macOS and Windows (2.56.1.windows.1) |
 | A caller's Writes verb of RemoteRefs' ls-remote words, Login and Transports among its marks, is still read and refused: the skip is the ls-remote verbs' noHook, not Login | TestRemoteRefsRunsNoHookAConfigurationNames | start skips the hook read for every Login verb | `a caller's Writes ls-remote on git 2.56.1: <nil>, want a *NotReady, HookConfig`, on Linux, macOS and Windows |
