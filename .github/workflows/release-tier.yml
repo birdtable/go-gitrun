@@ -13,7 +13,7 @@
 # The tier's members are as on any host but one, which reads nothing here, and each job's log says
 # so before the tier runs (the step "what this system cannot run"): secrets-staged, as a fresh
 # checkout has nothing staged. secrets scans every commit. A hosted runner has no budget row
-# (budgets.yaml): the job's timeout-minutes holds it, and the tier prints its time.
+# (budgets.yaml): the step task release's timeout-minutes holds it, and the tier prints its time.
 name: release-tier
 
 on:
@@ -42,10 +42,8 @@ jobs:
         # small pool shared by all its repositories.
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # The job's timeout is the tier's one cap here, the same on all three systems: about three times
-    # the first green run's slowest job, windows-latest's 11m42s in run 46523755930. The tier's
-    # longest members, lint and the race tests, have 20 and 10 minutes of their own in Taskfile.yml.
-    timeout-minutes: 35
+    # No job-level timeout-minutes: a job's counts from when it is queued, so one that waits for a
+    # runner is cancelled with no step run. The step task release has the tier's minutes.
     # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, as in test.yml.
     defaults:
       run:
@@ -87,5 +85,9 @@ jobs:
       - name: what this system cannot run
         run: |
           echo "secrets-staged: a fresh checkout has nothing staged, so it scans no file here; secrets scans every commit" | tee -a "$GITHUB_STEP_SUMMARY"
+      # The step's timeout is the tier's one cap here, the same on all three systems: about three times
+      # the first green run's slowest job, windows-latest's 11m42s in run 46523755930. The tier's
+      # longest members, lint and the race tests, have 20 and 10 minutes of their own in Taskfile.yml.
       - name: task release
+        timeout-minutes: 35
         run: go tool -modfile=tools/task.mod task release
