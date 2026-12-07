@@ -71,7 +71,10 @@ which points `core.hooksPath` at an empty folder of yours and turns off every ho
 hook in the repository's hooks folder runs. git 2.54 and later also run a hook a configuration
 names, and no setting takes one back, so a `Writes` verb first reads the configuration as its
 run would, and on such a git one that names any `hook.<name>.command` or `hook.<name>.event` is
-`NotReady`, `HookConfig`, and starts nothing. `WorkObjects`, which fires no hook, runs without it.
+`NotReady`, `HookConfig`, and starts nothing. Three verbs whose git fires no hook event run without
+that read: `WorkObjects` (hash-object without -w), `SetHooksPath` (config) and `RemoteRefs`
+(ls-remote, in each of its four forms: `AllRefs`, `HeadSymref`, `TagRef` and `Ref`). Each still runs
+with the empty hooks folder and every hook event turned off.
 `Run` refuses an option that moves the repository, `--help` and its kin, and a `-c` on any key off
 a short list, which takes none of the keys gitrun pins, `gc.auto` and `maintenance.auto` among them.
 cat-file's `--textconv` and tag's `--trailer`, which run a program the repository names, are
