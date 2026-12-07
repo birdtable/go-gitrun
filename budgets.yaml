@@ -15,7 +15,7 @@
 #
 # On any other kind of host no budget applies, and the time is printed. A hosted runner (GITHUB_ACTIONS
 # set) has no budget, whatever its kind of host, macOS's darwin-arm64 too: its speed varies with its
-# queue and cache, so its run is held by its job's timeout-minutes alone.
+# queue and cache, so its run is held by its step's timeout-minutes alone.
 #
 # The host is <os>-<arch> as Go names them. tools/gate's budget step reads the one host line, and hatch
 # budget reads a row through its --row or --cpu-row, a key, a colon, a space and whole seconds; so the

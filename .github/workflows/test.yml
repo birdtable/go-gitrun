@@ -39,7 +39,8 @@ jobs:
         # so a pull request is tested on Linux, macOS and Windows at its own head.
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # No job-level timeout-minutes: a job's counts from when it is queued, so one that waits for a
+    # runner is cancelled with no step run. Each step that runs a test or a tool has the minutes.
     # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, so a go.mod or go.sum
     # that needs tidying is refused here rather than quietly changed on the runner.
     defaults:
@@ -57,11 +58,13 @@ jobs:
           go-version-file: go.mod
           cache: false
       - name: go vet
+        timeout-minutes: 30
         run: go vet ./...
       # go test runs as the release tier runs it, with the race detector, in shuffled order and never
       # from the test cache, and writes its events as JSON for the step after it to count.
       - name: go test
         id: test
+        timeout-minutes: 30
         run: |
           race=-race
           if [ "$(go env CGO_ENABLED)" != 1 ]; then
@@ -113,7 +116,7 @@ jobs:
             goarch: amd64
     name: govulncheck (${{ matrix.goos }}/${{ matrix.goarch }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # No job-level timeout-minutes, as in test.
     defaults:
       run:
         shell: bash
@@ -140,6 +143,7 @@ jobs:
       # runner, with no GOOS set, since go tool with GOOS set would build it for that system; then
       # GOOS and GOARCH name the system it reads.
       - name: govulncheck
+        timeout-minutes: 15
         env:
           TARGET_GOOS: ${{ matrix.goos }}
           TARGET_GOARCH: ${{ matrix.goarch }}
@@ -169,7 +173,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
+    # No job-level timeout-minutes, as in test.
     defaults:
       run:
         shell: bash
@@ -199,6 +203,7 @@ jobs:
       # - the standard library and the module for each system vet, build and gate-vet read.
       # Nothing is kept between runs: the caches are this job's own.
       - name: warm the module and build caches
+        timeout-minutes: 45
         run: |
           go mod download
           go -C tools/gate mod download
@@ -227,4 +232,76 @@ jobs:
           done
           CGO_ENABLED=0 GOOS=linux GOARCH=mips64le go build std
       - name: fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog, example
+        timeout-minutes: 45
         run: go tool -modfile=tools/task.mod task ci
+
+  # gragas: .golangci.yml is the gragas rulebook's lint preset at gragas v0.1.0-rc.2, with go-gitrun's own
+  # rows in its slots, and .gragas/pin.yaml pins the rulebook it was cut against. This job is the lint
+  # by that file for linux, darwin and windows, the module and tools/gate as the lint and gate-lint
+  # members read them, each with every finding and its count per linter, then gragas check over the
+  # pin. Every lint runs before the job's verdict, so one red system hides no other.
+  gragas:
+    runs-on: ubuntu-latest
+    # No job-level timeout-minutes, as in test.
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gragas check's counts read main, at GRAGAS_BASE_REF
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: lint, linux, darwin and windows
+        id: lint
+        timeout-minutes: 30
+        run: |
+          lint=$(CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint)
+          cfg=$(pwd -P)/.golangci.yml
+          echo "lint=$lint" >> "$GITHUB_OUTPUT"
+          red=0
+          for os in linux darwin windows; do
+            echo "== lint, GOOS=$os"
+            CGO_ENABLED=0 GOOS=$os "$lint" run --allow-parallel-runners --show-stats ./... || red=1
+            echo "== gate-lint, GOOS=$os"
+            (cd tools/gate && CGO_ENABLED=0 GOOS=$os "$lint" run --allow-parallel-runners --show-stats --config "$cfg" ./...) || red=1
+          done
+          echo "red=$red" >> "$GITHUB_OUTPUT"
+      # gragas reads the pinned rulebook from its cache, which fetch fills from the pin's source, and asks
+      # golangci-lint through its plugin, added from gragas's own tree at the pinned tag and approved by
+      # the digest gragas's tools.yaml pins for it.
+      - name: gragas check
+        id: check
+        timeout-minutes: 30
+        env:
+          GRAGAS_COMMIT: c2643de52fd6d1d0e2be13d558e92713792b33e7
+          PLUGIN: golangci-lint@1.0.2
+          PLUGIN_DIGEST: sha256:4f4a86c3f0bbe017410d5b7535aeb4f62f3e091b0f32db4d8fed567c00811570
+          LINT: ${{ steps.lint.outputs.lint }}
+        run: |
+          gragas=$(go tool -modfile=tools/gragas.mod -n gragas)
+          src="$RUNNER_TEMP/gragas"
+          git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.1.0-rc.2 https://github.com/birdtable/gragas.git "$src"
+          if [ "$(git -C "$src" rev-parse HEAD)" != "$GRAGAS_COMMIT" ]; then
+            echo "gragas v0.1.0-rc.2 is not $GRAGAS_COMMIT"; exit 1
+          fi
+          mkdir -p "$HOME/.config/gragas"
+          printf 'version: 1\nprograms:\n  git: %s\ntool-paths:\n  %s:\n    golangci-lint@2.15.0: %s\n' \
+            "$(command -v git)" "$(pwd -P)" "$LINT" > "$HOME/.config/gragas/settings.yaml"
+          cat "$HOME/.config/gragas/settings.yaml"
+          "$gragas" fetch --apply
+          "$gragas" plugin add "$src/plugins/golangci-lint/1.0.2" --apply
+          "$gragas" plugin approve "$PLUGIN" --digest "$PLUGIN_DIGEST" --apply
+          code=0
+          GRAGAS_BASE_REF=origin/main "$gragas" check || code=$?
+          if [ "$code" -ne 0 ]; then echo "gragas check ended $code"; exit 1; fi
+      - name: the lint's verdict
+        if: ${{ !cancelled() && steps.lint.outputs.red != '' }}
+        env:
+          RED: ${{ steps.lint.outputs.red }}
+        run: |
+          if [ "$RED" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi

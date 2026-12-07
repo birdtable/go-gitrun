@@ -1,16 +1,28 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/mark/go-gitrun-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/mark/go-gitrun-banner-light.svg">
+    <img src="docs/mark/go-gitrun-banner-light.svg" width="298" alt="go-gitrun">
+  </picture>
+</p>
+
 # go-gitrun
 
-Run git from Go with a closed environment: no repository configuration starts a program or reaches
-a remote unless the verb says so.
+Run git from Go on repositories you don't trust, without letting them run code on your machine.
 
 [![Latest Release](https://img.shields.io/github/v/release/birdtable/go-gitrun)](https://github.com/birdtable/go-gitrun/releases)
 [![Go Reference](https://pkg.go.dev/badge/github.com/birdtable/go-gitrun.svg)](https://pkg.go.dev/github.com/birdtable/go-gitrun)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
-go-gitrun runs the git binary for a program that reads a repository it does not trust. Every verb
-is fixed words and typed slots, a value of yours enters the argv only as a value of the slot's
-kind, and each run goes through go-proc's [`proc`](https://pkg.go.dev/github.com/birdtable/go-proc/proc)
-in a process tree of its own, with a deadline and a cap on its output.
+## Features
+
+- Read a repository someone else made, such as a pull request or an upload, and its config can't start a program: no hooks, file system monitor, filters, editor or signing program, and no fetch from a remote it names.
+- What you pass in stays a value. A branch name like `--output=/etc/passwd` is refused before git starts, never read as an option.
+- Every run has a deadline and a cap on its output, and runs in its own process tree, killed whole when it ends.
+- git is the program at the path you give. `PATH` is never searched.
+- Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `Tags`, `Names`, `Patch`, `Blame` and more. Each gives you everything it read or an error, never half.
+- `gitenv` cleans the environment for your own `os/exec` calls. It uses the standard library only.
+- `gittest` gives your tests real repositories, and a remote with its clone, that never read your own git config or keys.
 
 ## Install
 
@@ -18,88 +30,132 @@ in a process tree of its own, with a deadline and a cap on its output.
 go get github.com/birdtable/go-gitrun
 ```
 
-go-gitrun needs Go 1.27 or later, and runs a git you give it by path.
+You need Go 1.27.4 or later, and git 2.38 or later where your program runs (2.44 or later to read partial clones).
 
 ## Quick start
 
-Resolve `main` in a repository, with git at a path you give:
+Read a repository with `gitrun`:
 
 ```go
-g, err := gitrun.New("/usr/bin/git")
+git, err := exec.LookPath("git") // you choose the git; gitrun never looks it up
 if err != nil {
 	return err
 }
-rev, err := gitrun.Rev().Value("main")
+g, err := gitrun.New(git)
 if err != nil {
 	return err
 }
-verb := gitrun.Verb{
-	Name: "rev-parse",
-	Args: []gitrun.Arg{gitrun.Word("rev-parse"), gitrun.Word("--verify"), gitrun.Slot(gitrun.Rev())},
-	Max:  4096,
+ctx := context.Background()
+
+files, err := g.Files(ctx, repo, "HEAD") // Files leaves out submodules; Entries keeps them
+if err != nil {
+	return err
 }
-out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
+for _, f := range files {
+	fmt.Println(f.Path, f.Size)
+}
+
+readme, err := g.Blob(ctx, repo, "HEAD", "README.md")
+if err != nil {
+	return err
+}
+fmt.Printf("%s", readme)
+
+_, err = g.Resolve(ctx, repo, "--output=/tmp/x")
+fmt.Println(err)
 ```
 
-`New` never looks git up in `PATH`, and `Run` refuses a verb that breaks a rule before anything
-starts. The read API (`Resolve`, `Commits`, `Entries`, `Blob`, `Tags` and the rest) is built on
-the same verbs and the same checks.
+It prints:
 
-## What's inside
+```text
+README.md 6
+main.go 13
+hello
+gitrun: not a revision gitrun runs: "--output=/tmp/x" starts with '-'
+```
 
-- [`gitenv`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitenv): an environment and arguments
-  that point git at one folder, and nowhere else.
-- [`gitenv/gittest`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitenv/gittest): the git a
-  test runs, for tests only.
-- [`gitrun`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitrun): git run at a path you give,
-  every verb fixed words and typed slots held to the same rules, through go-proc's `proc`.
+Clean the environment of a git you start yourself, with `gitenv`:
 
-Each package has a README with a short tour, and [docs/gitrun.md](docs/gitrun.md) and
-[docs/gitenv.md](docs/gitenv.md) have the rules, every refusal and the test that holds each.
+```go
+// A hook left GIT_DIR behind. Without gitenv, git would read that repository instead.
+environ := append(os.Environ(), "GIT_DIR=/somewhere/else")
 
-### Built on
+cmd := exec.CommandContext(ctx, git, gitenv.ReadArgs(repo, "log", "-1", "--format=%s")...)
+// Env filters the list you give it; it never reads the process's own environment.
+cmd.Env = gitenv.Env(environ, gitenv.NoGlobalConfig()...)
+out, err := cmd.Output()
+```
 
-go-gitrun's direct dependencies, as `go.mod` requires them:
+`out` is `first commit`.
 
-- [go-proc](https://github.com/birdtable/go-proc): its `proc` package, which runs git in a tree
-  killed whole when the run ends.
-- [go-files](https://github.com/birdtable/go-files): `gitrun`'s reads of a repository's files
-  through no link, by its `confine` package.
-- [go-testkit](https://github.com/birdtable/go-testkit): helpers for go-gitrun's own tests and
-  `gitenv/gittest`. A program that imports neither links none of it.
+Give a test a repository of its own, with `gittest`:
 
-## Systems
+```go
+func TestReadme(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"README.md": "hello\n"}, nil)
+	g, err := gitrun.New(gittest.GitPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := g.Blob(t.Context(), repo, "HEAD", "README.md")
+	if err != nil || string(got) != "hello\n" {
+		t.Fatalf("got %q, err %v", got, err)
+	}
+}
+```
 
-| System | In CI |
+`gittest.Pair(t)` gives you a bare remote and a clone that tracks it, for tests that push or fetch.
+
+## Packages
+
+| Package | What it does |
 |---|---|
-| linux/amd64 | tested (ubuntu-latest) |
-| darwin/arm64 | tested (macos-latest) |
-| windows/amd64 | tested (windows-latest) |
-| linux/arm64 | built and vetted, not tested |
-| darwin/amd64 | built and vetted, not tested |
-| windows/arm64 | built and vetted, not tested |
+| [`gitrun`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitrun) | Runs git and reads a repository. Write your own command as a `Verb`, fixed words and typed slots, and `Run` holds it to the same rules. |
+| [`gitenv`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitenv) | The environment and arguments that point git at one folder and nowhere else. Standard library only, and it starts nothing. |
+| [`gitenv/gittest`](https://pkg.go.dev/github.com/birdtable/go-gitrun/gitenv/gittest) | Repositories, remotes and a clean git environment for tests. Import it from test files only. |
 
-`gitenv` and `gitrun` refuse nothing by system; what `proc` refuses on each system, its docs say.
+A few names say less than they do:
 
-## Stability
+- `gitenv.Repo` isn't a repository. It's the environment for a git child that writes, with the variables that name a repository taken out. `gittest.Repo` is the one that makes a repository.
+- `gittest.Git(dir)` is an environment for a test's git, with `dir` as its home, not a git.
+- `Ready` tells you whether reading objects is safe here (no lazy fetch), not whether the repository is healthy.
+- `Snapshot` makes a commit of your work tree, as `git stash create` does, and moves no ref.
 
-v0: the API may change between minor versions. [`api/contract.txt`](api/contract.txt) lists what a
-program may rely on, one promise a line, each held by a test.
+`gitrun` runs git through [go-proc](https://github.com/birdtable/go-proc) and reads files through
+[go-files](https://github.com/birdtable/go-files). The test helpers use [go-testkit](https://github.com/birdtable/go-testkit).
+A program that doesn't import `gittest` links none of it.
 
-## Contributing
+## Platforms
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to run the tests.
+go-gitrun is tested on Linux, macOS and Windows. Give `New` the full path, such as
+`C:\Program Files\Git\cmd\git.exe` on Windows.
 
-## Reporting issues
+- When a command you gave its own `Deadline` runs out of time, git gets 5 seconds on Linux and macOS
+  to remove its locks before it's killed. On Windows it's killed at once.
+- The ARM builds for Linux and Windows, and Intel macOS, are built and vetted in CI but not tested.
 
-Report a bug or ask for a feature through the [issue forms](https://github.com/birdtable/go-gitrun/issues/new/choose).
-They are read as time allows, and no answer time is promised. A security problem is never an
-issue: report it privately, as [SECURITY.md](SECURITY.md) says.
+## Compared with
 
-## Security
+- **`os/exec`**: fine for repositories you made yourself. In one you didn't, its config can start
+  programs when git runs. Use at least `gitenv`.
+- [**`go-git`**](https://github.com/go-git/go-git): git written in Go, so there's no binary to
+  install and nothing of the repository's to run. Pick it when you can't count on git being there.
+  Pick go-gitrun when you want git's own answers.
+- [**`git2go`**](https://github.com/libgit2/git2go): bindings to libgit2. Fast and in-process, but
+  it needs cgo and the C library.
 
-Please don't report a vulnerability in a public issue. [SECURITY.md](SECURITY.md) says how to
-report one privately.
+## Status
+
+go-gitrun is v0, so the API may still change between minor versions. Every change is listed in the
+[CHANGELOG](CHANGELOG.md) and on the [releases page](https://github.com/birdtable/go-gitrun/releases).
+
+## Docs
+
+- [API reference](https://pkg.go.dev/github.com/birdtable/go-gitrun)
+- [docs/gitrun.md](docs/gitrun.md) and [docs/gitenv.md](docs/gitenv.md): every rule, and the test that holds it
+- [Contributing](CONTRIBUTING.md)
+- [Reporting a security problem](SECURITY.md): please don't open a public issue.
 
 ## License
 
