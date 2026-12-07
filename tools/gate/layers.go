@@ -219,7 +219,9 @@ func layersStep(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return err
 		}
 	}
-	lintArgs := []string{"run", "--allow-parallel-runners", "--enable-only", "depguard"}
+	// The planted imports are old code, which issues.new-from-rev of .golangci.yml leaves out; an empty
+	// rev on the command line, which wins over the file, reports every one of them.
+	lintArgs := []string{"run", "--allow-parallel-runners", "--enable-only", "depguard", "--new-from-rev="}
 	for _, d := range dirs {
 		lintArgs = append(lintArgs, "./"+d)
 	}
