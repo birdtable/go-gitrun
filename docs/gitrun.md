@@ -651,6 +651,33 @@ folder, so git never takes one from a tree's text, and gragas' `init --bare` cac
 `safe.bareRepository=explicit`. Without Bare, a folder holding a bare repository's files is no
 repository to git, and none of its configuration is read.
 
+## Finding git
+
+`Find` answers a path for `New` where a program does not know its git, as one a login unit starts
+with a minimal `PATH`. It takes no arguments: a caller that knows its git hands that path to `New`.
+
+It looks, in order, in each entry of `PATH` that is an absolute path, for `git` (`git.exe` on
+Windows, with no `PATHEXT`, so no `git.cmd` or `git.bat`), and then at this system's own places:
+
+| System | Places, in order |
+|---|---|
+| macOS | `/opt/homebrew/bin/git`, `/usr/local/bin/git`, `/usr/bin/git` |
+| Linux | `/usr/bin/git`, `/usr/local/bin/git` |
+| Windows | `%ProgramFiles%\Git\cmd\git.exe`, skipped when the variable is unset or empty |
+| any other | none: `PATH` alone |
+
+A git found is held to `New`'s rules for a path (`checkProgram`), and then to go-files'
+`trust.Path(path, trust.Program, trust.Who{})`: every folder from the top of its volume down, and
+the file, its links followed, owned by root (on Windows Administrators, SYSTEM or TrustedInstaller)
+or by the account that runs `Find`, writable by no other account by mode or access list, and the
+file a regular file its owner may run. On a Unix other than Linux and macOS trust refuses every
+name, so `Find` finds no git there. One that fails is skipped and `Find` looks on. It answers the
+first that passes, as found, never a link's target, so a Homebrew git keeps its path across an
+upgrade. It checks the path once: what a run later starts there is not checked again.
+
+With none found, the error names every place `Find` looked and why each gave none: a relative
+`PATH` entry, a place that is not there (`fs.ErrNotExist`), or a file refused (`ErrProgram`).
+
 ## Guards
 
 Each refusal of a run starts no process: its test runs a stand-in git that logs every start and
@@ -787,3 +814,12 @@ its error.
 | RemoteURL answers the url configured, with no user name or password, not insteadOf's | TestTheReadersAnswerWhatGitPrints | RemoteURL keeps the userinfo | `RemoteURL account = "https://user:pw@example.com/a.git", want it with no user name or password` |
 | ScopeHookKeys answers an include key and not the keys of the file it names; a scope no file holds, or a key off the list, is ErrValue and starts nothing | TestScopeHookKeysAnswersAnIncludeAndNotWhatItIncludes, TestAScopeReadOfNoScopeOrKeyStartsNothing | `--includes` in place of `--no-includes` (dropping `--no-includes` would not redden: an explicit scope follows no include by default) | `the local scope's hook keys: [... "hook.z.command" ...], <nil>, want ["hook.a.event" "include.path" "includeif.onbranch:main.path"]` |
 | clone, ls-remote, worktree and merge run only with Writes, each in its own form | TestEveryVerbGitrunDoesNotRunStartsNothing | reads takes the four | `merge --ff-only without Writes: <nil>, want ErrUnknownVerb` |
+| Find reads PATH before this system's places, and answers PATH's git | TestFindAnswersTheGitOnPathBeforeAListedOne | onPath answers no place | `find: ".../002/git", <nil>; want ".../001/git" and no error` |
+| Find skips a place that holds no git and answers the first listed one that does | TestWithNoGitOnPathFindAnswersTheFirstListedOne | find stops at the first place that fails | `find: "", gitrun: found no git to start: PATH: ".../001/git": file does not exist; want ".../003/git" and no error` |
+| Find's error names every place it looked, each PATH entry's git among them, and matches fs.ErrNotExist, not ErrProgram, where none was there | TestWithNoGitFindNamesEveryPlaceItLooked | noGit names its last place alone | `the error does not name "PATH": gitrun: found no git to start: ".../003/bin/git": file does not exist` |
+| Find takes no git from a relative PATH entry, and names the entry with ErrProgram | TestFindTakesNoGitFromARelativePathEntry | onPath takes a relative entry | `the error does not name "\".\"": gitrun: found no git to start: PATH: "git": gitrun: not a path gitrun starts git at: "git" is not an absolute, clean path` |
+| Find answers no path New refuses (relative, unclean, or holding an =), and no folder | TestFindSkipsAPathNewRefusesAndAFolder | usable skips checkProgram | `find: ".../002/a=b/git", <nil>; want ".../002/git" and no error` |
+| Find skips a git its group or others may write, or below a folder others may write, on PATH or at a listed place (ErrProgram) | TestFindSkipsAGitOthersMayWrite | usable skips trust.Path | `find: ".../001/git", <nil>; want ".../004/git" and no error` |
+| Find skips a git nobody may run (ErrProgram), and answers a link as found, never its target | TestFindSkipsAGitNobodyMayRunAndAnswersALinkAsFound | find answers trust.Path's link-free path | `find: ".../003/git", <nil>; want ".../004/bin/git" and no error` |
+| On Windows, Find reads Git\cmd\git.exe under %ProgramFiles%, names the variable unset when it is empty, and refuses a relative value (ErrProgram) | TestFindReadsGitUnderProgramFilesAndSkipsItUnset | places answers none | `find: "", gitrun: found no git to start: PATH: "...\\002\\git.exe": file does not exist; want "...\\003\\Git\\cmd\\git.exe" and no error` |
+| On Windows, Find takes no git.cmd from PATH | TestFindTakesNoGitCmdOnPath | onPath tries git.cmd after git.exe | `find with git.cmd alone on PATH: "...\\001\\git.cmd", <nil>; want an error and no path` |
