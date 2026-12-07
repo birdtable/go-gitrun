@@ -98,7 +98,8 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 // reaches argv. The reads are off closed, so each is started as it is and no caller's verb of
 // their words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
-	keys, err := configKeys(g.hookRead(ctx, path, dir, verbHooks(), v, in, nil))
+	r := hookReader{g: g, path: path, dir: dir, v: v, in: in}
+	keys, err := configKeys(r.read(ctx, verbHooks(), nil))
 	if err != nil {
 		return err
 	}
@@ -115,7 +116,7 @@ func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) 
 		return err
 	}
 	if !hooked {
-		if hooked, err = g.includedHooks(ctx, path, dir, v, in); err != nil || !hooked {
+		if hooked, err = r.includedHooks(ctx); err != nil || !hooked {
 			return err
 		}
 	}

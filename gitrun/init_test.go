@@ -2,6 +2,7 @@ package gitrun
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,7 +92,9 @@ func TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty(t *testing.T) {
 
 // initHook runs init under Writes where a home's include, or a folder's own config, names a hook,
 // with the config of templateHook's rows: through a home's includeIf gitdir: of the new folder,
-// under a Git with that home, the program never runs and init does; through a .git/config with no
+// under a Git with that home, the program never runs, and on 2.54 and later the run is a
+// *NotReady, HookConfig, with no folder made, since the hook read takes each include's condition as
+// holding (before 2.54 init runs); through a .git/config with no
 // HEAD in the folder, from its parent or run in it, the run is a *NotReady, InitGitDir. A home's
 // init.defaultBranch is the new repository's branch, and one that is no Rev is ErrBadRev and makes
 // no folder.
@@ -119,8 +122,19 @@ func initHook(t *testing.T, g *Git, git string) {
 	writeFile(t, inc, hook, 0o600)
 	_, err := homed("[includeIf \"gitdir:"+slash(target)+"/\"]\n\tpath = "+slash(inc)+"\n").Run(t.Context(), dir, initVerb(Slot(Path())), hooks(), value(t, Path(), target))
 	noMark(t, "init with a home's includeIf gitdir: of the new folder", mark, err)
-	if err != nil {
-		t.Errorf("init with a home's includeIf gitdir: of the new folder: %v, want the run", err)
+	found, verr := g.version(t.Context(), git, dir)
+	if verr != nil {
+		t.Fatal(verr)
+	}
+	if found.atLeast(2, 54) {
+		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != HookConfig {
+			t.Errorf("init with a home's includeIf gitdir: of the new folder on git %s: %v, want a *NotReady, HookConfig", found.text, err)
+		}
+		if _, err := os.Lstat(target); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("init with a home's includeIf gitdir: of the new folder on git %s: the verb made %s (%v)", found.text, target, err)
+		}
+	} else if err != nil {
+		t.Errorf("init with a home's includeIf gitdir: of the new folder on git %s: %v, want the run", found.text, err)
 	}
 
 	for _, c := range []struct {

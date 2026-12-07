@@ -45,34 +45,41 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 		hookish bool
 	}{
 		{"clone, includeIf gitdir: of the new folder", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			inc := filepath.Join(t.TempDir(), "hook.cfg")
 			writeFile(t, inc, hooked(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(inc))
 		}, true},
 		{"worktree add, includeIf onbranch: of its branch", true, func(t *testing.T, f fixture) string {
+			t.Helper()
 			inc := filepath.Join(t.TempDir(), "hook.cfg")
 			writeFile(t, inc, hooked(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"onbranch:feat\"]\n\tpath = %s\n", slash(inc))
 		}, true},
 		{"clone, a relative path", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			writeFile(t, filepath.Join(f.home, "inc", "hook.cfg"), hooked(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = inc/hook.cfg\n", slash(f.at))
 		}, true},
 		{"clone, an include inside the included file", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			dir := t.TempDir()
 			writeFile(t, filepath.Join(dir, "inner.cfg"), hooked(f.prog), 0o600)
 			writeFile(t, filepath.Join(dir, "outer.cfg"), fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = inner.cfg\n", slash(f.at)), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(filepath.Join(dir, "outer.cfg")))
 		}, true},
 		{"clone, a target that is a folder", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(t.TempDir()))
 		}, true},
 		{"clone, a target that names no hook", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			inc := filepath.Join(t.TempDir(), "plain.cfg")
 			writeFile(t, inc, "[hook \"reference-transaction\"]\n\tparallel = true\n[x]\n\ty = 1\n", 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(inc))
 		}, false},
 		{"clone, a target that is not there", false, func(t *testing.T, f fixture) string {
+			t.Helper()
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(filepath.Join(t.TempDir(), "none.cfg")))
 		}, false},
 	} {

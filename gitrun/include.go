@@ -33,15 +33,15 @@ const maxIncludes = 64
 // Anything else that cannot be read is true: an include from no file (a blob's or the command
 // line's), a path that is not absolute once read, a file of another kind, one past 64 KiB, one git
 // cannot read as a configuration, or a 65th file.
-func (g *Git) includedHooks(ctx context.Context, path, dir string, v Verb, in Input) (bool, error) {
-	out, err := g.hookRead(ctx, path, dir, verbIncludes(), v, in, nil)
+func (r hookReader) includedHooks(ctx context.Context) (bool, error) {
+	out, err := r.read(ctx, verbIncludes(), nil)
 	if silent(err) {
 		return false, nil
 	}
 	if err != nil {
 		return true, nil
 	}
-	files, err := parseIncludes(out, dir)
+	files, err := parseIncludes(out, r.dir)
 	if errors.Is(err, errNoFile) {
 		return true, nil
 	}
@@ -58,45 +58,66 @@ func (g *Git) includedHooks(ctx context.Context, path, dir string, v Verb, in In
 		if seen[p] = true; len(seen) > maxIncludes || !filepath.IsAbs(p) {
 			return true, nil
 		}
-		data, err := readConfigFile(p)
-		if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
-			continue
+		hooked, more, err := r.includedFile(ctx, p)
+		if err != nil || hooked {
+			return hooked, err
 		}
-		if err != nil {
-			return true, nil
-		}
-		out, err := g.hookRead(ctx, path, dir, verbIncluded(), v, in, data)
-		if silent(err) {
-			continue
-		}
-		if err != nil {
-			return true, nil
-		}
-		entries, err := parseEntries(out)
-		if err != nil {
-			return false, &Failed{What: "git config printed what it does not print", Err: err}
-		}
-		for _, e := range entries {
-			if hookKey(e.key) {
-				return true, nil
-			}
-			if isInclude(e.key) {
-				files = append(files, from(filepath.Dir(p), e.value))
-			}
-		}
+		files = append(files, more...)
 	}
 	return false, nil
 }
 
-// hookRead starts read, one of hooksOff's reads, as v's run reads the configuration: its Bare,
+// includedFile reads the included file at p, an absolute path, as includedHooks says: whether it
+// names a hook or cannot be read, and if neither, the paths of the includes it names, each from
+// p's folder. A file that is not there, or is empty, names nothing.
+func (r hookReader) includedFile(ctx context.Context, p string) (hooked bool, more []string, err error) {
+	data, err := readConfigFile(p)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
+		return false, nil, nil
+	}
+	if err != nil {
+		return true, nil, nil
+	}
+	out, err := r.read(ctx, verbIncluded(), data)
+	if silent(err) {
+		return false, nil, nil
+	}
+	if err != nil {
+		return true, nil, nil
+	}
+	entries, err := parseEntries(out)
+	if err != nil {
+		return false, nil, &Failed{What: "git config printed what it does not print", Err: err}
+	}
+	for _, e := range entries {
+		if hookKey(e.key) {
+			return true, nil, nil
+		}
+		if isInclude(e.key) {
+			more = append(more, from(filepath.Dir(p), e.value))
+		}
+	}
+	return false, more, nil
+}
+
+// hookReader is where hooksOff's reads run and as what: the git at path, in dir, reading the
+// configuration as v's run with in reads it.
+type hookReader struct {
+	g         *Git
+	path, dir string
+	v         Verb
+	in        Input
+}
+
+// read starts read, one of hooksOff's reads, as v's run reads the configuration: its Bare,
 // NoAccount and NoHome, and in's Home and Env, with stdin on its stdin.
-func (g *Git) hookRead(ctx context.Context, path, dir string, read, v Verb, in Input, stdin []byte) ([]byte, error) {
-	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
+func (r hookReader) read(ctx context.Context, read Verb, stdin []byte) ([]byte, error) {
+	read.Bare, read.NoAccount, read.NoHome = r.v.Bare, r.v.NoAccount, r.v.NoHome
 	rest, err := fill(read, nil)
 	if err != nil {
 		return nil, err
 	}
-	return g.start(ctx, path, dir, read, Input{Home: in.Home, Env: in.Env, Stdin: stdin}, argv(read, Input{}, rest, false))
+	return r.g.start(ctx, r.path, r.dir, read, Input{Home: r.in.Home, Env: r.in.Env, Stdin: stdin}, argv(read, Input{}, rest, false))
 }
 
 // hookKey is whether key, as git config prints it, is one of the key table's UseHook rows.
@@ -172,14 +193,14 @@ func parseEntries(out []byte) ([]configEntry, error) {
 // readConfigFile reads the file at p as git reads an included one, through any link: a regular
 // file of at most maxConfigFile bytes, or an error; one that is not there matches fs.ErrNotExist.
 func readConfigFile(p string) (_ []byte, err error) {
-	f, err := os.Open(p)
+	f, err := os.Open(filepath.Clean(p))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("an included file: %w", err)
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("an included file: %w", err)
 	}
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is no regular file", p)
