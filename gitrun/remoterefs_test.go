@@ -3,12 +3,16 @@ package gitrun
 import (
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
+	"github.com/birdtable/go-proc/proc"
 )
 
 // refsRemote is a repository whose remote origin is, by a file:// url, one with an annotated tag
@@ -140,4 +144,90 @@ func TestRemoteRefsRunsNoProgramTheRepositoryNames(t *testing.T) {
 			t.Errorf("%s: %+v, want it to fail", what, got)
 		}
 	}
+}
+
+// TestRemoteRefsRunsNoHookAConfigurationNames: a real git's RemoteRefs of each form (AllRefs,
+// HeadSymref, TagRef and Ref), in a repository whose configuration, its remote's and its home's
+// each name a hook for every event githooks(5) lists (hookEvents, git 2.56's list), each hook a
+// program that leaves a mark, answers the remote's refs and leaves no mark, on every git; so does
+// the host's own ls-remote of the same form, run with no pin of gitrun's. A caller's Writes verb of
+// RemoteRefs' own ls-remote words is still a *NotReady, HookConfig, on git 2.54 and later, with no
+// mark, and runs before 2.54. The host's commit in that repository runs its pre-commit hook on
+// 2.54 and later, so the hooks named are ones this git runs. Planted failure: lsRemote without
+// noHook, a NotReady, HookConfig.
+//
+// What it costs when this fails: a caller whose account's configuration names a hook, as the
+// fleet's does, cannot read a remote's refs on git 2.54 and later; or reading them runs a hook a
+// configuration names, on the caller's account.
+func TestRemoteRefsRunsNoHookAConfigurationNames(t *testing.T) {
+	t.Parallel()
+	git := gittest.GitPath(t)
+	rem := remote(t)
+	hostGit(t, rem, "tag", "v1")
+	branch := strings.TrimSpace(hostGit(t, rem, "symbolic-ref", "HEAD"))
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, repo, fmt.Sprintf("[remote \"origin\"]\n\turl = file:///%s\n", strings.TrimPrefix(slash(rem), "/")))
+	home, mark := t.TempDir(), filepath.Join(t.TempDir(), "mark")
+	hooks := everyEventHooks(t, mark)
+	appendConfig(t, repo, hooks)
+	appendConfig(t, rem, hooks)
+	writeFile(t, filepath.Join(home, ".gitconfig"), hooks, 0o600)
+	g := newGit(t, git, &runs{}, WithHome(home))
+	found, err := g.version(t.Context(), git, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		q    RefQuery
+		host []string
+	}{
+		{"AllRefs", AllRefs(), []string{"ls-remote", "origin"}},
+		{"HeadSymref", HeadSymref(), []string{"ls-remote", "--symref", "origin", "HEAD"}},
+		{"TagRef v1", TagRef("v1"), []string{"ls-remote", "--exit-code", "--tags", "origin", "refs/tags/v1"}},
+		{"Ref of the branch", Ref(branch), []string{"ls-remote", "--exit-code", "origin", branch}},
+	} {
+		got, err := g.RemoteRefs(t.Context(), repo, "origin", c.q)
+		if err != nil || len(got) == 0 {
+			t.Errorf("RemoteRefs of %s on git %s, a hook named for every event: %+v, %v, want the remote's refs", c.name, found.text, got, err)
+		}
+		noMark(t, "RemoteRefs of "+c.name+" on git "+found.text, mark, err)
+		hostGit(t, repo, c.host...)
+		noMark(t, "the host's git "+strings.Join(c.host, " "), mark, nil)
+	}
+
+	hooked := found.atLeast(2, 54)
+	mine := Verb{Name: "probe", Args: verbRemoteRefs().Args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true}
+	_, err = g.Run(t.Context(), repo, mine, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, remoteName(), "origin"))
+	noMark(t, "a caller's Writes ls-remote", mark, err)
+	switch nr, ok := errors.AsType[*NotReady](err); {
+	case hooked && (!ok || nr.Reason != HookConfig):
+		t.Errorf("a caller's Writes ls-remote on git %s: %v, want a *NotReady, HookConfig", found.text, err)
+	case !hooked && err != nil:
+		t.Errorf("a caller's Writes ls-remote on git %s: %v, want the run", found.text, err)
+	}
+
+	commit := proc.Cmd{Path: git, Args: []string{"commit", "--allow-empty", "-q", "-m", "probe"}, Dir: repo, Env: gittest.Git(t.TempDir()), Timeout: time.Minute, MaxOutput: maxListing, Drain: drain}
+	if _, err := proc.Run(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(mark)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if ran := strings.Contains(string(b), "hook mark-pre-commit\n"); ran != hooked {
+		t.Errorf("the host's commit on git %s: the configuration's pre-commit hook ran %t (marks %q), want %t", found.text, ran, b, hooked)
+	}
+}
+
+// everyEventHooks is configuration that names a hook, mark-<event>, for each event hookEvents
+// lists, each a program that adds "hook mark-<event>" to mark and fails.
+func everyEventHooks(t *testing.T, mark string) string {
+	t.Helper()
+	var b strings.Builder
+	for _, e := range hookEvents() {
+		p := markProgram(t, filepath.Dir(mark), mark, "hook mark-"+e)
+		fmt.Fprintf(&b, "[hook \"mark-%s\"]\n\tcommand = %s\n\tevent = %s\n", e, slash(p), e)
+	}
+	return b.String()
 }
