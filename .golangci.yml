@@ -22,6 +22,11 @@ issues:
   max-same-issues: 0
   # gates.plants.10: a second hit on one line still shows.
   uniq-by-line: false
+  # go-gitrun: the preset's first adoption, as its README says: only what a change adds after the
+  # commit the adoption lands on is reported. The code before it holds 37 findings of the preset's rules
+  # on each system; the rev is main's last commit before it, since main takes a pull request as one
+  # squashed commit.
+  new-from-rev: c5eb419202f7d2220ac55fc7d004070e39c7785e
 
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
@@ -282,7 +287,7 @@ linters:
         layers-gitenv:
           files: ["**/gitenv/*.go", "!$test"]
           list-mode: lax
-          deny: &layers-deny
+          deny:
             - pkg: github.com/birdtable/go-gitrun$
               desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
             - pkg: github.com/birdtable/go-gitrun/
@@ -295,22 +300,54 @@ linters:
           files: ["**/gitenv/*_test.go"]
           list-mode: lax
           allow: [github.com/birdtable/go-gitrun/gitenv$]
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-gitenv/gittest:
           files: ["**/gitenv/gittest/*.go", "!$test"]
           list-mode: lax
           allow: [github.com/birdtable/go-gitrun/gitenv$]
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-gitenv/gittest-tests:
           files: ["**/gitenv/gittest/*_test.go"]
           list-mode: lax
           allow: [github.com/birdtable/go-gitrun/gitenv$, github.com/birdtable/go-gitrun/gitenv/gittest$]
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-gitrun:
           files: ["**/gitrun/*.go", "!$test"]
           list-mode: lax
           allow: [github.com/birdtable/go-gitrun/gitenv$, github.com/birdtable/go-proc/proc$]
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-gitrun-tests:
           files: ["**/gitrun/*_test.go"]
           list-mode: lax
@@ -319,11 +356,27 @@ linters:
             - github.com/birdtable/go-gitrun/gitenv$
             - github.com/birdtable/go-gitrun/gitenv/gittest$
             - github.com/birdtable/go-proc/proc$
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-internal/example/secondconsumer:
           files: ["**/internal/example/secondconsumer/*.go", "!$test"]
           list-mode: lax
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-internal/example/secondconsumer-tests:
           files: ["**/internal/example/secondconsumer/*_test.go"]
           list-mode: lax
@@ -332,16 +385,40 @@ linters:
             - github.com/birdtable/go-gitrun/gitenv$
             - github.com/birdtable/go-gitrun/gitenv/gittest$
             - github.com/birdtable/go-proc/proc$
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-internal/contract:
           files: ["**/internal/contract/*.go", "!$test"]
           list-mode: lax
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-internal/contract-tests:
           files: ["**/internal/contract/*_test.go"]
           list-mode: lax
           allow: [github.com/birdtable/go-gitrun/gitenv$, github.com/birdtable/go-gitrun/gitenv/gittest$, github.com/birdtable/go-proc/proc$]
-          deny: *layers-deny
+          deny:
+            - pkg: github.com/birdtable/go-gitrun$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-gitrun/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc$
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
+            - pkg: github.com/birdtable/go-proc/
+              desc: "a package imports of the module, and of go-proc, only what its layers rule allows (layers.yaml)"
         layers-no-row:
           files:
             - "$all"
@@ -997,4 +1074,9 @@ linters:
       - path: (^|/)tools/gate/[^/]+\.go$
         linters: [errcheck]
         text: "Error return value of `fmt\\.Fprint(f|ln)?` is not checked"
+      # go-gitrun: cli.errors.3: a Go Example prints to stdout, which go test reads for its // Output:
+      # lines; the preset has no row for it.
+      - path: (^|/)example_test\.go$
+        linters: [forbidigo]
+        text: "cli\\.errors\\.3:"
 # slot overrides end

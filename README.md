@@ -80,7 +80,7 @@ Clean the environment of a git you start yourself, with `gitenv`:
 // A hook left GIT_DIR behind. Without gitenv, git would read that repository instead.
 environ := append(os.Environ(), "GIT_DIR=/somewhere/else")
 
-cmd := exec.Command(git, gitenv.ReadArgs(repo, "log", "-1", "--format=%s")...)
+cmd := exec.CommandContext(ctx, git, gitenv.ReadArgs(repo, "log", "-1", "--format=%s")...)
 // Env filters the list you give it; it never reads the process's own environment.
 cmd.Env = gitenv.Env(environ, gitenv.NoGlobalConfig()...)
 out, err := cmd.Output()
@@ -92,6 +92,7 @@ Give a test a repository of its own, with `gittest`:
 
 ```go
 func TestReadme(t *testing.T) {
+	t.Parallel()
 	repo := gittest.Repo(t, map[string]string{"README.md": "hello\n"}, nil)
 	g, err := gitrun.New(gittest.GitPath(t))
 	if err != nil {
