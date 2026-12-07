@@ -1,7 +1,8 @@
 # Runs go vet, go test, govulncheck and the release tier's other checks on GitHub's hosted runners,
 # for Linux, macOS and Windows on every pull request, every tag and by hand. A landing on main runs
-# nothing: a pull request lands only while its head is up to date with main, so main's tree is the
-# one its pull request's run proved, and a tag cites that run. A push
+# nothing: the lander's merge check lands a pull request only while its head is up to date with main,
+# so main's tree is the one its pull request's run proved. GitHub does not enforce it, as main has no
+# branch protection. A tag runs every job again at the tagged commit. A push
 # from a machine runs only hooks/pre-push, which checks what would leave (hatch leak) and tests
 # nothing, so these jobs are where a change is tested. The test job is the one that needs a Mac, so
 # it is the run's one macOS job: the organization's repositories share five macOS jobs at once, and a
