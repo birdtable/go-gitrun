@@ -99,7 +99,8 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 // their words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
 	r := hookReader{g: g, path: path, dir: dir, v: v, in: in}
-	keys, err := configKeys(r.read(ctx, verbHooks(), nil))
+	raw, err := r.read(ctx, verbHooks(), nil)
+	keys, err := configKeys(raw, err)
 	if err != nil {
 		return err
 	}
@@ -116,7 +117,7 @@ func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) 
 		return err
 	}
 	if !hooked {
-		if hooked, err = r.includedHooks(ctx); err != nil || !hooked {
+		if hooked, err = r.includedHooks(ctx, raw); err != nil || !hooked {
 			return err
 		}
 	}

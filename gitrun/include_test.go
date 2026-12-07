@@ -17,10 +17,13 @@ import (
 // the new repository or work tree and not in the folder the hook read runs in (includeIf "gitdir:"
 // of the clone's folder; includeIf "onbranch:" of the branch worktree add checks out), leave no
 // mark, and on 2.54 and later are a *NotReady, HookConfig, with no folder made. So is each of
-// these behind such an include: a relative path, read from the including file's folder; an include
-// inside the included file; and a target that is no file git reads (a folder). An include whose
-// file names no hook runs the verb, and so does one whose file is not there, which git skips. A
-// git before 2.54 runs every one, as it runs no hook a configuration names.
+// these behind such an include: a relative path, read from the including file's folder; a relative
+// path whose `..` follows a link, read from where the link leads; an include inside the included
+// file; a target that is no file git reads (a folder); and each of includeRows, for a system: a
+// path that starts :(optional), which git includes as it stands; a Windows path from a drive's
+// current folder. An include whose file names no hook runs the verb, and so does one whose file is
+// not there, which git skips. A git before 2.54 runs every one, as it runs no hook a configuration
+// names. A row whose link cannot be made is not run.
 //
 // What it costs when this fails: the read before the verb runs where the condition does not hold,
 // so it sees no hook key, and the verb's git, whose condition does hold, runs the account's hook
@@ -30,65 +33,71 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 	git := gittest.GitPath(t)
 	text := NewKind("text", func(string) error { return nil }, nil)
 	file := func(p string) string { return "file:///" + strings.TrimPrefix(slash(p), "/") }
-	// hooked names prog's hook for reference-transaction, which clone and worktree add fire, with
-	// parallel under the event's own name, as templateHook's config does, so the
-	// hook.<event>.enabled pin that 2.55 and later read does not stop it on its own.
-	hooked := func(prog string) string {
-		return fmt.Sprintf("[hook \"reference-transaction\"]\n\tparallel = true\n[hook \"probe\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(prog))
-	}
-	type fixture struct{ home, prog, at string }
-	for _, c := range []struct {
-		name     string
-		worktree bool
-		// config is the home's .gitconfig, written after any file it names
-		config  func(t *testing.T, f fixture) string
-		hookish bool
-	}{
-		{"clone, includeIf gitdir: of the new folder", false, func(t *testing.T, f fixture) string {
+	rows := append([]includeRow{
+		{"clone, includeIf gitdir: of the new folder", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			inc := filepath.Join(t.TempDir(), "hook.cfg")
-			writeFile(t, inc, hooked(f.prog), 0o600)
+			writeFile(t, inc, hookedConfig(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(inc))
 		}, true},
-		{"worktree add, includeIf onbranch: of its branch", true, func(t *testing.T, f fixture) string {
+		{"worktree add, includeIf onbranch: of its branch", true, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			inc := filepath.Join(t.TempDir(), "hook.cfg")
-			writeFile(t, inc, hooked(f.prog), 0o600)
+			writeFile(t, inc, hookedConfig(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"onbranch:feat\"]\n\tpath = %s\n", slash(inc))
 		}, true},
-		{"clone, a relative path", false, func(t *testing.T, f fixture) string {
+		{"clone, a relative path", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
-			writeFile(t, filepath.Join(f.home, "inc", "hook.cfg"), hooked(f.prog), 0o600)
+			writeFile(t, filepath.Join(f.home, "inc", "hook.cfg"), hookedConfig(f.prog), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = inc/hook.cfg\n", slash(f.at))
 		}, true},
-		{"clone, an include inside the included file", false, func(t *testing.T, f fixture) string {
+		{"clone, a relative path out of a linked folder", false, func(t *testing.T, f includeFixture) string {
+			t.Helper()
+			out := t.TempDir()
+			writeFile(t, filepath.Join(out, "hook.cfg"), hookedConfig(f.prog), 0o600)
+			if err := os.Mkdir(filepath.Join(out, "in"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(out, "in"), filepath.Join(f.home, "link")); err != nil {
+				t.Logf("no link made, so the row is not run: %v", err)
+				return ""
+			}
+			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = link/../hook.cfg\n", slash(f.at))
+		}, true},
+		{"clone, an include inside the included file", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			dir := t.TempDir()
-			writeFile(t, filepath.Join(dir, "inner.cfg"), hooked(f.prog), 0o600)
+			writeFile(t, filepath.Join(dir, "inner.cfg"), hookedConfig(f.prog), 0o600)
 			writeFile(t, filepath.Join(dir, "outer.cfg"), fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = inner.cfg\n", slash(f.at)), 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(filepath.Join(dir, "outer.cfg")))
 		}, true},
-		{"clone, a target that is a folder", false, func(t *testing.T, f fixture) string {
+		{"clone, a target that is a folder", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(t.TempDir()))
 		}, true},
-		{"clone, a target that names no hook", false, func(t *testing.T, f fixture) string {
+		{"clone, a target that names no hook", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			inc := filepath.Join(t.TempDir(), "plain.cfg")
 			writeFile(t, inc, "[hook \"reference-transaction\"]\n\tparallel = true\n[x]\n\ty = 1\n", 0o600)
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(inc))
 		}, false},
-		{"clone, a target that is not there", false, func(t *testing.T, f fixture) string {
+		{"clone, a target that is not there", false, func(t *testing.T, f includeFixture) string {
 			t.Helper()
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = %s\n", slash(f.at), slash(filepath.Join(t.TempDir(), "none.cfg")))
 		}, false},
-	} {
+	}, includeRows()...)
+	for _, c := range rows {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			repo, prog, mark := planted(t)
 			home := t.TempDir()
 			at := filepath.Join(t.TempDir(), "new")
-			writeFile(t, filepath.Join(home, ".gitconfig"), c.config(t, fixture{home, prog, at}), 0o600)
+			run := t.TempDir()
+			config := c.config(t, includeFixture{home, prog, at, run})
+			if config == "" {
+				return
+			}
+			writeFile(t, filepath.Join(home, ".gitconfig"), config, 0o600)
 			g := newGit(t, git, &runs{}, WithHome(home))
 			in := Input{Hooks: value(t, Path(), t.TempDir())}
 			var err error
@@ -98,7 +107,7 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 				_, err = g.Run(t.Context(), repo, v, in, value(t, Path(), at))
 			} else {
 				v := Verb{Name: "clone", Args: []Arg{Word("clone"), Word("-q"), Word("--"), Slot(text), Slot(Path())}, Max: maxStdout, Writes: true, Transports: []string{"file"}}
-				_, err = g.Run(t.Context(), t.TempDir(), v, in, value(t, text, file(repo)), value(t, Path(), at))
+				_, err = g.Run(t.Context(), run, v, in, value(t, text, file(repo)), value(t, Path(), at))
 			}
 			noMark(t, c.name, mark, err)
 			found, verr := g.version(t.Context(), git, repo)
@@ -120,6 +129,27 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 			}
 		})
 	}
+}
+
+// includeRow is a row of TestAWritesVerbSeesAHookBehindAnInclude: a clone, or a worktree add, under
+// a home whose .gitconfig is config's, written after any file it names, or not run where config is
+// empty; hookish where a git of 2.54 or later would run the hook it names.
+type includeRow struct {
+	name     string
+	worktree bool
+	config   func(t *testing.T, f includeFixture) string
+	hookish  bool
+}
+
+// includeFixture is a row's home, the planted program its hook names, the folder the verb makes,
+// and the folder a clone runs in.
+type includeFixture struct{ home, prog, at, run string }
+
+// hookedConfig names prog's hook for reference-transaction, which clone and worktree add fire,
+// with parallel under the event's own name, as templateHook's config does, so the
+// hook.<event>.enabled pin that 2.55 and later read does not stop it on its own.
+func hookedConfig(prog string) string {
+	return fmt.Sprintf("[hook \"reference-transaction\"]\n\tparallel = true\n[hook \"probe\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(prog))
 }
 
 // TestParseIncludesReadsEachPathFromItsOrigin: an include's path is answered from the folder of the
