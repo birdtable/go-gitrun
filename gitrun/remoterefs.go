@@ -58,7 +58,9 @@ func Ref(name string) RefQuery { return RefQuery{form: formRef, name: name} }
 // remote with a url, is an ErrValue, and starts no ls-remote. A Git made without WithHome is
 // ErrSlots, as Login is. The run takes every pin Transports and Login name: no transport but the
 // three, so a url.<base>.insteadOf to ext:: or a remote.<name>.vcs helper is refused by git; the
-// repository's credential helpers, ssh command and upload-pack never run.
+// repository's credential helpers, ssh command and upload-pack never run. ls-remote fires no hook
+// event, so a configuration that names a hook (git 2.54 and later) is no HookConfig here: the run
+// reads no hook key, and keeps a Writes verb's empty hooks folder and hook.<event>.enabled pins.
 //
 // Only the ref q names is answered for TagRef and Ref, matched whole: ls-remote's pattern matches the
 // end of a name, so refs/tags/x/refs/tags/v1 matches refs/tags/v1, and RemoteRefs leaves it out.
@@ -132,10 +134,10 @@ func (g *Git) login(ctx context.Context, root string, v Verb, vals ...Value) ([]
 func remoteTransports() []string { return []string{"https", "ssh", "file"} }
 
 // lsRemote is a Login ls-remote of name, with opts, then --end-of-options, a remote's name and
-// tail.
+// tail. It updates no ref, and neither it nor upload-pack fires a hook event: it is noHook.
 func lsRemote(name string, opts []string, tail ...Arg) Verb {
 	args := slices.Concat(words("ls-remote"), words(opts...), words("--end-of-options"), []Arg{Slot(remoteName())}, tail)
-	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true}
+	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true, noHook: true}
 }
 
 func verbRemoteRefs() Verb { return lsRemote("ls-remote-all", nil) }
