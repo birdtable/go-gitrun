@@ -60,10 +60,11 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   repository's own or a checked-out submodule would run.
 - `WorkDiffers`: whether the work tree differs from a commit at any of a list of paths, each a
   path of a tree and never a pathspec; `NotReady` where a filter of the repository's own would run.
-- `PatchPaths`: `Patch`'s patch of a range held to a list of paths, each a path of a tree that
-  git reads as a name alone, never a pathspec's magic or wildcard; the 4 MiB cap holds per read,
-  so read a range past it in batches of its paths (`Names`), and a single path past it is
-  `ErrPastCap` naming that path.
+- `PatchPaths`: `Patch`'s patch of a range held to `Paths`: the files at `Include`, or the whole
+  range's when it is empty, less those at `Exclude`. Each is a path of a tree that git reads as a
+  name alone, never a pathspec's magic or wildcard. The 4 MiB cap holds per read, so read a range
+  past it in batches of its paths (`Names`), or leave a file past it out with `Exclude`; a single
+  `Include` path past it is `ErrPastCap` naming that path.
 - `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
   `NotReady` where a smudge or process filter of any scope git reads would run.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
