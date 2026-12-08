@@ -97,6 +97,10 @@ type Verb struct {
 	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites); a
 	// caller's Verb never has it.
 	own bool
+	// literal is gitrun's own verb whose path slots each carry gitrun's fixed pathspec magic,
+	// literal among it, so git reads each path as a name alone (verbPatchPaths). A caller's Verb
+	// never has it.
+	literal bool
 	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
 	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
 	ident bool
@@ -397,9 +401,27 @@ func ownWrite(v Verb) bool {
 	return v.own && v.Writes && slices.ContainsFunc(ownWrites(), func(a []Arg) bool { return slices.Equal(v.Args, a) })
 }
 
-// isClosed is whether v's Args are those of one of gitrun's closed verbs.
+// isClosed is whether v's Args are those of one of gitrun's closed verbs, PatchPaths' among them
+// (pathsForm).
 func isClosed(v Verb) bool {
-	return slices.ContainsFunc(closed(), func(own []Arg) bool { return slices.Equal(v.Args, own) })
+	return slices.ContainsFunc(closed(), func(own []Arg) bool { return slices.Equal(v.Args, own) }) || pathsForm(v)
+}
+
+// pathsForm is whether v is PatchPaths' closed verb, which takes one path slot or more, so closed
+// cannot list it: v has literal, which no caller's Verb has, and its Args are verbPatchPaths' head
+// to its --, then one path slot or more, its include slots all before its exclude slots, argument
+// for argument.
+func pathsForm(v Verb) bool {
+	head := verbPatchPaths(0, 0).Args
+	if !v.literal || len(v.Args) <= len(head) || !slices.Equal(v.Args[:len(head)], head) {
+		return false
+	}
+	rest := v.Args[len(head):]
+	in := 0
+	for in < len(rest) && rest[in] == Joined(includeMagic, treePath()) {
+		in++
+	}
+	return !slices.ContainsFunc(rest[in:], func(a Arg) bool { return a != Joined(excludeMagic, treePath()) })
 }
 
 // readOnly is why v, whose subcommand is at i, can write the repository or run a hook, or "" when it

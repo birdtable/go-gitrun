@@ -27,7 +27,9 @@ import (
 // worktree but add or move, RemoveWorktree's own Args among them, or a path out of a Path slot
 // after --; diff-tree and blame but as
 // gitrun's closed verbs, argument for argument, the patch, changes and names reads' each one word
-// off;
+// off, and PatchPaths' in a caller's Verb, or one word off, with no path, a path out of its
+// :(literal) or :(exclude,literal) slot or an exclude before an include after its --, or a path
+// before it;
 // merge-tree in any caller's Verb, MergeTree's own Args among them, and in gitrun's own a word
 // off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off; diff
 // the same, WorkDiffers' own Args among them, and in gitrun's own a word off; archive the same,
@@ -197,6 +199,34 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		}
 		cases[own.Name+" --textconv"] = verb(append(words("diff-tree", "--textconv"), own.Args[1:]...)...)
 	}
+	// PatchPaths' closed verb: its own Args in a caller's Verb, which has no literal; and with
+	// literal, each word off as above, no path, a path written alone, after ./ or ../ or after magic
+	// but its own, an exclude before an include, and a path before its --
+	paths := verbPatchPaths(1, 1)
+	cases["range-patch-paths, its Args in a caller's Verb"] = verb(paths.Args...)
+	literal := func(args ...Arg) Verb { v := verb(args...); v.literal = true; return v }
+	for i, a := range paths.Args {
+		if a.slot || i == 0 {
+			continue
+		}
+		for _, w := range []string{"", a.word[:len(a.word)-1], a.word + "=x", "--no-" + strings.TrimLeft(a.word, "-")} {
+			args := slices.Clone(paths.Args)
+			if w == "" {
+				args = slices.Delete(args, i, i+1)
+			} else {
+				args[i] = Word(w)
+			}
+			cases[fmt.Sprintf("range-patch-paths, %q as %q", a.word, w)] = literal(args...)
+		}
+	}
+	n := len(paths.Args)
+	cases["range-patch-paths, no path"] = literal(paths.Args[:n-2]...)
+	cases["range-patch-paths, a path alone"] = literal(append(slices.Clone(paths.Args[:n-1]), Slot(treePath()))...)
+	for _, pre := range []string{"./", "../", ":!", ":^", ":(exclude)", ":(glob)", ":(icase,literal)", ":(top,literal)", ":(attr:x,literal)", ":(exclude,glob)"} {
+		cases[fmt.Sprintf("range-patch-paths, a path after %q", pre)] = literal(append(slices.Clone(paths.Args[:n-1]), Joined(pre, treePath()))...)
+	}
+	cases["range-patch-paths, an exclude before an include"] = literal(append(slices.Clone(paths.Args[:n-2]), paths.Args[n-1], paths.Args[n-2])...)
+	cases["range-patch-paths, a path before --"] = literal(slices.Insert(slices.Clone(paths.Args[:n-1]), n-3, paths.Args[n-1])...)
 	logPath, log := logged(t)
 	r := &runs{}
 	g := newGit(t, logPath, r)
