@@ -44,7 +44,7 @@ import (
 // core.fsmonitor=false, advice.graftFileDeprecated=false, protocol.allow=never,
 // safe.bareRepository=explicit, gc.auto=0, maintenance.auto=false, and the editor, signature and
 // alternate-refs programs the null device), --no-lazy-fetch first for an
-// Objects verb on git 2.44 or later, --literal-pathspecs for PatchPaths' verb, and, for a Writes verb, core.hooksPath at Input.Hooks and
+// Objects verb on git 2.44 or later, and, for a Writes verb, core.hooksPath at Input.Hooks and
 // every hook event off, before the rest of v, with --upload-pack=git-upload-pack after a Transports
 // verb's fetch and --template= after init. Its environment is gitenv.Env of the system's part alone
 // (proc.SystemEnv), with GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL v.Transports
@@ -192,11 +192,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	case "merge":
 		after = []string{"--no-autostash"}
 	}
-	var literal []string
-	if v.literal {
-		literal = []string{"--literal-pathspecs"}
-	}
-	return slices.Concat(resets, login, rest[:i], prefix(noLazy), literal, hooks, branch, rest[i:i+1], after, rest[i+1:])
+	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
 }
 
 // identPins is the -c pairs that make gitrun <gitrun@invalid> the author and committer of a commit

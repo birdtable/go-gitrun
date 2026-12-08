@@ -146,12 +146,15 @@ func hunk(patch []byte, head, body string) bool {
 // TestPatchPathsReadsARangePastTheCapInBatches: of a range that adds three files, each under the
 // cap and past it together, Patch and PatchPaths of all three are a *Failed matching ErrPastCap,
 // and PatchPaths of two of them, then of the third, answers each file's patch; a folder's path
-// reads every file under it. Of a range that adds one file past the cap, PatchPaths of that path
-// is a *Failed matching ErrPastCap whose message names the path.
+// reads every file under it, a folder less one of its files (Include and Exclude) reads the rest of
+// it, and a folder left out (Exclude alone) reads the range's other files. Of a range that adds one
+// file past the cap and one small one, Patch is a *Failed matching ErrPastCap, PatchPaths of that
+// path is one whose message names the path, and PatchPaths with that path in Exclude alone answers
+// the small file's addition.
 //
 // What it costs when this fails: a range past the cap can be read in no way at all, so a scan
-// of a push that adds a few large files refuses it whole; or the scan of a file past the cap
-// cannot say which file it is.
+// of a push that adds a few large files, or one large file, refuses it whole; or the scan of a
+// file past the cap cannot say which file it is; or a path left out is read, or one kept is not.
 func TestPatchPathsReadsARangePastTheCapInBatches(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t, map[string]string{"seed.txt": "seed\n"})
@@ -167,48 +170,68 @@ func TestPatchPathsReadsARangePastTheCapInBatches(t *testing.T) {
 	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || whole != nil {
 		t.Errorf("Patch of three files past the cap together: %d bytes, %v, want a *Failed matching ErrPastCap", len(whole), err)
 	}
-	all, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"one/a.big", "one/b.big", "c.big"})
+	all, err := r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{"one/a.big", "one/b.big", "c.big"}})
 	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || all != nil {
 		t.Errorf("PatchPaths of three files past the cap together: %d bytes, %v, want a *Failed matching ErrPastCap", len(all), err)
 	}
-	added := func(name string) string {
-		return "--- /dev/null\n+++ b/" + name + "\n@@ -0,0 +1," + fmt.Sprint(part+1) + " @@\n+" + name + "\n"
+	added := func(name string, lines int) string {
+		return "--- /dev/null\n+++ b/" + name + "\n@@ -0,0 +1," + fmt.Sprint(lines+1) + " @@\n+" + name + "\n"
 	}
-	batches := [][]string{{"one/a.big", "one/b.big"}, {"one"}, {"c.big"}}
-	for _, paths := range batches {
-		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, paths)
+	for _, c := range []struct {
+		p    Paths
+		want []string
+	}{
+		{Paths{Include: []string{"one/a.big", "one/b.big"}}, []string{"one/a.big", "one/b.big"}},
+		{Paths{Include: []string{"one"}}, []string{"one/a.big", "one/b.big"}},
+		{Paths{Include: []string{"c.big"}}, []string{"c.big"}},
+		{Paths{Include: []string{"one"}, Exclude: []string{"one/b.big"}}, []string{"one/a.big"}},
+		{Paths{Exclude: []string{"one"}}, []string{"c.big"}},
+	} {
+		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, c.p)
 		if err != nil {
-			t.Errorf("PatchPaths of %q: %v, want its patch", paths, err)
+			t.Errorf("PatchPaths of %+v: %v, want its patch", c.p, err)
 			continue
 		}
-		for _, name := range []string{"one/a.big", "one/b.big", "c.big", "keep.txt"} {
-			in := strings.HasPrefix(name, "one/") && paths[0] != "c.big" || name == "c.big" && paths[0] == "c.big"
-			if has := bytes.Contains(got, []byte(added(name))); has != in {
-				t.Errorf("PatchPaths of %q holds %s's addition: %v, want %v", paths, name, has, in)
+		for _, name := range []string{"one/a.big", "one/b.big", "c.big"} {
+			if has, in := bytes.Contains(got, []byte(added(name, part))), slices.Contains(c.want, name); has != in {
+				t.Errorf("PatchPaths of %+v holds %s's addition: %v, want %v", c.p, name, has, in)
 			}
 		}
+		if n := bytes.Count(got, []byte("diff --git ")); n != len(c.want) {
+			t.Errorf("PatchPaths of %+v holds %d files, want %d, %q", c.p, n, len(c.want), c.want)
+		}
 	}
-	if got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"keep.txt"}); err != nil || len(got) != 0 {
+	if got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{"keep.txt"}}); err != nil || len(got) != 0 {
 		t.Errorf("PatchPaths of a path the range does not change = %.200q, %v, want nothing", got, err)
 	}
 
 	over := strings.Repeat(strings.Repeat("o", 63)+"\n", maxListing/64)
-	c2 := r.commit(r.files(map[string]string{"keep.txt": "keep\n", "dir/over.big": over}), "one file past the cap", c0)
-	got, err := r.g.PatchPaths(ctx, r.dir, c0, c2, []string{"dir/over.big"})
+	c2 := r.commit(r.files(map[string]string{"keep.txt": "keep\n", "dir/over.big": over, "small.txt": "small.txt\n"}), "one file past the cap", c0)
+	if whole, err := r.g.Patch(ctx, r.dir, c0, c2); !errors.Is(err, ErrPastCap) || whole != nil {
+		t.Errorf("Patch of a range with one file past the cap: %d bytes, %v, want a *Failed matching ErrPastCap", len(whole), err)
+	}
+	got, err := r.g.PatchPaths(ctx, r.dir, c0, c2, Paths{Include: []string{"dir/over.big"}})
 	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || got != nil || !strings.Contains(fmt.Sprint(err), `"dir/over.big"`) {
 		t.Errorf("PatchPaths of one file past the cap: %d bytes, %v, want a *Failed matching ErrPastCap that names dir/over.big", len(got), err)
+	}
+	got, err = r.g.PatchPaths(ctx, r.dir, c0, c2, Paths{Exclude: []string{"dir/over.big"}})
+	if err != nil || !bytes.HasPrefix(got, []byte("diff --git a/small.txt b/small.txt\n")) || !bytes.HasSuffix(got, []byte("\n+++ b/small.txt\n@@ -0,0 +1 @@\n+small.txt\n")) || bytes.Count(got, []byte("diff --git ")) != 1 {
+		t.Errorf("PatchPaths with the file past the cap in Exclude = %.300q, %v, want small.txt's addition alone", got, err)
 	}
 }
 
 // TestPatchPathsReadsEachPathAsAName: in a range that adds files named *.txt, [an].txt, -x,
-// :(glob)*, a.txt and n.txt, written as a tree object since some systems' git takes no such name
-// into an index, PatchPaths of each of the first four answers that file alone: no path is a
-// wildcard, magic or an option. A rename is one with both its paths, and an addition with the new path alone. A root
-// below the top of its work tree is a *NotReady, BelowTop.
+// :(glob)*, :(top)x, x, a.txt and n.txt, written as a tree object since some systems' git takes no
+// such name into an index, PatchPaths with each of the first five in Include answers that file
+// alone, and with :(top)x in Exclude alone every file but it: no path is a wildcard, magic or an
+// option. git is handed each Include path after :(literal) and each Exclude path after
+// :(exclude,literal), after --, and no --literal-pathspecs, which would read that magic as a name. A
+// rename is one with both its paths, and an addition with the new path alone. A root below the top
+// of its work tree is a *NotReady, BelowTop.
 //
 // What it costs when this fails: a scan handed a file's name reads other files, or every file, in
-// its place, and passes the one it was handed unread; or a scan run from a folder reads paths of
-// the folder, not of the tree.
+// its place, and passes the one it was handed unread; a file a scan leaves out is read, or the
+// files it keeps are not; or a scan run from a folder reads paths of the folder, not of the tree.
 func TestPatchPathsReadsEachPathAsAName(t *testing.T) {
 	t.Parallel()
 	r := newRepo(t, map[string]string{"seed.txt": "seed\n"})
@@ -231,20 +254,44 @@ func TestPatchPathsReadsEachPathAsAName(t *testing.T) {
 		}
 		return r.object("tree", b.String())
 	}
+	added := map[string]string{"*.txt": "star", "[an].txt": "class", "-x": "dash", ":(glob)*": "magic", ":(top)x": "top", "x": "x", "a.txt": "plain", "n.txt": "plain n"}
+	texts := map[string]string{"new.txt": "moved\nlines\nhere\n"}
+	for name, text := range added {
+		texts[name] = text + "\n"
+	}
 	c0 := r.commit(raw(map[string]string{"old.txt": "moved\nlines\nhere\n"}), "one file")
-	c1 := r.commit(raw(map[string]string{"*.txt": "star\n", "[an].txt": "class\n", "-x": "dash\n", ":(glob)*": "magic\n", "a.txt": "plain\n", "n.txt": "plain\n", "new.txt": "moved\nlines\nhere\n"}), "names", c0)
-	for _, c := range []struct{ path, text string }{{"*.txt", "star"}, {"[an].txt", "class"}, {":(glob)*", "magic"}, {"-x", "dash"}} {
-		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{c.path})
-		want := "diff --git a/" + c.path + " b/" + c.path + "\nnew file mode 100644\n"
-		if err != nil || !bytes.HasPrefix(got, []byte(want)) || !bytes.HasSuffix(got, []byte("\n+"+c.text+"\n")) || bytes.Count(got, []byte("diff --git ")) != 1 {
-			t.Errorf("PatchPaths of %q = %q, %v, want that file's addition alone", c.path, got, err)
+	c1 := r.commit(raw(texts), "names", c0)
+	for _, path := range []string{"*.txt", "[an].txt", ":(glob)*", "-x", ":(top)x"} {
+		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{path}})
+		want := "diff --git a/" + path + " b/" + path + "\nnew file mode 100644\n"
+		if err != nil || !bytes.HasPrefix(got, []byte(want)) || !bytes.HasSuffix(got, []byte("\n+"+added[path]+"\n")) || bytes.Count(got, []byte("diff --git ")) != 1 {
+			t.Errorf("PatchPaths of %q = %q, %v, want that file's addition alone", path, got, err)
 		}
 	}
-	got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"old.txt", "new.txt"})
+	got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Exclude: []string{":(top)x"}})
+	for name := range added {
+		header := []byte("diff --git a/" + name + " b/" + name + "\nnew file mode 100644\n")
+		if has := bytes.Contains(got, header); has != (name != ":(top)x") {
+			t.Errorf("PatchPaths with :(top)x in Exclude holds %s's addition: %v, want %v (%v)", name, has, name != ":(top)x", err)
+		}
+	}
+	if n := bytes.Count(got, []byte("diff --git ")); err != nil || n != len(added) {
+		t.Errorf("PatchPaths with :(top)x in Exclude holds %d files, %v, want %d: the rest and the rename", n, err, len(added))
+	}
+	if _, err := r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{"a.txt", "-x"}, Exclude: []string{":(top)x"}}); err != nil {
+		t.Errorf("PatchPaths of a.txt and -x less :(top)x: %v", err)
+	}
+	runs := r.ran.list()
+	argv := runs[len(runs)-1].Argv
+	tail := []string{"--", ":(literal)a.txt", ":(literal)-x", ":(exclude,literal):(top)x"}
+	if !slices.Equal(argv[max(len(argv)-len(tail), 0):], tail) || slices.Contains(argv, "--literal-pathspecs") {
+		t.Errorf("PatchPaths of a.txt and -x less :(top)x ran %q, want it to end %q, with no --literal-pathspecs", argv, tail)
+	}
+	got, err = r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{"old.txt", "new.txt"}})
 	if err != nil || !bytes.Contains(got, []byte("rename from old.txt\nrename to new.txt\n")) {
 		t.Errorf("PatchPaths of a rename's two paths = %q, %v, want the rename", got, err)
 	}
-	got, err = r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"new.txt"})
+	got, err = r.g.PatchPaths(ctx, r.dir, c0, c1, Paths{Include: []string{"new.txt"}})
 	if err != nil || !bytes.HasPrefix(got, []byte("diff --git a/new.txt b/new.txt\nnew file mode 100644\n")) {
 		t.Errorf("PatchPaths of a rename's new path = %q, %v, want its addition", got, err)
 	}
@@ -252,14 +299,15 @@ func TestPatchPathsReadsEachPathAsAName(t *testing.T) {
 	if err := os.Mkdir(below, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.g.PatchPaths(ctx, below, c0, c1, []string{"a.txt"}); !isNotReady(err, BelowTop) || got != nil {
+	if got, err := r.g.PatchPaths(ctx, below, c0, c1, Paths{Include: []string{"a.txt"}}); !isNotReady(err, BelowTop) || got != nil {
 		t.Errorf("PatchPaths below the top = %q, %v, want a *NotReady, BelowTop", got, err)
 	}
 }
 
-// TestPatchPathsRefusesAPathOutOfATree: PatchPaths handed no paths, or a path that is no path of a
-// tree (empty, absolute, with an empty, . or .. part, a .git part, a backslash or a NUL), is an
-// ErrValue, and gitrun starts no program, git's version read included.
+// TestPatchPathsRefusesAPathOutOfATree: PatchPaths handed a Paths with no path, or a path in
+// Include or Exclude that is no path of a tree (empty, absolute, with an empty, . or .. part, a
+// .git part, a backslash or a NUL), is an ErrValue, and gitrun starts no program, git's version
+// read included.
 //
 // What it costs when this fails: a list that came out empty reads the whole range, past the cap a
 // batch was cut to keep under; or a path outside the tree reaches git as a pathspec.
@@ -269,22 +317,28 @@ func TestPatchPathsRefusesAPathOutOfATree(t *testing.T) {
 	r := &runs{}
 	g := newGit(t, logPath, r)
 	ctx, root := t.Context(), t.TempDir()
-	lists := map[string][]string{
-		"no paths":      nil,
-		"an empty list": {},
-		"..":            {".."},
-		"a/../b":        {"a.txt", "a/../b"},
-		"/abs":          {"/abs"},
-		"empty":         {""},
-		"a//b":          {"a//b"},
-		"./a":           {"./a"},
-		"a/.":           {"a/."},
-		".git/config":   {".git/config"},
-		`a\b`:           {`a\b`},
-		"a NUL":         {"a\x00b"},
+	lists := map[string]Paths{
+		"no paths":             {},
+		"two empty lists":      {Include: []string{}, Exclude: []string{}},
+		"..":                   {Include: []string{".."}},
+		"a/../b":               {Include: []string{"a.txt", "a/../b"}},
+		"/abs":                 {Include: []string{"/abs"}},
+		"empty":                {Include: []string{""}},
+		"a//b":                 {Include: []string{"a//b"}},
+		"./a":                  {Include: []string{"./a"}},
+		"a/.":                  {Include: []string{"a/."}},
+		".git/config":          {Include: []string{".git/config"}},
+		`a\b`:                  {Include: []string{`a\b`}},
+		"a NUL":                {Include: []string{"a\x00b"}},
+		"an Exclude ..":        {Exclude: []string{".."}},
+		"an Exclude a/../b":    {Include: []string{"a.txt"}, Exclude: []string{"a/../b"}},
+		"an Exclude /abs":      {Exclude: []string{"/abs"}},
+		"an empty Exclude":     {Include: []string{"a.txt"}, Exclude: []string{""}},
+		"an Exclude NUL":       {Exclude: []string{"a\x00b"}},
+		"an Exclude .git part": {Exclude: []string{"a/.git"}},
 	}
-	for name, paths := range lists {
-		if got, err := g.PatchPaths(ctx, root, "main", "HEAD", paths); !errors.Is(err, ErrValue) || got != nil {
+	for name, p := range lists {
+		if got, err := g.PatchPaths(ctx, root, "main", "HEAD", p); !errors.Is(err, ErrValue) || got != nil {
 			t.Errorf("PatchPaths of %s: %q, %v, want ErrValue", name, got, err)
 		}
 	}

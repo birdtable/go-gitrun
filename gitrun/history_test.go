@@ -193,13 +193,19 @@ func TestAReaderHandedADashStartsNothing(t *testing.T) {
 		"Patch -R HEAD":            func() error { _, err := g.Patch(ctx, root, "-R", "HEAD"); return err },
 		"Patch HEAD --ext-diff":    func() error { _, err := g.Patch(ctx, root, "HEAD", "--ext-diff"); return err },
 		"CommitPatch --cc":         func() error { _, err := g.CommitPatch(ctx, root, "--cc"); return err },
-		"PatchPaths -R HEAD":       func() error { _, err := g.PatchPaths(ctx, root, "-R", "HEAD", []string{"a.txt"}); return err },
-		"PatchPaths HEAD --cc":     func() error { _, err := g.PatchPaths(ctx, root, "HEAD", "--cc", []string{"a.txt"}); return err },
-		"Blame -L1 a.txt":          func() error { _, err := g.Blame(ctx, root, "-L1", "a.txt"); return err },
-		"Blame HEAD --textconv":    func() error { _, err := g.Blame(ctx, root, "HEAD", "--textconv"); return err },
-		"RemoteURL --show-origin":  func() error { _, err := g.RemoteURL(ctx, root, "--show-origin"); return err },
-		"RemoteURL -":              func() error { _, err := g.RemoteURL(ctx, root, "-"); return err },
-		"RemoteURL of no name":     func() error { _, err := g.RemoteURL(ctx, root, ""); return err },
+		"PatchPaths -R HEAD": func() error {
+			_, err := g.PatchPaths(ctx, root, "-R", "HEAD", Paths{Include: []string{"a.txt"}})
+			return err
+		},
+		"PatchPaths HEAD --cc": func() error {
+			_, err := g.PatchPaths(ctx, root, "HEAD", "--cc", Paths{Exclude: []string{"a.txt"}})
+			return err
+		},
+		"Blame -L1 a.txt":         func() error { _, err := g.Blame(ctx, root, "-L1", "a.txt"); return err },
+		"Blame HEAD --textconv":   func() error { _, err := g.Blame(ctx, root, "HEAD", "--textconv"); return err },
+		"RemoteURL --show-origin": func() error { _, err := g.RemoteURL(ctx, root, "--show-origin"); return err },
+		"RemoteURL -":             func() error { _, err := g.RemoteURL(ctx, root, "-"); return err },
+		"RemoteURL of no name":    func() error { _, err := g.RemoteURL(ctx, root, ""); return err },
 	}
 	for name, call := range calls {
 		if err := call(); !errors.Is(err, ErrValue) {

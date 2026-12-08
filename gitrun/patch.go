@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 )
 
 // Patch answers the patch from base's tree to head's, as git diff --text -M -D base head prints it
@@ -26,35 +27,47 @@ func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error
 	return g.patchOf(ctx, root, verbPatch(), rs)
 }
 
-// PatchPaths answers Patch's patch from base's tree to head's held to paths, under Patch's guard:
-// the files at paths, each a path of a tree as Entry's Path is, a folder's every file under it.
-// git reads each path as a name alone (--literal-pathspecs), so one that starts with : or - or
-// holds *, ? or [ names the file of that name. A rename is read as one only when both its paths
-// are in paths; with one of them, it is that path added or deleted. A path that is no path of a
-// tree (empty, absolute, with an empty, . or .. part, a .git part, a backslash or a control
-// character) is an ErrValue, and so is no paths, which would be the whole range; each starts
-// nothing. A base or head that starts with - is an ErrValue too, and Rev and the repository answer
-// the rest as for Patch. A root below the top of its work tree is a *NotReady, BelowTop. The cap is
-// per read: a patch past 4 MiB is a *Failed matching ErrPastCap, never a short one, and with one
-// path, its message names that path. A caller keeps each read under the cap by reading a range's
-// paths (Names) in batches. A path the range does not change answers nothing.
-func (g *Git) PatchPaths(ctx context.Context, root, base, head string, paths []string) ([]byte, error) {
+// Paths is which files of a range PatchPaths reads: the files at Include, or every file the range
+// changes when Include is empty, less the files at Exclude. Each path is a path of a tree, as
+// Entry's Path is, and a folder's path is every file under it. Both empty is no Paths.
+type Paths struct {
+	Include []string
+	Exclude []string
+}
+
+// PatchPaths answers Patch's patch from base's tree to head's held to p, under Patch's guard: the
+// files at p.Include, or the whole range's when it is empty, less those at p.Exclude. gitrun writes
+// each path after fixed pathspec magic, :(literal) for an include and :(exclude,literal) for an
+// exclude, and git reads the rest as a name alone: one that starts with : or - or holds *, ? or [
+// names the file of that name, never magic, a wildcard or an option, and no other magic reaches
+// git. A rename is read as one only when both its paths are read; with one of them, it is that path
+// added or deleted. A path that is no path of a tree (empty, absolute, with an empty, . or .. part,
+// a .git part, a backslash or a control character) is an ErrValue, and so is a Paths with no path
+// at all, which would be the whole range; each starts nothing. A base or head that starts with - is
+// an ErrValue too, and Rev and the repository answer the rest as for Patch. A root below the top of
+// its work tree is a *NotReady, BelowTop. The cap is per read: a patch past 4 MiB is a *Failed
+// matching ErrPastCap, never a short one, and with one Include path, its message names that path. A
+// caller keeps each read under the cap by reading a range's paths (Names) in batches, or by leaving
+// a file past the cap out (Exclude). A path the range does not change answers nothing.
+func (g *Git) PatchPaths(ctx context.Context, root, base, head string, p Paths) ([]byte, error) {
 	rs, err := revs(base, head)
 	if err != nil {
 		return nil, err
 	}
-	if len(paths) == 0 {
+	if len(p.Include)+len(p.Exclude) == 0 {
 		return nil, fmt.Errorf("%w: no paths, which would be the whole range", errValue)
 	}
-	vals := make([]Value, len(paths))
-	for i, p := range paths {
-		if vals[i], err = treePath().Value(p); err != nil {
+	vals := make([]Value, 0, len(p.Include)+len(p.Exclude))
+	for _, path := range slices.Concat(p.Include, p.Exclude) {
+		v, err := treePath().Value(path)
+		if err != nil {
 			return nil, err
 		}
+		vals = append(vals, v)
 	}
-	out, err := g.patchOf(ctx, root, verbPatchPaths(len(vals)), rs, vals...)
-	if len(paths) == 1 && errors.Is(err, errPastCap) {
-		return nil, &Failed{What: fmt.Sprintf("the patch of %q is past the cap", paths[0]), Err: err}
+	out, err := g.patchOf(ctx, root, verbPatchPaths(len(p.Include), len(p.Exclude)), rs, vals...)
+	if len(p.Include) == 1 && errors.Is(err, errPastCap) {
+		return nil, &Failed{What: fmt.Sprintf("the patch of %q is past the cap", p.Include[0]), Err: err}
 	}
 	return out, err
 }
