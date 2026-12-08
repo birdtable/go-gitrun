@@ -268,6 +268,19 @@ func verbPatch() Verb {
 	}
 }
 
+// verbPatchPaths is PatchPaths' diff-tree: verbPatch's words and two object names, then --, then n
+// paths, each written after ./ so that no path starts with -. It runs with --literal-pathspecs
+// (literal), so git reads each path as a name alone: no magic after a leading :, and no wildcard.
+// It is one of the closed verbs for each n of 1 or more, and only with literal (pathsForm).
+func verbPatchPaths(n int) Verb {
+	args := append(words("diff-tree", "-r", "-p", "-M", "--irreversible-delete"), words(patchWords()...)...)
+	args = append(append(args, Word("--end-of-options")), Slot(OID()), Slot(OID()), Word("--"))
+	for range n {
+		args = append(args, Joined("./", treePath()))
+	}
+	return Verb{Name: "range-patch-paths", Args: args, Max: maxListing, Objects: true, literal: true}
+}
+
 // verbCommitPatch is CommitPatch's diff-tree of one commit, with no header line of its own
 // (--no-commit-id), a deleted file as its header lines alone (--irreversible-delete), under
 // patchWords' guard. It is one of the closed verbs (form).

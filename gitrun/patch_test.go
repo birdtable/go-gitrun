@@ -2,9 +2,12 @@ package gitrun
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -138,4 +141,152 @@ func hunk(patch []byte, head, body string) bool {
 	}
 	_, rest, ok = bytes.Cut(rest, []byte("\n"))
 	return ok && bytes.HasPrefix(rest, []byte(body))
+}
+
+// TestPatchPathsReadsARangePastTheCapInBatches: of a range that adds three files, each under the
+// cap and past it together, Patch and PatchPaths of all three are a *Failed matching ErrPastCap,
+// and PatchPaths of two of them, then of the third, answers each file's patch; a folder's path
+// reads every file under it. Of a range that adds one file past the cap, PatchPaths of that path
+// is a *Failed matching ErrPastCap whose message names the path.
+//
+// What it costs when this fails: a range past the cap can be read in no way at all, so a scan
+// of a push that adds a few large files refuses it whole; or the scan of a file past the cap
+// cannot say which file it is.
+func TestPatchPathsReadsARangePastTheCapInBatches(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t, map[string]string{"seed.txt": "seed\n"})
+	ctx := t.Context()
+	// each file's patch is about 2/5 of the cap: two fit under it, three do not
+	text := func(name string, lines int) string {
+		return name + "\n" + strings.Repeat(strings.Repeat("p", 63)+"\n", lines)
+	}
+	part := maxListing * 2 / 5 / 64
+	c0 := r.commit(r.files(map[string]string{"keep.txt": "keep\n"}), "one file")
+	c1 := r.commit(r.files(map[string]string{"keep.txt": "keep\n", "one/a.big": text("one/a.big", part), "one/b.big": text("one/b.big", part), "c.big": text("c.big", part)}), "three files", c0)
+	whole, err := r.g.Patch(ctx, r.dir, c0, c1)
+	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || whole != nil {
+		t.Errorf("Patch of three files past the cap together: %d bytes, %v, want a *Failed matching ErrPastCap", len(whole), err)
+	}
+	all, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"one/a.big", "one/b.big", "c.big"})
+	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || all != nil {
+		t.Errorf("PatchPaths of three files past the cap together: %d bytes, %v, want a *Failed matching ErrPastCap", len(all), err)
+	}
+	added := func(name string) string {
+		return "--- /dev/null\n+++ b/" + name + "\n@@ -0,0 +1," + fmt.Sprint(part+1) + " @@\n+" + name + "\n"
+	}
+	batches := [][]string{{"one/a.big", "one/b.big"}, {"one"}, {"c.big"}}
+	for _, paths := range batches {
+		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, paths)
+		if err != nil {
+			t.Errorf("PatchPaths of %q: %v, want its patch", paths, err)
+			continue
+		}
+		for _, name := range []string{"one/a.big", "one/b.big", "c.big", "keep.txt"} {
+			in := strings.HasPrefix(name, "one/") && paths[0] != "c.big" || name == "c.big" && paths[0] == "c.big"
+			if has := bytes.Contains(got, []byte(added(name))); has != in {
+				t.Errorf("PatchPaths of %q holds %s's addition: %v, want %v", paths, name, has, in)
+			}
+		}
+	}
+	if got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"keep.txt"}); err != nil || len(got) != 0 {
+		t.Errorf("PatchPaths of a path the range does not change = %.200q, %v, want nothing", got, err)
+	}
+
+	over := strings.Repeat(strings.Repeat("o", 63)+"\n", maxListing/64)
+	c2 := r.commit(r.files(map[string]string{"keep.txt": "keep\n", "dir/over.big": over}), "one file past the cap", c0)
+	got, err := r.g.PatchPaths(ctx, r.dir, c0, c2, []string{"dir/over.big"})
+	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || got != nil || !strings.Contains(fmt.Sprint(err), `"dir/over.big"`) {
+		t.Errorf("PatchPaths of one file past the cap: %d bytes, %v, want a *Failed matching ErrPastCap that names dir/over.big", len(got), err)
+	}
+}
+
+// TestPatchPathsReadsEachPathAsAName: in a range that adds files named -x, :(glob)* and a.txt,
+// written as a tree object since some systems' git takes no such name into an index, PatchPaths of
+// :(glob)* answers that file alone, and of -x that file alone: no path is magic, a wildcard or an
+// option. A rename is one with both its paths, and an addition with the new path alone. A root
+// below the top of its work tree is a *NotReady, BelowTop.
+//
+// What it costs when this fails: a scan handed a file's name reads other files, or every file, in
+// its place, and passes the one it was handed unread; or a scan run from a folder reads paths of
+// the folder, not of the tree.
+func TestPatchPathsReadsEachPathAsAName(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t, map[string]string{"seed.txt": "seed\n"})
+	ctx := t.Context()
+	// raw is a tree object of blobs: each entry its mode, name, a NUL and the blob's name as bytes,
+	// in git's order, which for blobs alone is the names' byte order
+	raw := func(texts map[string]string) string {
+		names := make([]string, 0, len(texts))
+		for name := range texts {
+			names = append(names, name)
+		}
+		slices.Sort(names)
+		var b strings.Builder
+		for _, name := range names {
+			oid, err := hex.DecodeString(r.blob(texts[name]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			b.WriteString("100644 " + name + "\x00" + string(oid))
+		}
+		return r.object("tree", b.String())
+	}
+	c0 := r.commit(raw(map[string]string{"old.txt": "moved\nlines\nhere\n"}), "one file")
+	c1 := r.commit(raw(map[string]string{"-x": "dash\n", ":(glob)*": "magic\n", "a.txt": "plain\n", "new.txt": "moved\nlines\nhere\n"}), "names", c0)
+	for _, c := range []struct{ path, text string }{{":(glob)*", "magic"}, {"-x", "dash"}} {
+		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{c.path})
+		want := "diff --git a/" + c.path + " b/" + c.path + "\nnew file mode 100644\n"
+		if err != nil || !bytes.HasPrefix(got, []byte(want)) || !bytes.HasSuffix(got, []byte("\n+"+c.text+"\n")) || bytes.Count(got, []byte("diff --git ")) != 1 {
+			t.Errorf("PatchPaths of %q = %q, %v, want that file's addition alone", c.path, got, err)
+		}
+	}
+	got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"old.txt", "new.txt"})
+	if err != nil || !bytes.Contains(got, []byte("rename from old.txt\nrename to new.txt\n")) {
+		t.Errorf("PatchPaths of a rename's two paths = %q, %v, want the rename", got, err)
+	}
+	got, err = r.g.PatchPaths(ctx, r.dir, c0, c1, []string{"new.txt"})
+	if err != nil || !bytes.HasPrefix(got, []byte("diff --git a/new.txt b/new.txt\nnew file mode 100644\n")) {
+		t.Errorf("PatchPaths of a rename's new path = %q, %v, want its addition", got, err)
+	}
+	below := filepath.Join(r.dir, "below")
+	if err := os.Mkdir(below, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.g.PatchPaths(ctx, below, c0, c1, []string{"a.txt"}); !isNotReady(err, BelowTop) || got != nil {
+		t.Errorf("PatchPaths below the top = %q, %v, want a *NotReady, BelowTop", got, err)
+	}
+}
+
+// TestPatchPathsRefusesAPathOutOfATree: PatchPaths handed no paths, or a path that is no path of a
+// tree (empty, absolute, with an empty, . or .. part, a .git part, a backslash or a NUL), is an
+// ErrValue, and gitrun starts no program, git's version read included.
+//
+// What it costs when this fails: a list that came out empty reads the whole range, past the cap a
+// batch was cut to keep under; or a path outside the tree reaches git as a pathspec.
+func TestPatchPathsRefusesAPathOutOfATree(t *testing.T) {
+	t.Parallel()
+	logPath, log := logged(t)
+	r := &runs{}
+	g := newGit(t, logPath, r)
+	ctx, root := t.Context(), t.TempDir()
+	lists := map[string][]string{
+		"no paths":      nil,
+		"an empty list": {},
+		"..":            {".."},
+		"a/../b":        {"a.txt", "a/../b"},
+		"/abs":          {"/abs"},
+		"empty":         {""},
+		"a//b":          {"a//b"},
+		"./a":           {"./a"},
+		"a/.":           {"a/."},
+		".git/config":   {".git/config"},
+		`a\b`:           {`a\b`},
+		"a NUL":         {"a\x00b"},
+	}
+	for name, paths := range lists {
+		if got, err := g.PatchPaths(ctx, root, "main", "HEAD", paths); !errors.Is(err, ErrValue) || got != nil {
+			t.Errorf("PatchPaths of %s: %q, %v, want ErrValue", name, got, err)
+		}
+	}
+	startedNothing(t, "PatchPaths handed a path out of a tree", log, r)
 }

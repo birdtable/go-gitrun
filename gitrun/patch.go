@@ -26,6 +26,39 @@ func (g *Git) Patch(ctx context.Context, root, base, head string) ([]byte, error
 	return g.patchOf(ctx, root, verbPatch(), rs)
 }
 
+// PatchPaths answers Patch's patch from base's tree to head's held to paths, under Patch's guard:
+// the files at paths, each a path of a tree as Entry's Path is, a folder's every file under it.
+// git reads each path as a name alone (--literal-pathspecs), so one that starts with : or - or
+// holds *, ? or [ names the file of that name. A rename is read as one only when both its paths
+// are in paths; with one of them, it is that path added or deleted. A path that is no path of a
+// tree (empty, absolute, with an empty, . or .. part, a .git part, a backslash or a control
+// character) is an ErrValue, and so is no paths, which would be the whole range; each starts
+// nothing. A base or head that starts with - is an ErrValue too, and Rev and the repository answer
+// the rest as for Patch. A root below the top of its work tree is a *NotReady, BelowTop. The cap is
+// per read: a patch past 4 MiB is a *Failed matching ErrPastCap, never a short one, and with one
+// path, its message names that path. A caller keeps each read under the cap by reading a range's
+// paths (Names) in batches. A path the range does not change answers nothing.
+func (g *Git) PatchPaths(ctx context.Context, root, base, head string, paths []string) ([]byte, error) {
+	rs, err := revs(base, head)
+	if err != nil {
+		return nil, err
+	}
+	if len(paths) == 0 {
+		return nil, fmt.Errorf("%w: no paths, which would be the whole range", errValue)
+	}
+	vals := make([]Value, len(paths))
+	for i, p := range paths {
+		if vals[i], err = treePath().Value(p); err != nil {
+			return nil, err
+		}
+	}
+	out, err := g.patchOf(ctx, root, verbPatchPaths(len(vals)), rs, vals...)
+	if len(paths) == 1 && errors.Is(err, errPastCap) {
+		return nil, &Failed{What: fmt.Sprintf("the patch of %q is past the cap", paths[0]), Err: err}
+	}
+	return out, err
+}
+
 // parsePatch holds a patch to what diff-tree -p prints for two trees: nothing, or a file's
 // "diff --git " header first, and its last line ended. What a file's lines hold is the file's.
 func parsePatch(out []byte) error {
@@ -58,23 +91,29 @@ func (g *Git) CommitPatch(ctx context.Context, root, revision string) ([]byte, e
 	return g.patchOf(ctx, root, verbCommitPatch(), rs)
 }
 
-// patchOf is Patch's and CommitPatch's tail: in a repository that is not a shallow clone, it
-// resolves each of rs to its commit, runs v over them, and answers the patch it printed.
-func (g *Git) patchOf(ctx context.Context, root string, v Verb, rs []Value) ([]byte, error) {
+// patchOf is Patch's, PatchPaths' and CommitPatch's tail: in a repository that is not a shallow
+// clone, and with paths at the top of its work tree, it resolves each of rs to its commit, runs v
+// over them and paths, and answers the patch it printed.
+func (g *Git) patchOf(ctx context.Context, root string, v Verb, rs []Value, paths ...Value) ([]byte, error) {
 	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return nil, err
 	}
+	if len(paths) > 0 {
+		if err := s.onTop(ctx); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.notShallow(ctx); err != nil {
 		return nil, err
 	}
-	cs := make([]Value, len(rs))
+	cs := make([]Value, len(rs), len(rs)+len(paths))
 	for i, r := range rs {
 		if cs[i], err = s.resolve(ctx, r); err != nil {
 			return nil, err
 		}
 	}
-	out, err := s.run(ctx, v, Input{}, cs...)
+	out, err := s.run(ctx, v, Input{}, append(cs, paths...)...)
 	if err != nil {
 		return nil, s.lacking(ctx, "git diff-tree failed", err)
 	}
