@@ -200,10 +200,10 @@ func TestPatchPathsReadsARangePastTheCapInBatches(t *testing.T) {
 	}
 }
 
-// TestPatchPathsReadsEachPathAsAName: in a range that adds files named -x, :(glob)* and a.txt,
-// written as a tree object since some systems' git takes no such name into an index, PatchPaths of
-// :(glob)* answers that file alone, and of -x that file alone: no path is magic, a wildcard or an
-// option. A rename is one with both its paths, and an addition with the new path alone. A root
+// TestPatchPathsReadsEachPathAsAName: in a range that adds files named *.txt, [an].txt, -x,
+// :(glob)*, a.txt and n.txt, written as a tree object since some systems' git takes no such name
+// into an index, PatchPaths of each of the first four answers that file alone: no path is a
+// wildcard, magic or an option. A rename is one with both its paths, and an addition with the new path alone. A root
 // below the top of its work tree is a *NotReady, BelowTop.
 //
 // What it costs when this fails: a scan handed a file's name reads other files, or every file, in
@@ -232,8 +232,8 @@ func TestPatchPathsReadsEachPathAsAName(t *testing.T) {
 		return r.object("tree", b.String())
 	}
 	c0 := r.commit(raw(map[string]string{"old.txt": "moved\nlines\nhere\n"}), "one file")
-	c1 := r.commit(raw(map[string]string{"-x": "dash\n", ":(glob)*": "magic\n", "a.txt": "plain\n", "new.txt": "moved\nlines\nhere\n"}), "names", c0)
-	for _, c := range []struct{ path, text string }{{":(glob)*", "magic"}, {"-x", "dash"}} {
+	c1 := r.commit(raw(map[string]string{"*.txt": "star\n", "[an].txt": "class\n", "-x": "dash\n", ":(glob)*": "magic\n", "a.txt": "plain\n", "n.txt": "plain\n", "new.txt": "moved\nlines\nhere\n"}), "names", c0)
+	for _, c := range []struct{ path, text string }{{"*.txt", "star"}, {"[an].txt", "class"}, {":(glob)*", "magic"}, {"-x", "dash"}} {
 		got, err := r.g.PatchPaths(ctx, r.dir, c0, c1, []string{c.path})
 		want := "diff --git a/" + c.path + " b/" + c.path + "\nnew file mode 100644\n"
 		if err != nil || !bytes.HasPrefix(got, []byte(want)) || !bytes.HasSuffix(got, []byte("\n+"+c.text+"\n")) || bytes.Count(got, []byte("diff --git ")) != 1 {
