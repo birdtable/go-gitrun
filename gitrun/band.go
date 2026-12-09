@@ -151,10 +151,9 @@ func hookTable(found version, v Verb) ([]string, bool) {
 
 // hookExempt is whether no hook entries name can fire for v on found, where every one of these
 // holds; where any does not, a verb whose configuration names a hook is refused, as on 2.54:
-//   - found is 2.56: the git CI runs, so the only one TestEachHookRowNamesEveryEventItsRunFires
-//     checks the table on, and the last whose githooks(5) and hook.adoc the table was read from;
-//     it reads the hook.<event>.enabled switch argv sets false for every event, a second guard
-//     beside the table. 2.55 reads the switch too, but no CI job runs it, so it is refused;
+//   - found is 2.56, the git CI checks the table on (2.55 has the hook.<event>.enabled switch
+//     too, but no CI job runs it) and the last whose githooks(5) and hook.adoc it was read from;
+//     2.56 reads that switch, which argv sets false for every event, a second guard;
 //   - v's subcommand, in its form, has a row of hookRows (hookRow);
 //   - each hook.<name>.event value is one of hookEvents(), exactly, and none is on v's row; an empty
 //     one, which empties the name's list in git, is passed over, so the events read are the most
