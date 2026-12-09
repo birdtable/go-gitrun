@@ -182,6 +182,11 @@ const (
 	// every entry when a tree is added, or one marked skip-worktree whose file is in the tree. git's
 	// status skips such a file, so a change to it would not keep the tree.
 	HiddenEntry
+	// IgnoreCase is the tree a caller's worktree remove names, whose configuration sets
+	// core.ignoreCase=true on a file system that keeps case apart, as a repository made on macOS or
+	// Windows and copied to Linux carries it: git's clean check takes a file whose name differs from
+	// a tracked one's only in case as the tracked one, so it would remove the file with the tree.
+	IgnoreCase
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
@@ -226,6 +231,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
 	case OutsideWorkTree:
 		return "the folder is not in the work tree git reports for its repository, so git would list another folder's files"
+	case IgnoreCase:
+		return "the tree's configuration sets core.ignoreCase=true on a file system that keeps case apart, so git's clean check would take a file whose name differs from a tracked one's only in case as tracked, and would remove it with the tree"
 	case HiddenEntry:
 		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
 	}
@@ -266,6 +273,8 @@ func (e *NotReady) Fix() string {
 		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
 	case OutsideWorkTree:
 		return "git config --show-origin --get core.worktree, and unset it, or run in the folder it names"
+	case IgnoreCase:
+		return "git config core.ignoreCase false in the tree, the value git sets itself on a file system that keeps case apart"
 	case HiddenEntry:
 		return "git ls-files -v in the tree, then git update-index --no-assume-unchanged or --no-skip-worktree for each entry with a lower-case or S tag, and git config --unset core.ignoreStat"
 	}

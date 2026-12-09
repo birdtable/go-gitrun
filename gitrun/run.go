@@ -269,7 +269,7 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 			return nil, err
 		}
 		if writesIndex(v) || removesWorktree(v) {
-			if err := g.filtersOff(ctx, path, dir, v, in, false); err != nil {
+			if _, err := g.filtersOff(ctx, path, dir, v, in, false); err != nil {
 				return nil, err
 			}
 		}

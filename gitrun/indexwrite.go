@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -53,14 +54,66 @@ func removesWorktree(v Verb) bool {
 // ownership check that git's status, given GIT_DIR, never makes. It reads the tree's worktree
 // scope, its config.worktree, and judges its conditional includes for that git dir and branch. A
 // read that lists no local scope read no repository's configuration, and is a *NotReady,
-// NoRepository. A tree that is no folder, or holds no .git, is not read: git runs no status there.
-// What is written between this read and the verb is not held.
+// NoRepository. Where the same read's last core.ignoreCase is true, the tree's file system is
+// probed (caseApart), and one that keeps case apart is a *NotReady, IgnoreCase: git's status there
+// takes a file whose name differs from a tracked one's only in case as tracked. A tree that is no
+// folder, or holds no .git, is not read: git runs no status there. What is written between this
+// read and the verb is not held.
 func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) error {
 	at, child, ok := treeRun(tree, v, in)
 	if !ok {
 		return nil
 	}
-	return g.filtersOff(ctx, path, tree, at, child, true)
+	out, err := g.filtersOff(ctx, path, tree, at, child, true)
+	if err != nil || !ignoresCase(out) {
+		return err
+	}
+	return caseApart(tree)
+}
+
+// ignoresCase is whether the last core.ignoreCase in out, config --list --show-scope -z's output
+// that parsePrograms read, is true, as git reads the key: the last value of any scope holds, a key
+// with no value is true, and a value that is not false, no, off, 0 or empty is taken as true, as
+// git would take it or refuse to run at all.
+func ignoresCase(out []byte) bool {
+	on := false
+	for len(out) > 0 {
+		_, rest, _ := bytes.Cut(out, []byte{0})
+		entry, rest, _ := bytes.Cut(rest, []byte{0})
+		out = rest
+		key, value, valued := bytes.Cut(entry, []byte{'\n'})
+		if !strings.EqualFold(string(key), "core.ignorecase") {
+			continue
+		}
+		v := strings.ToLower(strings.TrimSpace(string(value)))
+		n, err := strconv.ParseInt(v, 0, 64)
+		on = !valued || !slices.Contains([]string{"false", "no", "off", ""}, v) && (err != nil || n != 0)
+	}
+	return on
+}
+
+// caseApart is nil where the file system at tree folds case, so core.ignoreCase=true is the value
+// git sets there itself, and a *NotReady, IgnoreCase, where it keeps case apart: a file written in
+// tree under a lower-case name of gitrun's that Lstat does not find under its upper-case name. A
+// probe that cannot be written, Lstat-ed or taken out again is a *Failed, and the remove never
+// starts.
+func caseApart(tree string) error {
+	f, err := os.CreateTemp(tree, ".gitrun-case-")
+	if err != nil {
+		return &Failed{What: "the tree's file system could not be probed for case", Err: err}
+	}
+	name := f.Name()
+	_, statErr := os.Lstat(filepath.Join(tree, strings.ToUpper(filepath.Base(name))))
+	if err := errors.Join(f.Close(), os.Remove(name)); err != nil {
+		return &Failed{What: "the tree's case probe could not be taken out", Err: err}
+	}
+	switch {
+	case statErr == nil:
+		return nil
+	case errors.Is(statErr, fs.ErrNotExist):
+		return &NotReady{Reason: IgnoreCase}
+	}
+	return &Failed{What: "the tree's file system could not be probed for case", Err: statErr}
 }
 
 // treeRun is v and in as a read at tree runs: not Bare, with GIT_DIR at the tree's .git and
@@ -162,32 +215,33 @@ func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <
 // conditional include this read does not follow can name a filter or a hook there. Nothing read
 // reaches argv. The run's system scope is empty (GIT_CONFIG_NOSYSTEM), its command scope is
 // gitrun's own pins, and its global scope is the account's only under WithHome, whose filter runs
-// as git runs it, as for Status. What is written between this read and the verb is not held.
-func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input, local bool) error {
+// as git runs it, as for Status. It answers the listing it read where it refuses nothing. What is
+// written between this read and the verb is not held.
+func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input, local bool) ([]byte, error) {
 	read := verbPrograms()
 	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
 	rest, err := fill(read, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	out, err := g.start(ctx, path, dir, read, Input{Home: in.Home, Env: in.Env}, argv(read, Input{}, rest, false))
 	if err != nil {
-		return answer("git config could not be read", err)
+		return nil, answer("git config could not be read", err)
 	}
 	set, listed, err := parsePrograms(out)
 	if err != nil {
-		return &Failed{What: "git config printed what it does not print", Err: err}
+		return nil, &Failed{What: "git config printed what it does not print", Err: err}
 	}
 	if local && !listed {
-		return &NotReady{Reason: NoRepository}
+		return nil, &NotReady{Reason: NoRepository}
 	}
 	if err := defined(set, true, filterRows()...); err != nil {
-		return err
+		return nil, err
 	}
 	if k := includeKey(out); k != "" && addsWorktree(v) {
-		return &NotReady{Reason: FilterConfig, Found: k}
+		return nil, &NotReady{Reason: FilterConfig, Found: k}
 	}
-	return nil
+	return out, nil
 }
 
 // filterRows is the key table's rows of a filter a repository can define.
