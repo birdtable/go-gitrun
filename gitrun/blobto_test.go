@@ -302,7 +302,12 @@ func TestBlobToRefusesA40DigitNameUnderFIPSOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := proc.Cmd{Path: self, Args: []string{"-test.run=^" + name + "$", "-test.count=1", "-test.v"}, Env: append(proc.Bare(), "GODEBUG=fips140=only"), Timeout: 2 * time.Minute, MaxOutput: 1 << 20, Drain: drain}
+	// The helper's TestMain is testkit.Main, which finds go's folders by GOCACHE, GOMODCACHE and
+	// GOPATH, as testkit.Main set them here, or else by the cache and home folders; on Windows those
+	// are LOCALAPPDATA's and USERPROFILE's, and proc.Bare gives the first of them nothing. So the
+	// helper takes the three as this run has them.
+	env := append(proc.Bare("GOCACHE", "GOMODCACHE", "GOPATH"), "GODEBUG=fips140=only")
+	c := proc.Cmd{Path: self, Args: []string{"-test.run=^" + name + "$", "-test.count=1", "-test.v"}, Env: env, Timeout: 2 * time.Minute, MaxOutput: 1 << 20, Drain: drain}
 	res, err := proc.Run(t.Context(), c)
 	if err != nil || res.Code != 0 || !bytes.Contains(res.Stdout, []byte("--- PASS: "+name)) {
 		t.Errorf("the helper under GODEBUG=fips140=only: exit %d, %v\n%s\n%s", res.Code, err, res.Stdout, res.Stderr)
