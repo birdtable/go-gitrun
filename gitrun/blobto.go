@@ -18,10 +18,11 @@ const maxBlobTo = maxStream - blobRoom
 // BlobTo writes to w the content of the blob oid names, a full object name of 40 or 64 lower-case
 // hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to 64 MiB less 97: the
 // raw blob as stored, no filter or textconv run, so a smudge, clean or process filter the
-// configuration defines in any scope is no refusal, as it is Archive's. The oid is never a revision: one that is short,
-// holds anything but those digits (HEAD:path, main~1) or starts with - is an ErrValue and starts
-// nothing, as are a nil w and a limit out of range. git reads the oid on its stdin, never its
-// argv.
+// configuration defines in any scope is no refusal, unlike Archive's. The bytes are what the
+// object store holds under oid, not hashed again to prove they are oid's: a caller that needs that
+// proof hashes them itself. The oid is never a revision: one that is short, holds anything but
+// those digits (HEAD:path, main~1) or starts with - is an ErrValue and starts nothing, as are a
+// nil w and a limit out of range. git reads the oid on its stdin, never its argv.
 //
 // git's header line comes first, and decides before any byte reaches w: an oid the repository
 // holds no object for is a *Missing; one that names a tree, a commit or a tag is an ErrValue
@@ -32,8 +33,9 @@ const maxBlobTo = maxStream - blobRoom
 // and is the error, wrapped; w may hold part of the blob then, which the caller discards, as it
 // does on any error.
 //
-// BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. Memory
-// holds up to limit as well, as proc keeps what it hands on (Archive's stream).
+// BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. proc
+// keeps what it hands on and queues what w has not yet taken (Archive's stream), so with a w
+// slower than git, memory holds up to about twice limit.
 func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit int64) error {
 	id, err := oidValue(oid)
 	if err != nil {
