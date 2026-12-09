@@ -3,7 +3,7 @@ package gitrun
 import (
 	"bytes"
 	"context"
-	"crypto/sha1" //nolint:gosec // G505: git names a SHA-1 repository's objects by SHA-1, so BlobTo checks a blob against its name with it; no secret or signature rests on it
+	"crypto/sha1" //nolint:gosec // G505: computes git's own SHA-1 object id to compare with the id given; as strong as git's naming and no stronger
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -201,7 +201,7 @@ func (b *blobSink) header() error {
 	b.size, b.left = size, size
 	b.sum = sha256.New()
 	if len(b.oid) == sha1.Size*2 {
-		b.sum = sha1.New() //nolint:gosec // G401: a SHA-1 repository's object names are SHA-1 sums, which BlobTo checks the blob against; no secret or signature rests on it
+		b.sum = sha1.New() //nolint:gosec // G401: computes git's own SHA-1 object id to compare with the id given; as strong as git's naming and no stronger
 	}
 	b.sum.Write(fmt.Appendf(nil, "blob %d\x00", size))
 	if size == 0 {
