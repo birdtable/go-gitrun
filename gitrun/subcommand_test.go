@@ -24,7 +24,8 @@ import (
 // --recurse-submodules-default, and read-tree with --recurse-submodules, whole, cut short, negated or
 // with =; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
-// worktree but add or move, RemoveWorktree's own Args among them, or a path out of a Path slot
+// worktree but add, move or remove -- <Path>, RemoveWorktree's own Args among them, remove with
+// --force or -f anywhere, a second word or no --, or on Input.Index, or a path out of a Path slot
 // after --; diff-tree and blame but as
 // gitrun's closed verbs, argument for argument, the patch, changes and names reads' each one word
 // off, and PatchPaths' in a caller's Verb, or one word off, with no path, a path out of its
@@ -41,7 +42,9 @@ import (
 // it makes before its checkout; clone --recurse-submodules clones and checks out what a remote's
 // .gitmodules names; fetch or read-tree --recurse-submodules runs git in each submodule, whose
 // own configuration names a hook no read before the verb sees; merge without --ff-only, or with a strategy, merges content through the
-// repository's merge driver; worktree remove deletes a work tree; diff-tree or blame with
+// repository's merge driver; worktree remove --force deletes a work tree with changes no commit
+// holds, and a remove on Input.Index has git's clean check read that index over the tree's own;
+// diff-tree or blame with
 // --textconv or --ext-diff runs the repository's diff program; a caller's merge-tree runs the merge
 // driver the repository's configuration defines, with no read before it to refuse one; a caller's
 // stash runs a submodule's clean filter, or moves refs/stash; a caller's diff runs the clean filter
@@ -124,27 +127,38 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"merge --ff-only --continue":        merge(Word("--continue")),
 		"merge --ff-only -s joined":         merge(Joined("-s", text)),
 		"worktree":                          verb(Word("worktree")),
-		"worktree remove":                   verb(Word("worktree"), Word("remove"), Word("--"), path),
-		"worktree prune":                    verb(Word("worktree"), Word("prune")),
-		"worktree list":                     verb(Word("worktree"), Word("list")),
-		"worktree list --porcelain":         verb(Word("worktree"), Word("list"), Word("--porcelain")),
-		"worktree add with no --":           verb(Word("worktree"), Word("add"), path),
-		"worktree add, a word for a Path":   verb(Word("worktree"), Word("add"), Word("--"), Word("/x")),
-		"worktree add, two past its Path":   verb(Word("worktree"), Word("add"), Word("--"), path, Word("HEAD"), Word("x")),
-		"worktree add, -- after its Path":   verb(Word("worktree"), Word("add"), path, Word("--"), Word("HEAD")),
-		"worktree move, one Path":           verb(Word("worktree"), Word("move"), Word("--"), path),
-		"worktree move, a word for a Path":  verb(Word("worktree"), Word("move"), Word("--"), path, Word("/x")),
-		"worktree -- add":                   verb(Word("worktree"), Word("--"), Word("add"), path),
-		"diff-tree":                         verb(Word("diff-tree"), Word("-r"), Word("HEAD"), Word("HEAD")),
-		"diff-tree --textconv":              verb(append(words("diff-tree", "--textconv", "-r", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--no-textconv", "--end-of-options"), Slot(OID()), Slot(OID()))...),
-		"diff-tree's verb but a kind":       verb(append(words("diff-tree", "-r", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--no-textconv", "--end-of-options"), Slot(OID()), Slot(Rev()))...),
-		"blame":                             verb(Word("blame"), Word("HEAD"), Word("--"), Word("a.txt")),
-		"blame's verb but a Path slot":      verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), path)...),
-		"blame's verb but another kind":     verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(NewKind("path of a tree", checkTreePath, nil)))...),
-		"a Transports cat-file":             {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
-		"merge-tree":                        verb(Word("merge-tree"), Word("--write-tree"), Word("HEAD"), Word("HEAD")),
-		"merge-tree, gitrun's own Args":     verb(verbMergeTree().Args...),
-		"worktree remove, its own Args":     verb(verbRemoveWorktree().Args...),
+		"worktree remove --force":           verb(Word("worktree"), Word("remove"), Word("--force"), Word("--"), path),
+		"worktree remove -f":                verb(Word("worktree"), Word("remove"), Word("-f"), Word("--"), path),
+		"worktree remove -f -f":             verb(Word("worktree"), Word("remove"), Word("-f"), Word("-f"), Word("--"), path),
+		"worktree remove, -f past its Path": verb(Word("worktree"), Word("remove"), Word("--"), path, Word("-f")),
+		"worktree remove, two Paths":        verb(Word("worktree"), Word("remove"), Word("--"), path, path),
+		"worktree remove with no --":        verb(Word("worktree"), Word("remove"), path),
+		"worktree remove, a word for Path":  verb(Word("worktree"), Word("remove"), Word("--"), Word("/x")),
+		"worktree remove on Input.Index": func() Verb {
+			v := verb(Word("worktree"), Word("remove"), Word("--"), path)
+			v.Index = true
+			return v
+		}(),
+		"worktree prune":                   verb(Word("worktree"), Word("prune")),
+		"worktree list":                    verb(Word("worktree"), Word("list")),
+		"worktree list --porcelain":        verb(Word("worktree"), Word("list"), Word("--porcelain")),
+		"worktree add with no --":          verb(Word("worktree"), Word("add"), path),
+		"worktree add, a word for a Path":  verb(Word("worktree"), Word("add"), Word("--"), Word("/x")),
+		"worktree add, two past its Path":  verb(Word("worktree"), Word("add"), Word("--"), path, Word("HEAD"), Word("x")),
+		"worktree add, -- after its Path":  verb(Word("worktree"), Word("add"), path, Word("--"), Word("HEAD")),
+		"worktree move, one Path":          verb(Word("worktree"), Word("move"), Word("--"), path),
+		"worktree move, a word for a Path": verb(Word("worktree"), Word("move"), Word("--"), path, Word("/x")),
+		"worktree -- add":                  verb(Word("worktree"), Word("--"), Word("add"), path),
+		"diff-tree":                        verb(Word("diff-tree"), Word("-r"), Word("HEAD"), Word("HEAD")),
+		"diff-tree --textconv":             verb(append(words("diff-tree", "--textconv", "-r", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--no-textconv", "--end-of-options"), Slot(OID()), Slot(OID()))...),
+		"diff-tree's verb but a kind":      verb(append(words("diff-tree", "-r", "--name-only", "--no-renames", "-z", "--no-ext-diff", "--no-textconv", "--end-of-options"), Slot(OID()), Slot(Rev()))...),
+		"blame":                            verb(Word("blame"), Word("HEAD"), Word("--"), Word("a.txt")),
+		"blame's verb but a Path slot":     verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), path)...),
+		"blame's verb but another kind":    verb(append(append(words("blame", "--line-porcelain", "--no-textconv", "--ignore-revs-file="), Slot(OID()), Word("--")), Slot(NewKind("path of a tree", checkTreePath, nil)))...),
+		"a Transports cat-file":            {Name: "cat-file", Args: words("cat-file", "--batch-command"), Max: maxStdout, Writes: true, Transports: []string{"file"}},
+		"merge-tree":                       verb(Word("merge-tree"), Word("--write-tree"), Word("HEAD"), Word("HEAD")),
+		"merge-tree, gitrun's own Args":    verb(verbMergeTree().Args...),
+		"worktree remove, its own Args":    verb(verbRemoveWorktree().Args...),
 		"merge-tree, gitrun's own but -z": func() Verb {
 			v := verbMergeTree()
 			v.Args = slices.DeleteFunc(slices.Clone(v.Args), func(a Arg) bool { return a == Word("-z") })
@@ -255,6 +269,7 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		{verb(Word("worktree"), Word("add"), Word("-q"), Word("--detach"), Word("--"), path, Word("HEAD")), []Value{dir}},
 		{verb(Word("worktree"), Word("add"), Word("--"), path), []Value{dir}},
 		{verb(Word("worktree"), Word("move"), Word("-f"), Word("--"), path, path), []Value{dir, dir}},
+		{verb(Word("worktree"), Word("remove"), Word("--"), path), []Value{dir}},
 	}
 	g = newGit(t, standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked()), &runs{})
 	for _, c := range forms {
@@ -265,12 +280,13 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 }
 
 // TestNoProgramTheRepositoryNamesRunsForANewSubcommand: a real git's clone, ls-remote, worktree
-// add and move and merge --ff-only, run through gitrun under Writes, in a repository whose
+// add, move and remove and merge --ff-only, run through gitrun under Writes, in a repository whose
 // configuration, attributes, hooks folders and template name a program for every key of the docs'
 // table, each leaving a mark that names its key, leave no mark but a filter's, which the table
-// holds only where the repository's own configuration defines it. worktree add and merge
-// --ff-only, which write an index, are a *NotReady, FilterConfig, while the repository's filter
-// stands, and run once its section is removed, the home's filter then the user's own. A remote
+// holds only where the repository's own configuration defines it. worktree add and remove and merge
+// --ff-only, which write an index or run status in a tree, are a *NotReady, FilterConfig, while
+// the repository's filter stands, and run once its section is removed, the home's filter then the
+// user's own. A remote
 // whose url insteadOf makes ext:: is refused by GIT_ALLOW_PROTOCOL, and a hook the configuration
 // names makes each a *NotReady, HookConfig, on 2.54 and later. merge.autoStash, with a change in
 // the work tree the merge would take and the repository's filter removed, leaves no merge driver's
@@ -350,6 +366,26 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 		onlyNotHeld(t, "worktree move", mark, notHeld, err)
 		if err != nil {
 			t.Errorf("worktree move: %v, want the run", err)
+		}
+	})
+
+	t.Run("worktree remove", func(t *testing.T) {
+		t.Parallel()
+		for _, own := range []bool{true, false} {
+			tree := filepath.Join(t.TempDir(), "w")
+			repo, _, home, mark := everyKey(t, func(repo string) { hostGit(t, repo, "worktree", "add", "-q", "--detach", tree, "HEAD") })
+			if !own {
+				hostGit(t, repo, "config", "--remove-section", "filter.probe")
+			}
+			g := newGit(t, git, &runs{}, WithHome(home))
+			_, err := g.Run(t.Context(), repo, verb(nil, Word("worktree"), Word("remove"), Word("--"), Slot(Path())), hooks(), value(t, Path(), tree))
+			onlyNotHeld(t, "worktree remove", mark, notHeld, err)
+			if nr, isNR := errors.AsType[*NotReady](err); own && (!isNR || nr.Reason != FilterConfig) {
+				t.Errorf("worktree remove, the repository's own filter: %v, want a *NotReady, FilterConfig", err)
+			}
+			if !own && err != nil {
+				t.Errorf("worktree remove: %v, want the run", err)
+			}
 		}
 	})
 

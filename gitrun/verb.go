@@ -42,8 +42,12 @@ import (
 //     merge-tree, stash, diff and archive only as gitrun's own Writes verbs, MergeTree's, Snapshot's,
 //     WorkDiffers' and Archive's, so no
 //     caller's Verb of either runs; a
-//     worktree's next word is add or move, and it ends in its only --, then a Path slot and at most
-//     one more argument for add, or two Path slots for move; a merge's next word is --ff-only, so
+//     worktree's next word is add, move or remove, and it ends in its only --, then a Path slot and
+//     at most one more argument for add, two Path slots for move, or the one Path slot alone for
+//     remove, which is `worktree remove -- <Path>` and no other word, never --force, and runs
+//     on no Input.Index (Index): git's clean check runs status in the tree, which would read the
+//     index GIT_INDEX_FILE names over the tree's own (gitrun's own RemoveWorktree is the forced
+//     remove, after a read of its own); a merge's next word is --ff-only, so
 //     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
 //   - with Writes or without, nothing after clone can reach git as --upload-pack, --config,
 //     --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, nor a word
@@ -309,8 +313,9 @@ func refusedOptions(sub string) (long []string, short string) {
 // in, or "" when it is: diff-tree and blame run only as gitrun's own closed verbs, and merge-tree,
 // stash, diff, archive and worktree remove only as gitrun's own Writes verbs (ownWrite), so no caller's Verb of them
 // runs; a caller's worktree's
-// next word is add or move, and it ends in its only --, then a Path slot and at most one more
-// argument for add, or two Path slots for move; a merge's next word is --ff-only, so no option
+// next word is add, move or remove, and it ends in its only --, then a Path slot and at most one
+// more argument for add, two Path slots for move, or the Path slot alone for remove, which runs on
+// no Input.Index; a merge's next word is --ff-only, so no option
 // before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
 func form(v Verb, i int) string {
 	sub, rest := v.Args[i].word, v.Args[i+1:]
@@ -320,6 +325,7 @@ func form(v Verb, i int) string {
 	// Each form reads rest only past a -- found at an index of it, so no index is out of range.
 	add := first("add") && (dashes(n-2) && rest[n-1] == path || dashes(n-3) && rest[n-2] == path)
 	move := first("move") && dashes(n-3) && rest[n-2] == path && rest[n-1] == path
+	remove := first("remove") && n == 3 && dashes(1) && rest[2] == path
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
 	case ownWrite(v):
@@ -330,8 +336,10 @@ func form(v Verb, i int) string {
 	case isClosed(v):
 	case sub == "diff-tree", sub == "blame":
 		return sub + " runs only as one of gitrun's own closed verbs"
-	case sub == "worktree" && !add && !move:
-		return "a worktree is add -- <Path> [<commit>] or move -- <Path> <Path>"
+	case sub == "worktree" && !add && !move && !remove:
+		return "a worktree is add -- <Path> [<commit>], move -- <Path> <Path> or remove -- <Path>"
+	case sub == "worktree" && v.Index && remove:
+		return "a worktree remove runs status in the tree, which would read Input.Index over the tree's own index"
 	case sub == "merge" && !first("--ff-only"):
 		return "a merge is --ff-only, its first word"
 	case sub == "clone" && !clone:
@@ -385,8 +393,9 @@ func closed() [][]Arg {
 
 // ownWrites is the Args of gitrun's own Writes verbs in a form no caller's Verb runs, with Writes or
 // without: merge-tree's, which runs a merge driver or a filter of the repository's configuration
-// that only MergeTree's read before the run refuses, worktree remove's, which only
-// RemoveWorktree's read before the run holds to a linked work tree, stash create's, which runs
+// that only MergeTree's read before the run refuses, worktree remove --force's, which only
+// RemoveWorktree's read before the run holds to a linked work tree (a caller's remove is never
+// forced, form), stash create's, which runs
 // a filter of the repository's configuration and git status in a submodule that only Snapshot's
 // read before the run refuses, diff's, which runs a filter of the repository's configuration
 // that only WorkDiffers' read before the run refuses, and archive's, which runs a smudge filter

@@ -3,6 +3,7 @@ package gitrun
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 )
 
@@ -29,6 +30,30 @@ func writesIndex(v Verb) bool {
 func addsWorktree(v Verb) bool {
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	return i+1 < len(v.Args) && v.Args[i].word == "worktree" && v.Args[i+1] == Word("add")
+}
+
+// removesWorktree is whether v is a caller's worktree remove -- <Path> (form), which git never
+// forces, so its clean check runs status in the tree: a git of its own, under the tree's git dir,
+// which reads the racily clean entries' files through their filter and reads the tree's own
+// configuration, its config.worktree where extensions.worktreeConfig is on. gitrun's own
+// RemoveWorktree is forced, and runs no status.
+func removesWorktree(v Verb) bool {
+	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	return !v.own && i+1 < len(v.Args) && v.Args[i].word == "worktree" && v.Args[i+1] == Word("remove")
+}
+
+// treeFiltersOff is filtersOff at tree, the folder a caller's worktree remove names, as the status
+// git's clean check runs there reads it: started in tree, so git finds the tree's own git dir and
+// reads its worktree scope, its config.worktree, and judges its conditional includes for that git
+// dir and branch. A tree that is no folder is not read: git runs no status there. What is written
+// between this read and the verb is not held.
+func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) error {
+	if fi, err := os.Stat(tree); err != nil || !fi.IsDir() {
+		return nil
+	}
+	at := v
+	at.Bare = false
+	return g.filtersOff(ctx, path, tree, at, in)
 }
 
 // filtersOff is nil when the repository's own configuration (local or worktree scope), read

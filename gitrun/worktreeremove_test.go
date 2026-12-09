@@ -1,0 +1,238 @@
+package gitrun
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/birdtable/go-gitrun/gitenv/gittest"
+)
+
+// verbRemove is a caller's Writes verb worktree remove -- <Path>, never forced.
+func verbRemove() Verb {
+	return Verb{Name: "remove", Args: append(words("worktree", "remove", "--"), Slot(Path())), Max: maxStdout, Writes: true}
+}
+
+// removeTree runs v, a caller's worktree remove, through g in repo on tree, with a hooks folder of
+// its own.
+func removeTree(t *testing.T, g *Git, repo, tree string, v Verb) error {
+	t.Helper()
+	_, err := g.Run(t.Context(), repo, v, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, Path(), tree))
+	return err
+}
+
+// refusedByGit fails the test unless err is git's own refusal, an *Exited whose stderr holds why,
+// and tree is still there.
+func refusedByGit(t *testing.T, what string, err error, why, tree string) {
+	t.Helper()
+	x, isExited := errors.AsType[*Exited](err)
+	if !isExited || !strings.Contains(string(x.Stderr), why) {
+		t.Errorf("%s: %v, want git's refusal, an *Exited saying %q", what, err, why)
+	}
+	if _, serr := os.Stat(tree); serr != nil {
+		t.Errorf("%s: the tree is gone: %v", what, serr)
+	}
+}
+
+// removed fails the test unless err is nil, tree is gone, its admin folder under repo's git dir is
+// gone, and the repository lists the main work tree alone.
+func removed(t *testing.T, g *Git, what string, err error, repo, tree string) {
+	t.Helper()
+	if err != nil {
+		t.Errorf("%s: %v, want the tree removed", what, err)
+	}
+	if _, serr := os.Stat(tree); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("%s: the tree is still there: %v", what, serr)
+	}
+	if _, serr := os.Stat(filepath.Join(repo, ".git", "worktrees", filepath.Base(tree))); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("%s: the tree's admin folder is still there: %v", what, serr)
+	}
+	if trees, err := g.Worktrees(t.Context(), repo); err != nil || len(trees) != 1 {
+		t.Errorf("%s: Worktrees after = %+v, %v, want the main one alone", what, trees, err)
+	}
+}
+
+// restat sets the time of the file at path to 2001, so git's clean check, which finds its stat
+// changed and its size not, hashes it again, through the filter its attributes name.
+func restat(t *testing.T, path string) {
+	t.Helper()
+	old := time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestWorktreeRemoveRefusesATreeWithAModifiedFile: a caller's worktree remove of a linked tree
+// whose tracked a.txt is changed is git's refusal, an *Exited, and the tree is still there.
+//
+// What it costs when this fails: a caller's remove deletes a change no commit holds.
+func TestWorktreeRemoveRefusesATreeWithAModifiedFile(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	writeFile(t, filepath.Join(tree, "a.txt"), "changed\n", 0o600)
+	err := removeTree(t, g, repo, tree, verbRemove())
+	refusedByGit(t, "worktree remove of a modified tree", err, "contains modified or untracked files", tree)
+}
+
+// TestWorktreeRemoveRefusesATreeWithAnUntrackedFile: a caller's worktree remove of a linked tree
+// with a new file no commit or index holds is git's refusal, an *Exited, and the tree is still
+// there.
+//
+// What it costs when this fails: a caller's remove deletes a file that is nowhere else.
+func TestWorktreeRemoveRefusesATreeWithAnUntrackedFile(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	writeFile(t, filepath.Join(tree, "new.txt"), "n\n", 0o600)
+	err := removeTree(t, g, repo, tree, verbRemove())
+	refusedByGit(t, "worktree remove of a tree with an untracked file", err, "contains modified or untracked files", tree)
+}
+
+// TestWorktreeRemoveRefusesALockedTree: a caller's worktree remove of a clean linked tree that
+// worktree lock locked is git's refusal, an *Exited, and the tree is still there.
+//
+// What it costs when this fails: a caller's remove deletes a tree its owner locked.
+func TestWorktreeRemoveRefusesALockedTree(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	hostGit(t, repo, "worktree", "lock", "--", tree)
+	err := removeTree(t, g, repo, tree, verbRemove())
+	refusedByGit(t, "worktree remove of a locked tree", err, "cannot remove a locked working tree", tree)
+}
+
+// TestWorktreeRemoveRefusesTheMainTree: a caller's worktree remove of the main work tree, as
+// Worktrees answers its path, is git's refusal, an *Exited, and the tree is still there.
+//
+// What it costs when this fails: a caller's remove deletes the repository's own work tree.
+func TestWorktreeRemoveRefusesTheMainTree(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	trees, err := g.Worktrees(t.Context(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = removeTree(t, g, repo, trees[0].Path, verbRemove())
+	refusedByGit(t, "worktree remove of the main tree", err, "is a main working tree", filepath.Join(trees[0].Path, "a.txt"))
+}
+
+// TestWorktreeRemoveRefusesAFolderThatIsNoTree: a caller's worktree remove of a folder that holds
+// a file and is no work tree of the repository's is git's refusal, an *Exited, and the folder and
+// its file are still there.
+//
+// What it costs when this fails: a caller's remove deletes a folder git never made.
+func TestWorktreeRemoveRefusesAFolderThatIsNoTree(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	folder := t.TempDir()
+	writeFile(t, filepath.Join(folder, "keep.txt"), "k\n", 0o600)
+	err := removeTree(t, g, repo, folder, verbRemove())
+	refusedByGit(t, "worktree remove of a folder that is no tree", err, "is not a working tree", filepath.Join(folder, "keep.txt"))
+}
+
+// TestWorktreeRemoveRemovesACleanTree: a caller's worktree remove of a clean linked tree is nil,
+// and the tree, its admin folder and its entry in worktree list are gone.
+//
+// What it costs when this fails: a caller cannot remove a tree it is done with, or the admin
+// folder stays and git lists a tree that is not there.
+func TestWorktreeRemoveRemovesACleanTree(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	err := removeTree(t, g, repo, tree, verbRemove())
+	removed(t, g, "worktree remove of a clean tree", err, repo, tree)
+}
+
+// TestWorktreeRemoveRemovesATreeWhoseOnlyExtraFileIsIgnored: a caller's worktree remove of a
+// linked tree whose only file no commit holds is one info/exclude ignores is nil, and the tree,
+// the ignored file with it, is gone: git's clean check does not count an ignored file.
+//
+// What it costs when this fails: the doc's word that ignored files go with the tree is wrong, and
+// a caller that keeps a build output there loses it unwarned, or cannot remove a tree it may.
+func TestWorktreeRemoveRemovesATreeWhoseOnlyExtraFileIsIgnored(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	writeFile(t, filepath.Join(repo, ".git", "info", "exclude"), "*.log\n", 0o600)
+	writeFile(t, filepath.Join(tree, "build.log"), "b\n", 0o600)
+	err := removeTree(t, g, repo, tree, verbRemove())
+	removed(t, g, "worktree remove of a tree with an ignored file", err, repo, tree)
+}
+
+// TestWorktreeRemoveWithNoAccountReadsNoGlobalConfig: under WithHome, whose .gitconfig defines a
+// clean filter that leaves a mark and exits 1, which the repository's info/attributes give every
+// path, a caller's NoAccount worktree remove of a clean linked tree whose a.txt git's clean check
+// hashes again is nil, removes the tree, and leaves no mark: the status git runs in the tree
+// reads no global configuration either.
+//
+// What it costs when this fails: a caller that asks for no account's configuration runs the
+// account's filter when it removes a tree.
+func TestWorktreeRemoveWithNoAccountReadsNoGlobalConfig(t *testing.T) {
+	t.Parallel()
+	repo, _, mark := planted(t)
+	home := t.TempDir()
+	prog := markProgram(t, filepath.Dir(mark), mark, "filter.x.clean")
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[filter \"x\"]\n\tclean = "+slash(prog)+"\n", 0o600)
+	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home))
+	tree := addedTree(t, g, repo, "wt")
+	writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n", 0o600)
+	restat(t, filepath.Join(tree, "a.txt"))
+	v := verbRemove()
+	v.NoAccount = true
+	err := removeTree(t, g, repo, tree, v)
+	noMark(t, "a NoAccount worktree remove", mark, err)
+	removed(t, g, "a NoAccount worktree remove", err, repo, tree)
+}
+
+// TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames: with extensions.worktreeConfig on
+// and the repository's info/attributes giving every path filter=x, a caller's worktree remove of a
+// linked tree whose own config.worktree, which the read at the repository does not see, defines a
+// clean filter that leaves a mark and exits 1, and whose a.txt git's clean check would hash again,
+// is a *NotReady, FilterConfig, Found filter.x.clean, leaves no mark and the tree is still there;
+// one whose config.worktree names a core.fsmonitor program that leaves a mark is nil, removes the
+// tree and leaves no mark: the prefix's core.fsmonitor=false reaches the status git runs there.
+//
+// What it costs when this fails: a tree's own configuration runs a program of its choosing when a
+// caller removes the tree.
+func TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames(t *testing.T) {
+	t.Parallel()
+	repo, _, mark := planted(t)
+	hostGit(t, repo, "config", "extensions.worktreeConfig", "true")
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	writeFile(t, filepath.Join(repo, ".git", "info", "attributes"), "* filter=x\n", 0o600)
+
+	filtered := addedTree(t, g, repo, "filtered")
+	hostGit(t, filtered, "config", "--worktree", "filter.x.clean", slash(markProgram(t, filepath.Dir(mark), mark, "filter.x.clean")))
+	restat(t, filepath.Join(filtered, "a.txt"))
+	err := removeTree(t, g, repo, filtered, verbRemove())
+	noMark(t, "worktree remove under a config.worktree filter", mark, err)
+	if nr, isNR := errors.AsType[*NotReady](err); !isNR || nr.Reason != FilterConfig || nr.Found != "filter.x.clean" {
+		t.Errorf("worktree remove under a config.worktree filter: %v, want a *NotReady, FilterConfig, Found filter.x.clean", err)
+	}
+	if _, serr := os.Stat(filtered); serr != nil {
+		t.Errorf("worktree remove under a config.worktree filter: the tree is gone: %v", serr)
+	}
+
+	monitored := addedTree(t, g, repo, "monitored")
+	hostGit(t, monitored, "config", "--worktree", "core.fsmonitor", slash(markProgram(t, filepath.Dir(mark), mark, "core.fsmonitor")))
+	restat(t, filepath.Join(monitored, "a.txt"))
+	err = removeTree(t, g, repo, monitored, verbRemove())
+	noMark(t, "worktree remove under a config.worktree fsmonitor", mark, err)
+	if err != nil {
+		t.Errorf("worktree remove under a config.worktree fsmonitor: %v, want the tree removed", err)
+	}
+	if _, serr := os.Stat(monitored); !errors.Is(serr, os.ErrNotExist) {
+		t.Errorf("worktree remove under a config.worktree fsmonitor: the tree is still there: %v", serr)
+	}
+}

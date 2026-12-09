@@ -32,7 +32,10 @@ import (
 // nothing: git reads a racily clean entry's file again through its filter when it writes an
 // index, and no setting turns that off. worktree add is one too where that configuration holds an
 // include.path or includeIf.<condition>.path: its checkout reads the configuration under the new
-// work tree's git dir and branch, which the read's conditions are not judged for. What is written
+// work tree's git dir and branch, which the read's conditions are not judged for. A caller's
+// worktree remove, whose clean check runs status in the tree, has the same read at dir and once
+// more started in the tree it names, when that is a folder, so the tree's own configuration, its
+// config.worktree among it, is read as that status reads it. What is written
 // between a read and the verb is not held. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
 // its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
@@ -232,8 +235,13 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		if err := g.hooksOff(ctx, path, dir, v, in); err != nil {
 			return nil, err
 		}
-		if writesIndex(v) {
+		if writesIndex(v) || removesWorktree(v) {
 			if err := g.filtersOff(ctx, path, dir, v, in); err != nil {
+				return nil, err
+			}
+		}
+		if removesWorktree(v) {
+			if err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in); err != nil {
 				return nil, err
 			}
 		}
