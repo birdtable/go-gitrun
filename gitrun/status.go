@@ -33,6 +33,12 @@ type Status struct {
 // and no fsmonitor, writes no refreshed index back, and reads no submodule. A listing past 4 MiB
 // is a *Failed matching ErrPastCap.
 //
+// Before status, Status reads, as Untracked does, whether the work tree git reports for root is its
+// repository's own: a core.worktree naming another folder, above root among them, would have git
+// count another folder's paths, a tracked file there as deleted, so such a root, or one inside a git
+// dir, is a *NotReady, OutsideWorkTree, and no status runs. A root below the top of its own work
+// tree is read as git reads it.
+//
 // What is written between the read and the status, a filter among it, is not held.
 func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 	set, err := g.Programs(ctx, root)
@@ -44,6 +50,9 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 	}
 	sess, err := g.open(ctx, root, true)
 	if err != nil {
+		return Status{}, err
+	}
+	if err := sess.inWorkTree(ctx); err != nil {
 		return Status{}, err
 	}
 	out, err := sess.withHooks(ctx, verbStatus(), Input{})

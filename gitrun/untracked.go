@@ -3,6 +3,10 @@ package gitrun
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -21,9 +25,10 @@ import (
 // program runs, and no index is written. docs/gitrun.md says what of git 2.56.0's source holds this.
 // A listing past 4 MiB is a *Failed matching ErrPastCap, never a short list.
 //
-// Untracked first reads, with rev-parse --is-inside-work-tree, whether root is in the work tree git
-// reports: a core.worktree that names another folder would have git list that folder's files, or
-// none, so a root outside it is a *NotReady, OutsideWorkTree, and no list. An exit 0 with anything
+// Untracked first reads whether the work tree git reports for root is its repository's own: a
+// core.worktree that names another folder, above root, below it or beside it, would have git list
+// that folder's files, or none, or a tracked file as untracked, so such a root is a *NotReady,
+// OutsideWorkTree, and no list (inWorkTree). An exit 0 with anything
 // on stderr is a *Failed naming its first line, and no list: git warns there of a folder it could
 // not open, and leaves that folder's files out of a list that would read as whole.
 func (g *Git) Untracked(ctx context.Context, root string) ([]string, error) {
@@ -37,10 +42,16 @@ func (g *Git) Untracked(ctx context.Context, root string) ([]string, error) {
 	return parsed(ctx, s, verbUntracked(), "ls-files", parseUntracked)
 }
 
-// inWorkTree is nil when the root is in the work tree git reports for its repository, at its top
-// or below it, and a *NotReady, OutsideWorkTree, when it is not: a core.worktree names another
-// folder, above or below it, or the root is inside a git dir. The answer is git's own, from
-// --is-inside-work-tree, so no path git printed is compared with the root.
+// inWorkTree is nil when the root is in its repository's own work tree, at its top or below it,
+// and a *NotReady, OutsideWorkTree, when it is not. git answers first, from --is-inside-work-tree:
+// a root inside a git dir, or outside a core.worktree that names a folder below or beside it, is
+// in no work tree. A core.worktree that names a folder above the root has git answer true, with
+// the root below its top, so the top git reports, --show-toplevel, must be the repository's own:
+// the folder git's discovery found it in, the nearest at or above the root, links resolved, that
+// holds a .git (ownTop). The two are compared as folders, by os.SameFile, so a link, a case or a
+// short name in what git printed cannot change the answer. A core.worktree naming the
+// repository's own folder, as an absorbed submodule's does, passes. GIT_WORK_TREE never reaches git
+// (gitenv.Env removes it).
 func (s *session) inWorkTree(ctx context.Context) error {
 	out, err := s.run(ctx, verbWorkTop(), Input{})
 	if err != nil {
@@ -49,7 +60,42 @@ func (s *session) inWorkTree(ctx context.Context) error {
 	if !strings.HasPrefix(string(out), "true\n") {
 		return &NotReady{Reason: OutsideWorkTree}
 	}
+	out, err = s.run(ctx, verbTopLevel(), Input{})
+	if err != nil {
+		return answer("git rev-parse --show-toplevel failed", err)
+	}
+	top, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(string(out), "\n")))
+	if err != nil {
+		return &Failed{What: "git rev-parse --show-toplevel printed a folder that cannot be read", Err: err}
+	}
+	if own, err := ownTop(s.dir); err != nil || !os.SameFile(top, own) {
+		return &NotReady{Reason: OutsideWorkTree}
+	}
 	return nil
+}
+
+// ownTop is the folder git's discovery finds the repository of dir in: the nearest folder at or
+// above dir, links resolved as the working directory git starts in has them, that holds a .git,
+// file or folder.
+func ownTop(dir string) (fs.FileInfo, error) {
+	d, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, fmt.Errorf("gitrun: resolving the root: %w", err)
+	}
+	for {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			fi, err := os.Stat(d)
+			if err != nil {
+				return nil, fmt.Errorf("gitrun: reading the repository's top: %w", err)
+			}
+			return fi, nil
+		}
+		up := filepath.Dir(d)
+		if up == d {
+			return nil, fs.ErrNotExist
+		}
+		d = up
+	}
 }
 
 // verbUntracked is git ls-files listing the untracked files under the standard exclusions,

@@ -23,6 +23,12 @@ func verbWorkTop() Verb {
 	return Verb{Name: "work-top", Args: words("rev-parse", "--is-inside-work-tree", "--show-prefix"), Max: maxStdout}
 }
 
+// verbTopLevel reads the top of the work tree git reports, a configured core.worktree's when one is
+// set; run only in a work tree, as rev-parse fails outside one.
+func verbTopLevel() Verb {
+	return Verb{Name: "top-level", Args: words("rev-parse", "--show-toplevel"), Max: maxStdout}
+}
+
 // verbResolve names the commit or the tree a revision is, written with ^{commit} or ^{tree} by its
 // slot's kind, commitOf's or treeOf's; -q has it exit 1, saying nothing, for a name that names none.
 func verbResolve(commit Kind) Verb {

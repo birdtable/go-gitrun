@@ -3,6 +3,7 @@ package gitrun
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -102,27 +103,31 @@ func TestUntrackedOfACleanTreeIsAnEmptyList(t *testing.T) {
 // all of them, or a large but real listing is turned away at stdout's 64 KiB.
 func TestUntrackedPastTheBandIsNoShortList(t *testing.T) {
 	t.Parallel()
-	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Out("true\n\n"))}
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Out("true\n\n")), fake.When("* rev-parse --show-toplevel", fake.Out(filepath.ToSlash(root)+"\n"))}
 	ls := "* ls-files --others --exclude-standard -z"
 	g := newGit(t, standIn(t, append(ready, fake.When(ls, fake.Flood("u.txt\x00")))...), &runs{})
-	got, err := g.Untracked(t.Context(), t.TempDir())
+	got, err := g.Untracked(t.Context(), root)
 	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || got != nil {
 		t.Errorf("Untracked past the cap: %d paths, %v, want a *Failed matching ErrPastCap and none", len(got), err)
 	}
 	n := maxStdout/len("u.txt\x00") + 1
 	g = newGit(t, standIn(t, append(ready, fake.When(ls, fake.Out(strings.Repeat("u.txt\x00", n))))...), &runs{})
-	if got, err := g.Untracked(t.Context(), t.TempDir()); err != nil || len(got) != n {
+	if got, err := g.Untracked(t.Context(), root); err != nil || len(got) != n {
 		t.Errorf("Untracked of %d paths past 64 KiB: %d, %v, want each", n, len(got), err)
 	}
 	for name, out := range map[string]string{"an entry with no NUL": "a.txt\x00b.txt", "an empty entry": "a.txt\x00\x00"} {
 		g = newGit(t, standIn(t, append(ready, fake.When(ls, fake.Out(out)))...), &runs{})
-		got, err := g.Untracked(t.Context(), t.TempDir())
+		got, err := g.Untracked(t.Context(), root)
 		if _, ok := errors.AsType[*Failed](err); !ok || got != nil {
 			t.Errorf("Untracked of %s: %q, %v, want a *Failed and no list", name, got, err)
 		}
 	}
 	g = newGit(t, standIn(t, append(ready, fake.When(ls, fake.Out("u.txt\x00"), fake.Err("warning: one\nwarning: two\n")))...), &runs{})
-	got, err = g.Untracked(t.Context(), t.TempDir())
+	got, err = g.Untracked(t.Context(), root)
 	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, errSpoke) || !strings.Contains(err.Error(), `"warning: one"`) || strings.Contains(err.Error(), "two") || got != nil {
 		t.Errorf("Untracked of an exit 0 with two lines on stderr: %q, %v, want a *Failed matching errSpoke naming the first line alone, and no list", got, err)
 	}

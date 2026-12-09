@@ -3,7 +3,11 @@ package gitrun
 import (
 	"bytes"
 	"context"
+	"crypto/sha1" //nolint:gosec // G505: git names a SHA-1 repository's objects by SHA-1, so BlobTo checks a blob against its name with it; no secret or signature rests on it
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"hash"
 	"io"
 	"strings"
 )
@@ -18,11 +22,10 @@ const maxBlobTo = maxStream - blobRoom
 // BlobTo writes to w the content of the blob oid names, a full object name of 40 or 64 lower-case
 // hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to 64 MiB less 97: the
 // raw blob as stored, no filter or textconv run, so a smudge, clean or process filter the
-// configuration defines in any scope is no refusal, unlike Archive's. The bytes are what the
-// object store holds under oid, not hashed again to prove they are oid's: a caller that needs that
-// proof hashes them itself. The oid is never a revision: one that is short, holds anything but
-// those digits (HEAD:path, main~1) or starts with - is an ErrValue and starts nothing, as are a
-// nil w and a limit out of range. git reads the oid on its stdin, never its argv.
+// configuration defines in any scope is no refusal, unlike Archive's. The oid is never a revision:
+// one that is short, holds anything but those digits (HEAD:path, main~1) or starts with - is an
+// ErrValue and starts nothing, as are a nil w and a limit out of range. git reads the oid on its
+// stdin, never its argv.
 //
 // git's header line comes first, and decides before any byte reaches w: an oid the repository
 // holds no object for is a *Missing; one that names a tree, a commit or a tag is an ErrValue
@@ -32,6 +35,12 @@ const maxBlobTo = maxStream - blobRoom
 // read. A write to w that fails, or writes short with no error (io.ErrShortWrite), ends the run
 // and is the error, wrapped; w may hold part of the blob then, which the caller discards, as it
 // does on any error.
+//
+// As the bytes pass, BlobTo hashes them as git names a blob, "blob", the size and a NUL, then the
+// bytes, by SHA-1 for an oid of 40 digits and SHA-256 for one of 64, and compares the sum with oid
+// after the last byte. An object stored under a name not its own, another blob's put at oid, is a
+// *Failed then: every byte was written to w, and the call failed. Go's SHA-1 detects no crafted
+// collision, so an object made to collide with oid's passes.
 //
 // BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. proc
 // keeps what it hands on and queues what w has not yet taken (Archive's stream), so with a w
@@ -79,6 +88,8 @@ type blobSink struct {
 	head []byte
 	// size is the blob's size, once the header is read, and -1 before; left is what w is still owed.
 	size, left int64
+	// sum hashes the object as git names it, from the header on; it is nil before the header.
+	sum hash.Hash
 	// ended is the newline after the blob, read.
 	ended bool
 	err   error
@@ -138,6 +149,7 @@ func (b *blobSink) line(p []byte) ([]byte, error) {
 // blob hands w the bytes of p it is still owed, and is the rest of p.
 func (b *blobSink) blob(p []byte) ([]byte, error) {
 	n := int(min(int64(len(p)), b.left))
+	b.sum.Write(p[:n])
 	wrote, err := b.w.Write(p[:n])
 	if err == nil && wrote != n {
 		err = io.ErrShortWrite
@@ -146,7 +158,19 @@ func (b *blobSink) blob(p []byte) ([]byte, error) {
 		return nil, fmt.Errorf("gitrun: writing the blob %s: %w", b.oid, err)
 	}
 	b.left -= int64(n)
+	if b.left == 0 {
+		return p[n:], b.named()
+	}
 	return p[n:], nil
+}
+
+// named is nil when the sum of the object read, its header and all its bytes, is the oid asked
+// for, and a *Failed when it is not: the object stored under oid is another's.
+func (b *blobSink) named() error {
+	if got := hex.EncodeToString(b.sum.Sum(nil)); got != b.oid {
+		return &Failed{What: "the blob's bytes do not hash to its name", Err: fmt.Errorf("the object stored as %s hashes to %s", b.oid, got)}
+	}
+	return nil
 }
 
 // catFileOdd is the *Failed for output cat-file --batch does not print.
@@ -175,5 +199,13 @@ func (b *blobSink) header() error {
 		return &Failed{What: "the blob is past the cap", Err: fmt.Errorf("%w: %s is %d bytes, past %d", errPastCap, b.oid, size, b.limit)}
 	}
 	b.size, b.left = size, size
+	b.sum = sha256.New()
+	if len(b.oid) == sha1.Size*2 {
+		b.sum = sha1.New() //nolint:gosec // G401: a SHA-1 repository's object names are SHA-1 sums, which BlobTo checks the blob against; no secret or signature rests on it
+	}
+	b.sum.Write(fmt.Appendf(nil, "blob %d\x00", size))
+	if size == 0 {
+		return b.named()
+	}
 	return nil
 }

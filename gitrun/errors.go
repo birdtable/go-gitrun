@@ -172,9 +172,10 @@ const (
 	// git status inside it, which reads the submodule's own configuration and runs the clean
 	// filter that names, and no setting stash create reads keeps it out.
 	Submodule
-	// OutsideWorkTree is a root, for Untracked, that is not in the work tree git reports for its
-	// repository: a core.worktree in its configuration names another folder, or the root is inside
-	// a git dir, so git would list another folder's files, or none, for it.
+	// OutsideWorkTree is a root, for Untracked and Status, whose work tree git reports is not its
+	// repository's own: a core.worktree in its configuration names another folder, above the root,
+	// below it or beside it, or the root is inside a git dir, so git would answer for another
+	// folder's files, or none, a tracked file among them listed as untracked or deleted.
 	OutsideWorkTree
 )
 
@@ -220,7 +221,7 @@ func (e *NotReady) Error() string {
 	case Submodule:
 		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
 	case OutsideWorkTree:
-		return "the folder is not in the work tree git reports for its repository, so git would list another folder's files"
+		return "the work tree git reports for the folder is not its repository's own, so git would answer for another folder's files"
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }

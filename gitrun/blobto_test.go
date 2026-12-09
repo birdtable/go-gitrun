@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -129,38 +131,44 @@ func TestBlobToRefusesAnythingButAFullObjectName(t *testing.T) {
 }
 
 // TestBlobToReadsWhatGitPrintsWhole: a stand-in cat-file --batch whose blob ends short, lacks the
-// newline after it, prints past it, heads another object, prints a header past 96 bytes, or exits
-// 1 after the whole blob is a *Failed, never a whole read; the blob it printed whole and exit 0 is
-// nil.
+// newline after it, prints past it, heads another object, prints a header past 96 bytes, prints
+// bytes that do not hash to the name asked for, or exits 1 after the whole blob is a *Failed,
+// never a whole read; the blob it printed whole and exit 0 is nil, under a SHA-1 name and under a
+// SHA-256 one.
 //
 // What it costs when this fails: a blob cut short, or a run that failed, is handed to hatch as a
 // whole entry.
 func TestBlobToReadsWhatGitPrintsWhole(t *testing.T) {
 	t.Parallel()
-	oid := strings.Repeat("c", 40)
+	// abc's names, as git hash-object prints them in a SHA-1 and in a SHA-256 repository.
+	oid, oid256 := "f2ba8f84ab5c1bce84a7b441cb1959cfc7093b7f", "c1cf6e465077930e88dc5136641d402f72a229ddd996f627d60e9639eaba35a6"
 	for _, c := range []struct {
 		what string
+		id   string
 		out  string
 		code int
 		ok   bool
 		says string
 	}{
-		{"the blob whole", oid + " blob 3\nabc\n", 0, true, ""},
-		{"a short blob", oid + " blob 10\nabc", 0, false, ""},
-		{"no newline after", oid + " blob 3\nabcX", 0, false, ""},
-		{"bytes past it", oid + " blob 3\nabc\nmore", 0, false, ""},
-		{"another object", strings.Repeat("d", 40) + " blob 3\nabc\n", 0, false, ""},
+		{"the blob whole", oid, oid + " blob 3\nabc\n", 0, true, ""},
+		{"the blob whole under a SHA-256 name", oid256, oid256 + " blob 3\nabc\n", 0, true, ""},
+		{"bytes not of its name", oid, oid + " blob 3\nabd\n", 0, false, "do not hash to its name"},
+		{"bytes not of its SHA-256 name", oid256, oid256 + " blob 3\nabd\n", 0, false, "do not hash to its name"},
+		{"a short blob", oid, oid + " blob 10\nabc", 0, false, ""},
+		{"no newline after", oid, oid + " blob 3\nabcX", 0, false, ""},
+		{"bytes past it", oid, oid + " blob 3\nabc\nmore", 0, false, ""},
+		{"another object", oid, strings.Repeat("d", 40) + " blob 3\nabc\n", 0, false, ""},
 		// No header git prints reaches 96 bytes, so the line is refused for its length, before
 		// it is held whole, not for the size it fails to parse to.
-		{"a header past 96 bytes", oid + " blob " + strings.Repeat("1", 60) + "\nabc\n", 0, false, "not a line of under 96 bytes"},
-		{"exit 1", oid + " blob 3\nabc\n", 1, false, ""},
+		{"a header past 96 bytes", oid, oid + " blob " + strings.Repeat("1", 60) + "\nabc\n", 0, false, "not a line of under 96 bytes"},
+		{"exit 1", oid, oid + " blob 3\nabc\n", 1, false, ""},
 	} {
 		t.Run(c.what, func(t *testing.T) {
 			t.Parallel()
 			path := standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...),
 				fake.When("* cat-file --batch", fake.Out(c.out), fake.Exit(c.code)))
 			var buf bytes.Buffer
-			err := newGit(t, path, &runs{}).BlobTo(t.Context(), t.TempDir(), oid, &buf, 64)
+			err := newGit(t, path, &runs{}).BlobTo(t.Context(), t.TempDir(), c.id, &buf, 64)
 			_, failed := errors.AsType[*Failed](err)
 			switch {
 			case c.ok && (err != nil || buf.String() != "abc"):
@@ -171,6 +179,40 @@ func TestBlobToReadsWhatGitPrintsWhole(t *testing.T) {
 				t.Errorf("BlobTo of %q: %v, want a *Failed saying %q", c.out, err, c.says)
 			}
 		})
+	}
+}
+
+// TestBlobToRefusesABlobStoredUnderAnotherName: in a repository whose loose object for a.txt's
+// blob is replaced by b.txt's, which git's cat-file serves under a.txt's name and exit 0, BlobTo of
+// a.txt's name writes b.txt's bytes, every one, and is a *Failed saying they do not hash to its
+// name; BlobTo of b.txt's own name is nil.
+//
+// What it costs when this fails: a caller asks for the blob a commit names and is handed, with
+// nil, whatever another writer of the object store put in its place.
+func TestBlobToRefusesABlobStoredUnderAnotherName(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, nil)
+	oid := func(rev string) string { return strings.TrimSuffix(hostGit(t, repo, "rev-parse", rev), "\n") }
+	a, b := oid("HEAD:a.txt"), oid("HEAD:b.txt")
+	objects := filepath.Join(strings.TrimSpace(hostGit(t, repo, "rev-parse", "--absolute-git-dir")), "objects")
+	loose := func(id string) string { return filepath.Join(objects, id[:2], id[2:]) }
+	held, err := os.ReadFile(loose(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(loose(a)); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, loose(a), string(held), 0o400)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	var buf bytes.Buffer
+	err = g.BlobTo(t.Context(), repo, a, &buf, 64)
+	if _, ok := errors.AsType[*Failed](err); !ok || !strings.Contains(err.Error(), "do not hash to its name") || buf.String() != "b\n" {
+		t.Errorf("BlobTo of a name whose loose object is another blob's: %v, %q, want a *Failed saying the bytes do not hash to its name, with b.txt's bytes written", err, buf.String())
+	}
+	buf.Reset()
+	if err := g.BlobTo(t.Context(), repo, b, &buf, 64); err != nil || buf.String() != "b\n" {
+		t.Errorf("BlobTo of the blob's own name: %v, %q, want nil and b.txt's bytes", err, buf.String())
 	}
 }
 
