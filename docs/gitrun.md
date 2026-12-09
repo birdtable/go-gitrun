@@ -680,7 +680,10 @@ first runs validate_no_submodules, which refuses a `modules` folder in the tree'
 populated gitlink in its index, so no status is run in a submodule; only then does it start
 `git status --porcelain --ignore-submodules=none` in the tree, with GIT_DIR and GIT_WORK_TREE set
 to it, and any line it prints refuses the remove, so a tree with a modified or an untracked file
-stays. An ignored file prints no line, and goes with the tree. Nor does a file whose index entry
+stays. An ignored file prints no line, and goes with the tree. Under `core.ignoreCase=true` on a
+file system that keeps case apart (a repository made on macOS or Windows and copied to Linux
+carries the key), a file whose name differs from a tracked one only by case is taken as tracked,
+prints no line, and goes with the tree too; gitrun does not refuse it yet. Nor does a file whose index entry
 is marked assume-unchanged (a lower-case tag in `git ls-files -v`: `git update-index
 --assume-unchanged`, or every entry of a tree added under `core.ignoreStat=true`) or skip-worktree
 (`S`), changed or not: status skips its file, so git's clean check cannot see past either bit. So
@@ -688,13 +691,20 @@ before a caller's remove, Run reads `git ls-files -v -z` in the tree, with GIT_D
 GIT_WORK_TREE set as for the tree's read of Programs below; an entry with a lower-case tag, or an
 `S` entry whose file is in the tree, is a `*NotReady`, HiddenEntry, Found its path, and remove
 never starts. An `S` entry whose file is absent, as a sparse checkout leaves it, holds nothing to
-lose, and the tree is removed. That status passes no
+lose, and the tree is removed; one whose file Lstat cannot tell is there or not is taken as there.
+The read's cap is 4 MiB, so a tree whose index lists more than that in tags and paths is
+ErrPastCap, and every caller's remove of it is refused. That status passes no
 `--untracked-files` (builtin/worktree.c), so a `status.showUntrackedFiles=no` in the repository's
 configuration, the tree's `config.worktree` or the account's `.gitconfig` would have it list no
-untracked file, and git would remove the tree and the file with it. A caller's remove runs with
-`-c status.showUntrackedFiles=normal` among its pins, after the prefix, and that pin is what makes
-git's refusal of an untracked file hold: it reaches the status through GIT_CONFIG_PARAMETERS, the
-command scope, over every file. Each refusal is git's, a failed run's
+untracked file, and git would remove the tree and the file with it. Under the untracked cache
+(`core.untrackedCache=true`, `feature.manyFiles=true`, or the default `keep` with the cache already
+in the tree's index), that status answers a folder whose stat data has not moved from the list
+of untracked files the index holds, so a file added where the folder's time did not move, or was
+set back under `core.trustctime=false`, prints no line. A caller's remove runs with
+`-c status.showUntrackedFiles=normal` and `-c core.untrackedCache=false` among its pins
+(removePins), after the prefix, and those pins are what make git's refusal of an untracked file
+hold: they reach the status through GIT_CONFIG_PARAMETERS, the command scope, over every file,
+so it lists untracked files and reads each folder for them. Each refusal is git's, a failed run's
 `*Exited`, with the tree still on disk.
 
 That status inherits the remove's environment: GIT_CONFIG_PARAMETERS, so the prefix's pins
@@ -886,6 +896,8 @@ its error.
 | A NoAccount worktree remove runs no filter the home's `.gitconfig` defines in the status git runs in the tree, and removes the tree | TestWorktreeRemoveWithNoAccountReadsNoGlobalConfig | env sets no null GIT_CONFIG_GLOBAL for NoAccount | `a NoAccount worktree remove: the repository's program ran ("filter.x.clean\n"); the run gave <nil>` |
 | A caller's worktree remove runs no clean filter the tree's own `config.worktree` defines: NotReady, FilterConfig, Found filter.x.clean, no mark, and the tree stays; a `core.fsmonitor` there leaves no mark and the tree is removed | TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames | start without the read at the tree (treeFiltersOff); and, apart, the prefix without `core.fsmonitor=false` | `worktree remove under a config.worktree filter: the repository's program ran ("filter.x.clean\n"); the run gave <nil>`; `... the tree is gone`; `worktree remove under a config.worktree fsmonitor: the repository's program ran ("core.fsmonitor\ncore.fsmonitor\n"); the run gave <nil>` |
 | A caller's worktree remove of a linked tree whose a.txt is changed and hidden from git's clean check is a `*NotReady`, HiddenEntry, Found a.txt, git's remove never runs and the tree stays: under `core.ignoreStat=true` at the add, with a.txt `--assume-unchanged` by hand, and with a.txt `--skip-worktree` by hand, its file present; a sparse tree whose skip-worktree files are absent is removed | TestWorktreeRemoveRefusesAnEntryThatHidesAChange | start without the read of the tree's index (treeBits) | `worktree remove under core.ignoreStat=true at the add: <nil>, want a *NotReady, HiddenEntry, Found a.txt`; `... git's remove ran: [... "remove"]`; `... the tree is gone: ...`, and the same with a.txt assume-unchanged and with a.txt skip-worktree and present |
+| A caller's worktree remove under `core.untrackedCache=true` and `core.trustctime=false`, after one plain status in the tree, of a tree whose ignored d/x.log was swapped for a new d/n.txt with d's time set back, which a plain status there does not list, is git's refusal, an `*Exited`, and the tree and d/n.txt stay | TestWorktreeRemoveRefusesAFileTheUntrackedCacheWouldHide | removePins without `core.untrackedCache=false` | `worktree remove of a file the untracked cache would hide: <nil>, want git's refusal, an *Exited saying "contains modified or untracked files"`; `... the tree is gone: ...`; `... d/n.txt is gone: ...` |
+| A caller's worktree remove of a tree whose skip-worktree d/k.txt Lstat cannot tell is there or not (d's mode 0) is a `*NotReady`, HiddenEntry, Found d/k.txt, and the tree stays; not on Windows | TestWorktreeRemoveTakesAnEntryItCannotLstatAsPresent | treeBits takes only a nil Lstat error as present | `worktree remove with d/k.txt skip-worktree and d unreadable: git exited 255: "warning: could not open directory 'd/': Permission denied\nerror: failed to delete '.../wt': Directory not empty", want a *NotReady, HiddenEntry, Found d/k.txt`; `... the tree is gone: stat .../wt/a.txt: no such file or directory` |
 | A caller's worktree remove of a tree git judges another account's (GIT_TEST_ASSUME_DIFFERENT_OWNER=1 in the tree), whose `config.worktree` defines a clean filter for every path: NotReady, FilterConfig, Found filter.x.clean, no mark, and the tree stays; not on Windows | TestWorktreeRemoveReadsAnotherOwnersTreeAsGitsStatusDoes | treeFiltersOff reads by discovery, without GIT_DIR and GIT_WORK_TREE; and, apart, by discovery with no local-scope check | `worktree remove of another account's tree: git read no repository's configuration at the folder: ..., want a *NotReady, FilterConfig, Found filter.x.clean`; `... the repository's program ran ("filter.x.clean\n"); the run gave <nil>` and `... the tree is gone` |
 | RemoteRefs answers only the ref TagRef or Ref names, whole: a tag or branch whose name ends in it, which ls-remote's pattern matches, is left out | TestRemoteRefsAnswersTheRefsItAsksForAlone | RemoteRefs keeps every line ls-remote prints | `RemoteRefs of TagRef v1: [{Name:refs/tags/v1 ...} {Name:refs/tags/x/refs/tags/v1 ...}], <nil>, want [{Name:refs/tags/v1 ...}]` |
 | RemoteRefs reaches only a configured remote by its name: a URL, a path, a name starting with `-` or one with no remote.<name>.url is ErrValue, and starts no ls-remote | TestRemoteRefsOfAnythingButAConfiguredRemoteStartsNothing | RemoteRefs skips RemoteURL's read | `RemoteRefs of a name with no url: [], gitrun: git ls-remote failed: ..., want gitrun: not a value of its kind` and `an ls-remote was started` |

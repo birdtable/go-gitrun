@@ -3,7 +3,9 @@ package gitrun
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,8 +87,9 @@ func treeRun(tree string, v Verb, in Input) (at Verb, child Input, ok bool) {
 // skip-worktree, so a change to it is no change to the check, and the tree is removed with it. It
 // reads ls-files -v -z run as treeRun runs it: an entry whose tag is lower case (assume-unchanged)
 // is one; an S entry (skip-worktree) is one when its file is in the tree, and not when it is
-// absent, as a sparse checkout leaves it, with nothing to lose. A tree treeRun does not read is not
-// read. What is written between this read and the verb is not held.
+// absent, as a sparse checkout leaves it, with nothing to lose; a file Lstat cannot tell is there
+// or not is taken as there. A listing past maxListing is ErrPastCap, so a tree with that much in
+// its index is refused every caller's remove. A tree treeRun does not read is not read. What is written between this read and the verb is not held.
 func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input) error {
 	at, child, ok := treeRun(tree, v, in)
 	if !ok {
@@ -104,7 +107,7 @@ func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input)
 	}
 	found, err := hiddenEntry(out, func(p string) bool {
 		_, err := os.Lstat(filepath.Join(tree, filepath.FromSlash(p)))
-		return err == nil
+		return !errors.Is(err, fs.ErrNotExist)
 	})
 	if err != nil {
 		return &Failed{What: "git ls-files -v printed what it does not print", Err: err}

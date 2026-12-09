@@ -222,12 +222,17 @@ func identPins() []string {
 // repository wrote into its index. The prefix's core.fsmonitor=false already holds the monitor off.
 func untrackedPins() []string { return []string{"-c", "core.untrackedCache=false"} }
 
-// removePins is the -c pair a caller's worktree remove runs with (argv), so that git's clean check
+// removePins is the -c pairs a caller's worktree remove runs with (argv), so that git's clean check
 // lists a tree's untracked files: the status it runs in the tree passes no --untracked-files, so
 // a status.showUntrackedFiles=no in the repository's, the tree's config.worktree or the account's
-// configuration would list none, and git would remove the tree and the files with it. The pair
-// reaches that status through GIT_CONFIG_PARAMETERS, the command scope, over every file.
-func removePins() []string { return []string{"-c", "status.showUntrackedFiles=normal"} }
+// configuration would list none, and git would remove the tree and the files with it; and the
+// untracked cache is off, as untrackedPins holds it, so that status reads each folder, and never
+// answers a folder whose stat data has not moved from a list the index holds, which would leave
+// out a file added since. The pairs reach that status through GIT_CONFIG_PARAMETERS, the command
+// scope, over every file.
+func removePins() []string {
+	return []string{"-c", "status.showUntrackedFiles=normal", "-c", "core.untrackedCache=false"}
+}
 
 // transportResets is the -c pairs a Transports verb's run starts with (argv).
 func transportResets() []string {

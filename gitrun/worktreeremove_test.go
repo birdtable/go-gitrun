@@ -366,3 +366,40 @@ func TestWorktreeRemoveRefusesAnEntryThatHidesAChange(t *testing.T) {
 		removed(t, g, "worktree remove of a sparse tree", err, repo, tree)
 	})
 }
+
+// TestWorktreeRemoveRefusesAFileTheUntrackedCacheWouldHide: under core.untrackedCache=true and
+// core.trustctime=false, after one plain status in a linked tree writes the untracked cache into
+// its index, a file d/n.txt that took the place of the ignored d/x.log, d's time set back to what
+// the cache holds, is one a plain status there does not list; a caller's worktree remove of that
+// tree is git's refusal, an *Exited, and the tree and d/n.txt are still there: the remove's -c
+// core.untrackedCache=false has git's clean check read d.
+//
+// What it costs when this fails: the clean check answers d from the cache, lists nothing, and the
+// remove deletes a file no commit holds.
+func TestWorktreeRemoveRefusesAFileTheUntrackedCacheWouldHide(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n", "d/k.txt": "k\n"}, nil)
+	appendConfig(t, repo, "[core]\n\tuntrackedCache = true\n\ttrustctime = false\n")
+	writeFile(t, filepath.Join(repo, ".git", "info", "exclude"), "*.log\n", 0o600)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	d := filepath.Join(tree, "d")
+	writeFile(t, filepath.Join(d, "x.log"), "x\n", 0o600)
+	restat(t, d)
+	if got := hostGit(t, tree, "status", "--porcelain"); got != "" {
+		t.Fatalf("the first status in the tree: %q, want none", got)
+	}
+	if err := os.Remove(filepath.Join(d, "x.log")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(d, "n.txt"), "n\n", 0o600)
+	restat(t, d)
+	if got := hostGit(t, tree, "--no-optional-locks", "status", "--porcelain"); got != "" {
+		t.Fatalf("a plain status after the swap lists %q: the cache hides no file here, so this proves nothing", got)
+	}
+	err := removeTree(t, g, repo, tree, verbRemove())
+	refusedByGit(t, "worktree remove of a file the untracked cache would hide", err, "contains modified or untracked files", tree)
+	if _, serr := os.Stat(filepath.Join(d, "n.txt")); serr != nil {
+		t.Errorf("worktree remove of a file the untracked cache would hide: d/n.txt is gone: %v", serr)
+	}
+}
