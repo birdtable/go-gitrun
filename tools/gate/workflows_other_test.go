@@ -63,12 +63,15 @@ func stepScript(t *testing.T, file, job, step string) string {
 	return strings.Join(script, "\n") + "\n"
 }
 
-// TestScopeRunsTheJobsForAnyChangeButTheChangelogs runs scope's diff step from test.yml as it is, as
+// TestScopeRunsTheJobsForAnyChangeButTheChangelogsAndImages runs scope's diff step from test.yml as it is, as
 // Actions runs a bash step (bash --noprofile --norc -eo pipefail), as a pull request's run, with a
 // stand-in git first on PATH that prints each row's names for the diff, ended by a NUL where it is
 // asked for -z and by a newline where not, or hands the call to the host's git in a repository whose
 // last commit moves a code file under .changes/. The step's code output is false only for a change to
-// the changelog alone (CHANGELOG.md and .changes/), and true for anything else: a list of code names
+// the changelog (CHANGELOG.md and .changes/) and images outside testdata/ (.svg, .png, .jpg, .jpeg,
+// .gif and .webp files, which no test, lint or check reads) alone, and true for anything else: an
+// image under a testdata/ folder, which a test may read, a Go file under docs/mark/ beside the marks, a
+// docs/ text file beside the images, a list of code names
 // past what a pipe holds (a grep -q behind a pipe, under pipefail, killed its writer with SIGPIPE, and
 // that read as no code changed), a code name after the changelog's, a code file moved under .changes/
 // (git's diff finds renames by default, and --name-only then prints only the new name, under
@@ -77,7 +80,7 @@ func stepScript(t *testing.T, file, job, step string) string {
 //
 // What it costs when this fails: a pull request large enough, or a run whose diff fails, skips every
 // job, and its verdict is green with nothing tested.
-func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
+func TestScopeRunsTheJobsForAnyChangeButTheChangelogsAndImages(t *testing.T) {
 	t.Parallel()
 	script := stepScript(t, testYML, "  scope:", "      - id: diff")
 	bash, err := exec.LookPath("bash")
@@ -96,6 +99,7 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	changelog := []string{"CHANGELOG.md", ".changes/unreleased/Added-20261209-120000.yaml", ".changes/v0.3.11.md"}
+	images := []string{"docs/mark/mark.svg", "docs/mark/banner.png", "a.jpg", "docs/b.jpeg", "c/d.gif", "e.webp"}
 	for _, c := range []struct {
 		name  string
 		names []string
@@ -105,6 +109,12 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 		code  string
 	}{
 		{name: "the changelog alone", names: changelog, code: "false"},
+		{name: "images alone", names: images, code: "false"},
+		{name: "images and the changelog", names: append(slices.Clone(images), changelog...), code: "false"},
+		{name: "an image under a testdata/ folder", names: append(slices.Clone(images), "gitrun/testdata/x.png"), code: "true"},
+		{name: "an image under the top testdata/", names: []string{"testdata/x.svg"}, code: "true"},
+		{name: "a Go file under docs/mark/", names: append(slices.Clone(images), "docs/mark/x.go"), code: "true"},
+		{name: "a docs/ text file beside the images", names: append(slices.Clone(images), "docs/gitrun.md"), code: "true"},
 		{name: "1 MiB of code names", names: large, code: "true"},
 		{name: "a code name after the changelog's", names: append(slices.Clone(changelog), "gitrun/run.go"), code: "true"},
 		{name: "a code file moved under .changes/", moved: true, code: "true"},
