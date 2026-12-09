@@ -59,10 +59,7 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 			if err := os.Mkdir(filepath.Join(out, "in"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.Symlink(filepath.Join(out, "in"), filepath.Join(f.home, "link")); err != nil {
-				t.Logf("no link made, so the row is not run: %v", err)
-				return ""
-			}
+			mustLink(t, filepath.Join(out, "in"), filepath.Join(f.home, "link"))
 			return fmt.Sprintf("[includeIf \"gitdir:%s/\"]\n\tpath = link/../hook.cfg\n", slash(f.at))
 		}, true},
 		{"clone, an include inside the included file", false, func(t *testing.T, f includeFixture) string {
@@ -95,9 +92,6 @@ func TestAWritesVerbSeesAHookBehindAnInclude(t *testing.T) {
 			at := filepath.Join(t.TempDir(), "new")
 			run := t.TempDir()
 			config := c.config(t, includeFixture{home, prog, at, run})
-			if config == "" {
-				return
-			}
 			writeFile(t, filepath.Join(home, ".gitconfig"), config, 0o600)
 			g := newGit(t, git, &runs{}, WithHome(home))
 			in := Input{Hooks: value(t, Path(), t.TempDir())}

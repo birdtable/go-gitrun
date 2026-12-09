@@ -75,10 +75,7 @@ func TestWriteTreeWritesAnIndexsTrees(t *testing.T) {
 			{"an index through a folder linked to the work tree", filepath.Join(dir, "tree"), repo},
 		}
 		for _, l := range links {
-			if err := os.Symlink(l.to, l.link); err != nil {
-				t.Logf("%s: no link made, so the row is not run: %v", l.what, err)
-				continue
-			}
+			mustLink(t, l.to, l.link)
 			index := l.link
 			if l.to == repo {
 				index = filepath.Join(l.link, "idx")

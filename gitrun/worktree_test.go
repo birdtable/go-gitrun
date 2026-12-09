@@ -101,11 +101,12 @@ func TestRemoveWorktreeRefusesAnyTreeButALinkedOneAndRemovesNothing(t *testing.T
 		if err := os.RemoveAll(tree); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(l.to, tree); err != nil {
-			t.Logf("a tree linked to the %s: no link made, so the row is not run: %v", l.name, err)
-			continue
-		}
-		rows = append(rows, row{"a tree linked to the " + l.name, tree, ErrValue})
+		t.Run("a tree linked to the "+l.name, func(t *testing.T) {
+			mustLink(t, l.to, tree)
+			if err := g.RemoveWorktree(t.Context(), repo, tree); !errors.Is(err, ErrValue) {
+				t.Errorf("RemoveWorktree of a tree linked to the %s: %v, want %v", l.name, err, ErrValue)
+			}
+		})
 	}
 	for _, c := range rows {
 		if err := g.RemoveWorktree(ctx, repo, c.tree); !errors.Is(err, c.want) {
