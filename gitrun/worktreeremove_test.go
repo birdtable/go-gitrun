@@ -224,11 +224,12 @@ func TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames(t *testing.T) {
 		t.Errorf("worktree remove under a config.worktree filter: the tree is gone: %v", serr)
 	}
 
+	monitorMark := filepath.Join(filepath.Dir(mark), "monitor-mark")
 	monitored := addedTree(t, g, repo, "monitored")
-	hostGit(t, monitored, "config", "--worktree", "core.fsmonitor", slash(markProgram(t, filepath.Dir(mark), mark, "core.fsmonitor")))
+	hostGit(t, monitored, "config", "--worktree", "core.fsmonitor", slash(markProgram(t, filepath.Dir(mark), monitorMark, "core.fsmonitor")))
 	restat(t, filepath.Join(monitored, "a.txt"))
 	err = removeTree(t, g, repo, monitored, verbRemove())
-	noMark(t, "worktree remove under a config.worktree fsmonitor", mark, err)
+	noMark(t, "worktree remove under a config.worktree fsmonitor", monitorMark, err)
 	if err != nil {
 		t.Errorf("worktree remove under a config.worktree fsmonitor: %v, want the tree removed", err)
 	}
