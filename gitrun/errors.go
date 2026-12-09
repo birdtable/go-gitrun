@@ -184,11 +184,14 @@ const (
 	// status skips such a file, so a change to it would not keep the tree.
 	HiddenEntry
 	// IgnoreCase is the tree a caller's worktree remove names, whose configuration sets
-	// core.ignoreCase=true, holding a name that is not tracked at its own path but whose path
-	// differs only in case from a tracked path, on disk or not, or from a folder above one, which
-	// only a folder that keeps case apart can: a repository made on macOS or Windows and copied to
-	// Linux carries the key, and Windows can set one folder case-sensitive. git's status folds the
-	// whole path, so its clean check takes that name as tracked and would remove it with the tree.
+	// core.ignoreCase=true, holding a name that is not tracked at its own path, whose path differs
+	// only in case from a tracked path, on disk or not, or from a folder above one, and that is
+	// another file than any tracked spelling of it: a name beside its match, or beside a tracked
+	// entry absent from disk. A repository made on macOS or Windows and copied to Linux carries the
+	// key, and Windows can set one folder case-sensitive. git's status folds the whole path, so its
+	// clean check takes that name as tracked and would remove it with the tree. A name that is the
+	// same file as a tracked spelling, kept under another case by a folder that folds case, is that
+	// tracked file, and is not one.
 	IgnoreCase
 )
 

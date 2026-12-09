@@ -93,17 +93,20 @@ func ignoresCase(out []byte) bool {
 
 // caseTwin is "" when the tree holds no twin: a name on disk that is not tracked at its own path
 // but whose path, slash-separated from tree, equals a tracked path, or a folder above one, ignoring
-// case. Under core.ignoreCase=true git's status folds the whole path, so it takes the twin as the
+// case, and that is not the same file as any tracked spelling of that path (os.SameFile on Lstat).
+// Under core.ignoreCase=true git's status folds the whole path, so it takes the twin as the
 // tracked entry or folder and does not list it, and git's clean check would remove it with the
 // tree. A tracked path counts whether or not it is on disk: a skip-worktree entry absent from its
-// folder is no deletion status lists. It is the first twin's path, slash-separated from tree. It
-// reads the top and each folder below it that is a tracked folder at its own path, from out, what
-// ls-files -v -z prints (hiddenEntry has read it whole); a folder that is not there is skipped, and
-// one that cannot be read is a *Failed. A file system that folds case cannot hold a twin beside its
-// match. Nothing is written. Case is compared as strings.ToLower has it, which takes in every pair
-// git's ASCII fold does.
+// folder is no deletion status lists, and no file a name on disk can be. A name that is the same
+// file as a tracked spelling is that tracked file, kept under another case by a folder that folds
+// case (macOS's and Windows' default): it is no twin, and a folder is read as that spelling. It is
+// the first twin's path, slash-separated from tree, each folder above it spelled as tracked. It
+// reads the top and each folder below it that is a tracked folder, from out, what ls-files -v -z
+// prints (hiddenEntry has read it whole); a folder that is not there is skipped, and one that
+// cannot be read is a *Failed. Nothing is written. Case is compared as strings.ToLower has it,
+// which takes in every pair git's ASCII fold does.
 func caseTwin(tree string, out []byte) (string, error) {
-	exact, folded := trackedPaths(out)
+	exact, spellings := trackedPaths(out)
 	for dirs := []string{""}; len(dirs) > 0; dirs = dirs[1:] {
 		entries, err := os.ReadDir(filepath.Join(tree, filepath.FromSlash(dirs[0])))
 		if errors.Is(err, fs.ErrNotExist) {
@@ -114,34 +117,64 @@ func caseTwin(tree string, out []byte) (string, error) {
 		}
 		for _, d := range entries {
 			p := strings.TrimPrefix(dirs[0]+"/"+d.Name(), "/")
-			folder, tracked := exact[p]
+			at, twin := p, false
+			if _, tracked := exact[p]; !tracked {
+				at, twin = trackedAs(tree, p, spellings[strings.ToLower(p)])
+			}
 			switch {
-			case tracked && folder && d.IsDir():
-				dirs = append(dirs, p)
-			case !tracked && folded[strings.ToLower(p)]:
+			case twin:
 				return p, nil
+			case exact[at] && d.IsDir():
+				dirs = append(dirs, at)
 			}
 		}
 	}
 	return "", nil
 }
 
+// trackedAs reads p, a name on disk under tree that is not tracked at its own path, against the
+// tracked spellings of its path ignoring case. at is the spelling whose Lstat is the same file as
+// p's, so p is that tracked file; twin is true where spellings holds any and none is, or p cannot
+// be Lstat'd, so a name that cannot be told apart is taken as a twin. Both are zero where
+// spellings is empty: p is untracked and git's status lists it.
+func trackedAs(tree, p string, spellings []string) (at string, twin bool) {
+	if len(spellings) == 0 {
+		return "", false
+	}
+	fi, err := os.Lstat(filepath.Join(tree, filepath.FromSlash(p)))
+	if err != nil {
+		return "", true
+	}
+	for _, s := range spellings {
+		if si, err := os.Lstat(filepath.Join(tree, filepath.FromSlash(s))); err == nil && os.SameFile(fi, si) {
+			return s, false
+		}
+	}
+	return "", true
+}
+
 // trackedPaths reads out, what ls-files -v -z prints. exact is each entry's path, false, and each
-// folder above one, true, slash-separated from the top; folded is each of those paths in lower
-// case.
-func trackedPaths(out []byte) (exact, folded map[string]bool) {
-	exact, folded = map[string]bool{}, map[string]bool{}
+// folder above one, true, slash-separated from the top; spellings is, for each of those paths in
+// lower case, the paths of exact that lower to it.
+func trackedPaths(out []byte) (exact map[string]bool, spellings map[string][]string) {
+	exact, spellings = map[string]bool{}, map[string][]string{}
+	add := func(p string, folder bool) {
+		if _, seen := exact[p]; !seen {
+			spellings[strings.ToLower(p)] = append(spellings[strings.ToLower(p)], p)
+		}
+		exact[p] = folder
+	}
 	for e := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
 		if len(e) < 3 {
 			continue
 		}
 		p := string(e[2:])
-		exact[p], folded[strings.ToLower(p)] = false, true
+		add(p, false)
 		for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
-			exact[p[:i]], folded[strings.ToLower(p[:i])] = true, true
+			add(p[:i], true)
 		}
 	}
-	return exact, folded
+	return exact, spellings
 }
 
 // treeRun is v and in as a read at tree runs: not Bare, with GIT_DIR at the tree's .git and

@@ -738,10 +738,13 @@ empty), Run reads the top of the tree and each folder below it that is a tracked
 path, as the `git ls-files -v -z` below lists the entries, and writes nothing. A name there that is
 not tracked at its own path, but whose path equals a tracked entry's path, on disk or not, or a
 folder above one, ignoring case, is a `*NotReady`, IgnoreCase, Found its path, and the remove never
-starts: Windows can set one folder case-sensitive below a top that folds case, so no folder speaks
-for another. A folder that folds case cannot hold a name beside its match, so it passes on its own,
-and where the key is the one git sets on such a file system the remove runs. A folder that cannot
-be read is a `*Failed`, and the remove never starts. Nor does a file whose index entry
+starts, unless it is the same file as a tracked spelling of that path (`os.SameFile` on both
+`Lstat`s): a folder that folds case (macOS's and Windows' default, where git sets the key itself)
+keeps a tracked Docs renamed to docs, or README.md renamed to readme.md, as one file under the new
+spelling, which status does not list. That name is the tracked file: it passes, a folder is read as
+its tracked spelling, and a clean tree is removed. Each name is answered on its own: Windows can
+set one folder case-sensitive below a top that folds case, so no folder speaks for another. A
+folder that cannot be read is a `*Failed`, and the remove never starts. Nor does a file whose index entry
 is marked assume-unchanged (a lower-case tag in `git ls-files -v`: `git update-index
 --assume-unchanged`, or every entry of a tree added under `core.ignoreStat=true`) or skip-worktree
 (`S`), changed or not: status skips its file, so git's clean check cannot see past either bit. So
