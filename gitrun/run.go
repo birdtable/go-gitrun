@@ -32,7 +32,10 @@ import (
 // nothing: git reads a racily clean entry's file again through its filter when it writes an
 // index, and no setting turns that off. worktree add is one too where that configuration holds an
 // include.path or includeIf.<condition>.path: its checkout reads the configuration under the new
-// work tree's git dir and branch, which the read's conditions are not judged for. What is written
+// work tree's git dir and branch, which the read's conditions are not judged for. A caller's
+// worktree remove, whose clean check runs status in the tree, has the same read at dir and once
+// more started in the tree it names, when that is a folder, so the tree's own configuration, its
+// config.worktree among it, is read as that status reads it. What is written
 // between a read and the verb is not held. An
 // init whose git dir is already there, and no empty folder, is a *NotReady, InitGitDir, and one whose words name
 // its folder in a way gitrun does not read is ErrUnknownVerb, both before anything starts
@@ -133,8 +136,8 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // argv is every argument of a run of v after git's path: a Transports verb's resets, then v's -c
 // pairs, then the prefix, after them so that no pair sets a key the
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
-// init.defaultBranch for an init handed the home's (homeBranch), an ident verb's identPins, or an
-// untracked verb's untrackedPins, after the verb's own pairs so that they stand over them, then the subcommand,
+// init.defaultBranch for an init handed the home's (homeBranch), an ident verb's identPins, an
+// untracked verb's untrackedPins, or a caller's worktree remove's removePins, after the verb's own pairs so that they stand over them, then the subcommand,
 // --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone, or
 // --no-autostash for merge, and the rest of rest, v's filled arguments.
 //
@@ -182,6 +185,9 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	if v.untracked {
 		branch = untrackedPins()
 	}
+	if removesWorktree(v) {
+		branch = removePins()
+	}
 	switch rest[i] {
 	case "init":
 		after = []string{"--template="}
@@ -216,6 +222,18 @@ func identPins() []string {
 // repository wrote into its index. The prefix's core.fsmonitor=false already holds the monitor off.
 func untrackedPins() []string { return []string{"-c", "core.untrackedCache=false"} }
 
+// removePins is the -c pairs a caller's worktree remove runs with (argv), so that git's clean check
+// lists a tree's untracked files: the status it runs in the tree passes no --untracked-files, so
+// a status.showUntrackedFiles=no in the repository's, the tree's config.worktree or the account's
+// configuration would list none, and git would remove the tree and the files with it; and the
+// untracked cache is off, as untrackedPins holds it, so that status reads each folder, and never
+// answers a folder whose stat data has not moved from a list the index holds, which would leave
+// out a file added since. The pairs reach that status through GIT_CONFIG_PARAMETERS, the command
+// scope, over every file.
+func removePins() []string {
+	return []string{"-c", "status.showUntrackedFiles=normal", "-c", "core.untrackedCache=false"}
+}
+
 // transportResets is the -c pairs a Transports verb's run starts with (argv).
 func transportResets() []string {
 	return []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + os.DevNull}
@@ -241,8 +259,16 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		if err := g.hooksOff(ctx, path, dir, v, in); err != nil {
 			return nil, err
 		}
-		if writesIndex(v) {
-			if err := g.filtersOff(ctx, path, dir, v, in); err != nil {
+		if writesIndex(v) || removesWorktree(v) {
+			if err := g.filtersOff(ctx, path, dir, v, in, false); err != nil {
+				return nil, err
+			}
+		}
+		if removesWorktree(v) {
+			if err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in); err != nil {
+				return nil, err
+			}
+			if err := g.treeBits(ctx, path, args[len(args)-1], v, in); err != nil {
 				return nil, err
 			}
 		}
