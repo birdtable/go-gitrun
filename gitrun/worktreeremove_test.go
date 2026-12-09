@@ -237,3 +237,33 @@ func TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames(t *testing.T) {
 		t.Errorf("worktree remove under a config.worktree fsmonitor: the tree is still there: %v", serr)
 	}
 }
+
+// TestWorktreeRemoveRefusesATreeHoldingASubmodule: a caller's worktree remove of a linked tree
+// holding a populated submodule, whose own configuration defines a clean filter that leaves a mark
+// and exits 1, whose attributes give every path filter=x, and whose file git's clean check would
+// hash again, is git's refusal, an *Exited, before any status runs in the submodule: no mark, and
+// the tree is still there. git 2.56.0's check_clean_worktree runs validate_no_submodules first.
+//
+// What it costs when this fails: a caller's remove runs a program a submodule's configuration
+// names, or deletes a submodule's work with the tree.
+func TestWorktreeRemoveRefusesATreeHoldingASubmodule(t *testing.T) {
+	t.Parallel()
+	sub := gittest.Repo(t, map[string]string{"s.txt": "s\n"}, nil)
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	hostGit(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", "--", sub, "sub")
+	hostGit(t, repo, "commit", "-m", "sub")
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := addedTree(t, g, repo, "wt")
+	hostGit(t, tree, "-c", "protocol.file.allow=always", "submodule", "update", "--init")
+
+	inSub := filepath.Join(tree, "sub")
+	mark := filepath.Join(t.TempDir(), "mark")
+	hostGit(t, inSub, "config", "filter.x.clean", slash(markProgram(t, filepath.Dir(mark), mark, "filter.x.clean")))
+	subGitDir := strings.TrimSpace(hostGit(t, inSub, "rev-parse", "--absolute-git-dir"))
+	writeFile(t, filepath.Join(subGitDir, "info", "attributes"), "* filter=x\n", 0o600)
+	restat(t, filepath.Join(inSub, "s.txt"))
+
+	err := removeTree(t, g, repo, tree, verbRemove())
+	noMark(t, "worktree remove of a tree holding a submodule", mark, err)
+	refusedByGit(t, "worktree remove of a tree holding a submodule", err, "containing submodules", filepath.Join(inSub, "s.txt"))
+}
