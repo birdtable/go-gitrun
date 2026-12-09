@@ -1,0 +1,1 @@
+gitrun	TestBlobToReadsWhatGitPrintsWhole	all	BlobTo of what cat-file --batch prints refuses a blob short of the size its header gives, one without the newline after it, bytes past it, a header of another object, a header line of 96 bytes or more, and a run that exits 1 after the whole blob, each as a *Failed; the blob printed whole with exit 0 is nil.
