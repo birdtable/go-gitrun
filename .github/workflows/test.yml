@@ -26,7 +26,7 @@ jobs:
     with:
       modules: '[".", "tools/gate"]'
       lint-modules: '["."]'
-      race: all
+      race: legs
       # internal/contract compares the tree with its last tag and refuses a shallow clone.
       prepare: .github/ci/prepare.sh
       # The repository's own api gate, in task ci, accepts the breaks api/breaks records; the shared one does not.
