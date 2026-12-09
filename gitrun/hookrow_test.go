@@ -81,12 +81,12 @@ func TestEachSubcommandHasAHookRowOrNone(t *testing.T) {
 	}
 }
 
-// TestAHookOffItsVerbsRowIsNoReasonOn255And256: on git 2.55 and 2.56, a Writes verb whose
+// TestAHookOffItsVerbsRowIsNoReasonOn256: on git 2.56, the only git CI runs, a Writes verb whose
 // configuration names a hook only on events off its row of hookRows runs, after the hook read and
 // the version: worktree move, whose row is empty, with a pre-commit or a pre-receive hook, an empty
 // event before one, hook.jobs beside it or a dotted name; update-ref with a pre-commit hook. It is
 // a *NotReady, HookConfig, after those two reads and nothing more, where any of hookExempt's
-// conditions fails: on 2.54, 2.57 or 3.0; a Writes ls-files, which has no row; an event in another
+// conditions fails: on 2.54, 2.55, 2.57 or 3.0; a Writes ls-files, which has no row; an event in another
 // case or one git does not have; a command with no event, or with an empty one alone; a key of a
 // name that is an event's, in any case; hook.command or hook.event with no name; an event key with
 // no value, before one of pre-commit. update-ref with a hook on reference-transaction, its row, is
@@ -96,7 +96,7 @@ func TestEachSubcommandHasAHookRowOrNone(t *testing.T) {
 // What it costs when this fails: a verb runs where git may fire a hook the configuration names for
 // it, a program of the repository's or the account's choosing; or a verb stays refused where #27's
 // account hooks, commit and push ones, can never fire.
-func TestAHookOffItsVerbsRowIsNoReasonOn255And256(t *testing.T) {
+func TestAHookOffItsVerbsRowIsNoReasonOn256(t *testing.T) {
 	t.Parallel()
 	read := func(s string) []fake.Step { return []fake.Step{fake.OutBytes([]byte(s))} }
 	hook := func(name, event string) string {
@@ -110,7 +110,6 @@ func TestAHookOffItsVerbsRowIsNoReasonOn255And256(t *testing.T) {
 		v                Verb
 		refused          bool
 	}{
-		{"2.55.0, worktree move, pre-commit", "git version 2.55.0\n", hook("p", "pre-commit"), move, false},
 		{"2.56.0, worktree move, pre-commit", "git version 2.56.0\n", hook("p", "pre-commit"), move, false},
 		{"2.56.0 (Apple Git-160), worktree move, pre-receive", "git version 2.56.0 (Apple Git-160)\n", hook("p", "pre-receive"), move, false},
 		{"2.56.1.windows.1, worktree move, pre-commit and pre-receive", "git version 2.56.1.windows.1\n", hook("p", "pre-commit") + hook("q", "pre-receive"), move, false},
@@ -119,6 +118,7 @@ func TestAHookOffItsVerbsRowIsNoReasonOn255And256(t *testing.T) {
 		{"2.56.0, worktree move, a dotted name", "git version 2.56.0\n", hook("a.b", "pre-commit"), move, false},
 		{"2.56.0, update-ref, pre-commit", "git version 2.56.0\n", hook("p", "pre-commit"), ref, false},
 		{"2.54.0, worktree move, pre-commit", "git version 2.54.0\n", hook("p", "pre-commit"), move, true},
+		{"2.55.0, worktree move, pre-commit", "git version 2.55.0\n", hook("p", "pre-commit"), move, true},
 		{"2.57.0, worktree move, pre-commit", "git version 2.57.0\n", hook("p", "pre-commit"), move, true},
 		{"3.0.0, worktree move, pre-commit", "git version 3.0.0\n", hook("p", "pre-commit"), move, true},
 		{"2.56.0, Writes ls-files, no row", "git version 2.56.0\n", hook("p", "pre-commit"), listing, true},
@@ -131,7 +131,7 @@ func TestAHookOffItsVerbsRowIsNoReasonOn255And256(t *testing.T) {
 		{"2.56.0, worktree move, hook.command and hook.event", "git version 2.56.0\n", "hook.command\n/bin/probe\x00hook.event\npre-commit\x00", move, true},
 		{"2.56.0, worktree move, an event with no value, then pre-commit", "git version 2.56.0\n", "hook.p.command\n/bin/probe\x00hook.p.event\x00hook.p.event\npre-commit\x00", move, true},
 		{"2.56.0, update-ref, reference-transaction", "git version 2.56.0\n", hook("p", "reference-transaction"), ref, true},
-		{"2.55.0, update-ref, pre-commit and reference-transaction", "git version 2.55.0\n", hook("p", "pre-commit") + hook("q", "reference-transaction"), ref, true},
+		{"2.56.0, update-ref, pre-commit and reference-transaction", "git version 2.56.0\n", hook("p", "pre-commit") + hook("q", "reference-transaction"), ref, true},
 		{"2.56.0, update-ref, reference-transaction switched off", "git version 2.56.0\n", hook("p", "reference-transaction") + "hook.p.enabled\nfalse\x00", ref, true},
 	} {
 		r := &runs{}
@@ -298,8 +298,8 @@ func eventHooks(t *testing.T, events ...string) (home, mark string) {
 
 // TestAHookOffItsVerbsRowRunsNoProgram: a real git's run of each hookCases verb through gitrun,
 // where the account's configuration names a pre-commit and a pre-receive hook, leaves no mark of
-// either, and runs on git 2.55 and 2.56 (hookExempt) and before 2.54, and is a *NotReady, HookConfig,
-// on 2.54 and past 2.56. Each verb whose row names an event, with a hook on that event in its
+// either, and runs on git 2.56 (hookExempt) and before 2.54, and is a *NotReady, HookConfig,
+// on 2.54, 2.55 and past 2.56. Each verb whose row names an event, with a hook on that event in its
 // place, is a *NotReady, HookConfig, on 2.54 and later, leaves no mark, and never starts.
 // Planted failure: hookExempt answering false (the first), or true (the second).
 //
@@ -313,7 +313,7 @@ func TestAHookOffItsVerbsRowRunsNoProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exempt := found.major == 2 && found.minor >= 55 && found.minor <= 56
+	exempt := found.major == 2 && found.minor == 56
 	for _, c := range hookCases() {
 		t.Run(c.row+" off its row", func(t *testing.T) {
 			t.Parallel()

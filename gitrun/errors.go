@@ -136,7 +136,7 @@ const (
 	// HookConfig is git 2.54 or later, for a Writes verb, in a repository whose configuration or
 	// the account's names a hook of its own (hook.<name>.command or hook.<name>.event), which such
 	// a git runs beside the hooks folder and no pin turns off, or includes a file, read as though
-	// its condition held, that names one or cannot be read. On 2.55 and 2.56 a verb whose hooks are
+	// its condition held, that names one or cannot be read. On 2.56 a verb whose hooks are
 	// all on events its run never fires, as its row of the hook table says, is no HookConfig.
 	HookConfig
 	// InitGitDir is a git dir init would make a repository in that is already there, and is no

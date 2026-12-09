@@ -140,10 +140,10 @@ func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) 
 	return refused
 }
 
-// hookTable is v's row of hookRows (hookRow), and whether hookExempt may read it: only on git 2.55
-// and 2.56, and only where v has a row.
+// hookTable is v's row of hookRows (hookRow), and whether hookExempt may read it: only on git 2.56,
+// and only where v has a row.
 func hookTable(found version, v Verb) ([]string, bool) {
-	if found.major != 2 || found.minor < 55 || found.minor > 56 {
+	if found.major != 2 || found.minor != 56 {
 		return nil, false
 	}
 	return hookRow(v)
@@ -151,9 +151,10 @@ func hookTable(found version, v Verb) ([]string, bool) {
 
 // hookExempt is whether no hook entries name can fire for v on found, where every one of these
 // holds; where any does not, a verb whose configuration names a hook is refused, as on 2.54:
-//   - found is 2.55 or 2.56: 2.55 is the first git with the hook.<event>.enabled switch argv sets
-//     false for every event, a second guard beside the table, and 2.56 the last whose githooks(5)
-//     and hook.adoc the table was read from;
+//   - found is 2.56: the git CI runs, so the only one TestEachHookRowNamesEveryEventItsRunFires
+//     checks the table on, and the last whose githooks(5) and hook.adoc the table was read from;
+//     it reads the hook.<event>.enabled switch argv sets false for every event, a second guard
+//     beside the table. 2.55 reads the switch too, but no CI job runs it, so it is refused;
 //   - v's subcommand, in its form, has a row of hookRows (hookRow);
 //   - each hook.<name>.event value is one of hookEvents(), exactly, and none is on v's row; an empty
 //     one, which empties the name's list in git, is passed over, so the events read are the most

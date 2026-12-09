@@ -94,7 +94,7 @@ type Verb struct {
 	// a folder its own core.hooksPath names, or of the account's runs. On git 2.54 and later, whose
 	// configuration may name a hook of its own (hook.<name>.command and hook.<name>.event), which
 	// no pin turns off, a Writes verb whose configuration names either key is a *NotReady,
-	// HookConfig, and starts nothing; on 2.55 and 2.56 alone, a verb whose hooks are all on events
+	// HookConfig, and starts nothing; on 2.56 alone, a verb whose hooks are all on events
 	// its subcommand's run never fires runs (docs/gitrun.md says which, and the conditions).
 	Writes bool
 	// stream is gitrun's own verb whose stdout goes to Input's writer as git prints it, under a
@@ -239,7 +239,7 @@ func transporting() []string { return []string{"fetch", "clone", "ls-remote"} }
 // keeps off; status's post-index-change, which --no-optional-locks keeps off), never leave out one
 // it fires: TestEachHookRowNamesEveryEventItsRunFires runs each row's verb on the git each system's
 // tests run, with a hook on every event, and fails when an event off its row fires. hooksOff runs
-// a verb whose configuration names a hook only on an event off its row, on 2.55 and 2.56 alone
+// a verb whose configuration names a hook only on an event off its row, on 2.56 alone
 // (hookExempt).
 func hookRows() map[string][]string {
 	const ref, index, checkout = "reference-transaction", "post-index-change", "post-checkout"

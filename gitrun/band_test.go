@@ -146,8 +146,8 @@ func TestABareVerbsBandCheckReadsTheBareRepository(t *testing.T) {
 // configuration's hook.* keys, on every version. One that names any hook.<name>.command or
 // hook.<name>.event, a name or none, of any case, has the version read then: on 2.54 and past 2.56
 // the verb is a *NotReady, HookConfig, with the version found and a fix, and nothing but the read
-// and the version starts, and so it is on 2.55 and 2.56 for a command with no event or an event
-// its row of hookRows names (TestAHookOffItsVerbsRowIsNoReasonOn255And256 has the others); before
+// and the version starts, and so it is on 2.56 for a command with no event or an event
+// its row of hookRows names (TestAHookOffItsVerbsRowIsNoReasonOn256 has the others); before
 // 2.54 it runs. With no hook key, or only other hook keys (enabled,
 // parallel, jobs), it runs with no version read. A verb without Writes reads nothing on any version.
 // Planted failure: hooksOff answering nil.

@@ -300,7 +300,7 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 // the repository's filter stands, and run once its section is removed, the home's filter then the
 // user's own. A remote
 // whose url insteadOf makes ext:: is refused by GIT_ALLOW_PROTOCOL, and a post-checkout hook the
-// configuration names makes each a *NotReady, HookConfig, on 2.54 and past 2.56, and on 2.55 and
+// configuration names makes each a *NotReady, HookConfig, on 2.54, 2.55 and past 2.56, and on
 // 2.56 each whose row of hookRows names post-checkout (clone, worktree add), the others no
 // HookConfig and no mark. merge.autoStash, with a change in
 // the work tree the merge would take and the repository's filter removed, leaves no merge driver's
