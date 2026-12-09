@@ -83,6 +83,13 @@ func verbBlobs() Verb {
 	return Verb{Name: "blob-objects", Args: words("cat-file", "--batch"), Max: maxListing + blobHeader, Objects: true, Stdin: true}
 }
 
+// verbBlobTo prints the one object named on stdin, headed by its name, type and size, streamed to
+// BlobTo's writer (stream) under a cap of the caller's limit and blobRoom past it. It is gitrun's
+// own stream read, so its cap may pass maxListing.
+func verbBlobTo(limit int) Verb {
+	return Verb{Name: "blob-stream", Args: words("cat-file", "--batch"), Max: limit, Objects: true, Stdin: true, own: true, stream: true}
+}
+
 // verbTags lists the tags, each with its object and the object it peels to.
 func verbTags() Verb {
 	return Verb{

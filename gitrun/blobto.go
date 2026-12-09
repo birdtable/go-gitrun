@@ -1,0 +1,164 @@
+package gitrun
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// blobRoom is what a stream read of one object prints past the blob: its header line, at most
+// blobHeader bytes with its newline, and the newline after the blob.
+const blobRoom = blobHeader + 1
+
+// maxBlobTo is the most BlobTo's caller may pass as its limit: the stream cap less blobRoom.
+const maxBlobTo = maxStream - blobRoom
+
+// BlobTo writes to w the content of the blob oid names, a full object name of 40 or 64 lower-case
+// hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to 64 MiB less 97: the
+// object as stored, no filter or textconv run. The oid is never a revision: one that is short,
+// holds anything but those digits (HEAD:path, main~1) or starts with - is an ErrValue and starts
+// nothing, as are a nil w and a limit out of range. git reads the oid on its stdin, never its
+// argv.
+//
+// git's header line comes first, and decides before any byte reaches w: an oid the repository
+// holds no object for is a *Missing; one that names a tree, a commit or a tag is an ErrValue
+// naming its type; a blob past limit is a *Failed matching ErrPastCap, and w is given nothing.
+// Otherwise w is given exactly the blob's bytes, then git's newline after them and its exit 0 are
+// checked: a blob that ends short, or anything git prints past it, is a *Failed, never a whole
+// read. A write to w that fails, or writes short with no error (io.ErrShortWrite), ends the run
+// and is the error, wrapped; w may hold part of the blob then, which the caller discards, as it
+// does on any error.
+//
+// BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. Memory
+// holds up to limit as well, as proc keeps what it hands on (Archive's stream).
+func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit int64) error {
+	id, err := oidValue(oid)
+	if err != nil {
+		return fmt.Errorf("BlobTo reads by a full object name: %w", err)
+	}
+	if w == nil {
+		return fmt.Errorf("%w: BlobTo writes to no writer", errValue)
+	}
+	if limit < 1 || limit > maxBlobTo {
+		return fmt.Errorf("%w: the cap %d is outside 1 to %d", errValue, limit, maxBlobTo)
+	}
+	s, err := g.open(ctx, root, true)
+	if err != nil {
+		return err
+	}
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	b := &blobSink{oid: id.text, w: w, limit: limit, size: -1, stop: stop}
+	_, err = s.run(run, verbBlobTo(int(limit)+blobRoom), Input{Stdin: []byte(id.text + "\n"), out: b})
+	switch {
+	case b.err != nil:
+		return b.err
+	case err != nil:
+		return s.lacking(ctx, "git cat-file failed", err)
+	case b.size < 0 || b.left > 0 || !b.ended:
+		return &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("the blob %s ended short", id.text)}
+	}
+	return nil
+}
+
+// blobSink is BlobTo's writer for git's stdout: it reads cat-file --batch's header line, hands w
+// exactly the blob's bytes, and reads the newline after them. Its first refusal is kept, the run
+// stopped, and every later Write refused, so proc hands it nothing more. proc never calls Write
+// after Run returns, so BlobTo reads its fields then.
+type blobSink struct {
+	oid   string
+	w     io.Writer
+	limit int64
+	stop  context.CancelFunc
+	// head is the header line as read so far, without its newline.
+	head []byte
+	// size is the blob's size, once the header is read, and -1 before; left is what w is still owed.
+	size, left int64
+	// ended is the newline after the blob, read.
+	ended bool
+	err   error
+}
+
+func (b *blobSink) Write(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	if err := b.take(p); err != nil {
+		b.err = err
+		b.stop()
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// take reads p, the next bytes git printed, and hands w the blob's among them.
+func (b *blobSink) take(p []byte) error {
+	odd := func(err error) error { return &Failed{What: "git cat-file printed what it does not print", Err: err} }
+	for len(p) > 0 {
+		switch {
+		case b.size < 0:
+			end := bytes.IndexByte(p, '\n')
+			part := p
+			if end >= 0 {
+				part = p[:end]
+			}
+			if len(b.head)+len(part) >= blobHeader {
+				return odd(fmt.Errorf("the header of %s is not a line of under %d bytes", b.oid, blobHeader))
+			}
+			b.head = append(b.head, part...)
+			if end < 0 {
+				return nil
+			}
+			p = p[end+1:]
+			if err := b.header(); err != nil {
+				return err
+			}
+		case b.left > 0:
+			n := int(min(int64(len(p)), b.left))
+			wrote, err := b.w.Write(p[:n])
+			if err == nil && wrote != n {
+				err = io.ErrShortWrite
+			}
+			if err != nil {
+				return fmt.Errorf("gitrun: writing the blob %s: %w", b.oid, err)
+			}
+			b.left -= int64(n)
+			p = p[n:]
+		case !b.ended:
+			if p[0] != '\n' {
+				return odd(fmt.Errorf("the blob %s is not of the size its line gives", b.oid))
+			}
+			b.ended = true
+			p = p[1:]
+		default:
+			return odd(fmt.Errorf("git printed past the blob %s", b.oid))
+		}
+	}
+	return nil
+}
+
+// header reads the header line: the oid asked for and missing, or the oid, blob and a size up to
+// limit.
+func (b *blobSink) header() error {
+	fields := strings.Split(string(b.head), " ")
+	if len(fields) == 2 && fields[0] == b.oid && fields[1] == "missing" {
+		return &Missing{Rev: b.oid}
+	}
+	if len(fields) != 3 || fields[0] != b.oid {
+		return &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("%q does not head the object %s", clip(string(b.head)), b.oid)}
+	}
+	if fields[1] != "blob" {
+		return fmt.Errorf("%w: the object %s is a %q, not a blob", errValue, b.oid, clip(fields[1]))
+	}
+	size, err := parseSize(fields[2])
+	if err != nil {
+		return &Failed{What: "git cat-file printed what it does not print", Err: err}
+	}
+	if size > b.limit {
+		return &Failed{What: "the blob is past the cap", Err: fmt.Errorf("%w: %s is %d bytes, past %d", errPastCap, b.oid, size, b.limit)}
+	}
+	b.size, b.left = size, size
+	return nil
+}
