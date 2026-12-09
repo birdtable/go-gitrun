@@ -66,11 +66,14 @@ func stepScript(t *testing.T, file, job, step string) string {
 // TestScopeRunsTheJobsForAnyChangeButTheChangelogs runs scope's diff step from test.yml as it is, as
 // Actions runs a bash step (bash --noprofile --norc -eo pipefail), as a pull request's run, with a
 // stand-in git first on PATH that prints each row's names for the diff, ended by a NUL where it is
-// asked for -z and by a newline where not. The step's code output is false only for a change to the
-// changelog alone (CHANGELOG.md and .changes/), and true for anything else: a list of code names past
-// what a pipe holds (a grep -q behind a pipe, under pipefail, killed its writer with SIGPIPE, and that
-// read as no code changed), a code name after the changelog's, a diff of no names and a diff that
-// fails.
+// asked for -z and by a newline where not, or hands the call to the host's git in a repository whose
+// last commit moves a code file under .changes/. The step's code output is false only for a change to
+// the changelog alone (CHANGELOG.md and .changes/), and true for anything else: a list of code names
+// past what a pipe holds (a grep -q behind a pipe, under pipefail, killed its writer with SIGPIPE, and
+// that read as no code changed), a code name after the changelog's, a code file moved under .changes/
+// (git's diff finds renames by default, and --name-only then prints only the new name, under
+// .changes/, so the step passes --no-renames to have the old name printed too), a diff of no names and
+// a diff that fails.
 //
 // What it costs when this fails: a pull request large enough, or a run whose diff fails, skips every
 // job, and its verdict is green with nothing tested.
@@ -88,16 +91,23 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 	for i := range large {
 		large[i] = fmt.Sprintf("gitrun/generated/%s/file_%05d_%s.go", dir, i, pad)
 	}
+	realGit, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
 	changelog := []string{"CHANGELOG.md", ".changes/unreleased/Added-20261209-120000.yaml", ".changes/v0.3.11.md"}
 	for _, c := range []struct {
 		name  string
 		names []string
+		// moved runs the host's git, in a repository whose last commit moves a code file under .changes/.
+		moved bool
 		fails bool
 		code  string
 	}{
 		{name: "the changelog alone", names: changelog, code: "false"},
 		{name: "1 MiB of code names", names: large, code: "true"},
 		{name: "a code name after the changelog's", names: append(slices.Clone(changelog), "gitrun/run.go"), code: "true"},
+		{name: "a code file moved under .changes/", moved: true, code: "true"},
 		{name: "a diff of no names", code: "true"},
 		{name: "a diff that fails", fails: true, code: "true"},
 	} {
@@ -124,9 +134,17 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 			standIn := "#!/bin/sh\n" +
 				"case \" $* \" in *\" diff --name-only \"*\"HEAD^1 HEAD \") ;; *) echo \"stand-in git: not the step's diff: $*\" >&2; exit 2;; esac\n" +
 				": > \"$NAMES_DIR/asked\"\n"
-			if c.fails {
+			// The repository's git reads no configuration but its own: no global or system file.
+			gitEnv := []string{"HOME=" + tmp, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "LC_ALL=C"}
+			runIn := tmp
+			switch {
+			case c.moved:
+				runIn = filepath.Join(tmp, "repo")
+				movedRepo(t, realGit, runIn, gitEnv)
+				standIn += "exec '" + realGit + "' \"$@\"\n"
+			case c.fails:
 				standIn += "echo 'fatal: bad revision' >&2\nexit 128\n"
-			} else {
+			default:
 				standIn += "case \" $* \" in *\" -z \"*) exec cat \"$NAMES_DIR/names.nul\";; esac\n" +
 					"exec cat \"$NAMES_DIR/names.nl\"\n"
 			}
@@ -136,12 +154,11 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 
 			out := filepath.Join(tmp, "output")
 			cmd := exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script)
-			cmd.Dir = tmp
-			cmd.Env = []string{
-				"PATH=" + bin + string(os.PathListSeparator) + "/usr/bin" + string(os.PathListSeparator) + "/bin",
-				"HOME=" + tmp, "TMPDIR=" + tmp, "LC_ALL=C",
-				"EVENT=pull_request", "GITHUB_OUTPUT=" + out, "NAMES_DIR=" + tmp,
-			}
+			cmd.Dir = runIn
+			cmd.Env = append(gitEnv,
+				"PATH="+bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin",
+				"TMPDIR="+tmp, "EVENT=pull_request", "GITHUB_OUTPUT="+out, "NAMES_DIR="+tmp,
+			)
 			var stdout, stderr strings.Builder
 			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			if err := cmd.Run(); err != nil {
@@ -159,4 +176,32 @@ func TestScopeRunsTheJobsForAnyChangeButTheChangelogs(t *testing.T) {
 			}
 		})
 	}
+}
+
+// movedRepo makes a repository at dir with two commits: the first adds gitrun/moved.go, and the second
+// moves it, unchanged, to .changes/moved.go, which git's diff finds as a rename.
+func movedRepo(t *testing.T, git, dir string, env []string) {
+	t.Helper()
+	env = append(slices.Clone(env), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), git, append([]string{"-C", dir}, args...)...)
+		cmd.Env = env
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %s: %v: %s", strings.Join(args, " "), err, out)
+		}
+	}
+	for _, d := range []string{"gitrun", ".changes"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gitrun", "moved.go"), []byte("package gitrun\n\n// Moved is moved under .changes/ by the second commit.\nconst Moved = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("init", "-q")
+	run("add", "gitrun/moved.go")
+	run("commit", "-q", "-m", "add")
+	run("mv", "gitrun/moved.go", ".changes/moved.go")
+	run("commit", "-q", "-m", "move")
 }
