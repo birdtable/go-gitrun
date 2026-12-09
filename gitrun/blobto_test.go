@@ -2,14 +2,17 @@ package gitrun
 
 import (
 	"bytes"
+	"crypto/fips140"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
+	"github.com/birdtable/go-proc/proc"
 	"github.com/birdtable/go-testkit/fake"
 )
 
@@ -272,4 +275,36 @@ func (f *failing) Write(p []byte) (int, error) {
 	}
 	f.n += len(p)
 	return len(p), nil
+}
+
+// TestBlobToRefusesA40DigitNameUnderFIPSOnly: in a helper process, this test run again with
+// GODEBUG=fips140=only so that the mode reaches no other test, BlobTo of a blob's 40-digit name is
+// an error matching errors.ErrUnsupported that names the mode, and no git starts. The helper
+// passes: it does not panic.
+//
+// What it costs when this fails: under FIPS-only mode Go's SHA-1 panics, on a goroutine of go-proc's
+// that the caller cannot recover, so a caller's BlobTo ends its whole process.
+func TestBlobToRefusesA40DigitNameUnderFIPSOnly(t *testing.T) {
+	t.Parallel()
+	const name = "TestBlobToRefusesA40DigitNameUnderFIPSOnly"
+	if fips140.Enforced() {
+		repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+		blob := strings.TrimSuffix(hostGit(t, repo, "rev-parse", "HEAD:a.txt"), "\n")
+		r := &runs{}
+		var buf bytes.Buffer
+		err := newGit(t, gittest.GitPath(t), r).BlobTo(t.Context(), repo, blob, &buf, 1<<10)
+		if !errors.Is(err, errors.ErrUnsupported) || !strings.Contains(err.Error(), "fips140=only") || r.verbs() != nil || buf.Len() != 0 {
+			t.Errorf("BlobTo of a 40-digit name under fips140=only: %v, runs %q, %d bytes, want an error matching errors.ErrUnsupported naming the mode, and no run", err, r.verbs(), buf.Len())
+		}
+		return
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := proc.Cmd{Path: self, Args: []string{"-test.run=^" + name + "$", "-test.count=1", "-test.v"}, Env: append(proc.Bare(), "GODEBUG=fips140=only"), Timeout: 2 * time.Minute, MaxOutput: 1 << 20, Drain: drain}
+	res, err := proc.Run(t.Context(), c)
+	if err != nil || res.Code != 0 || !bytes.Contains(res.Stdout, []byte("--- PASS: "+name)) {
+		t.Errorf("the helper under GODEBUG=fips140=only: exit %d, %v\n%s\n%s", res.Code, err, res.Stdout, res.Stderr)
+	}
 }

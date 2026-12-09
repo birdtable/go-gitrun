@@ -3,9 +3,11 @@ package gitrun
 import (
 	"bytes"
 	"context"
+	"crypto/fips140"
 	"crypto/sha1" //nolint:gosec // G505: computes git's own SHA-1 object id to compare with the id given; as strong as git's naming and no stronger
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -42,6 +44,9 @@ const maxBlobTo = maxStream - blobRoom
 // *Failed then: every byte was written to w, and the call failed. Go's SHA-1 detects no crafted
 // collision, so an object made to collide with oid's passes.
 //
+// Under GODEBUG=fips140=only, which refuses SHA-1, an oid of 40 digits is an error matching
+// errors.ErrUnsupported that names the mode, and starts nothing; one of 64 is read.
+//
 // BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. proc
 // keeps what it hands on and queues what w has not yet taken (Archive's stream), so with a w
 // slower than git, memory holds up to about twice limit.
@@ -49,6 +54,9 @@ func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit i
 	id, err := oidValue(oid)
 	if err != nil {
 		return fmt.Errorf("BlobTo reads by a full object name: %w", err)
+	}
+	if len(id.text) == sha1.Size*2 && fips140.Enforced() {
+		return fmt.Errorf("%w: BlobTo checks a 40-digit name by SHA-1, which GODEBUG=fips140=only refuses", errors.ErrUnsupported)
 	}
 	if w == nil {
 		return fmt.Errorf("%w: BlobTo writes to no writer", errValue)
