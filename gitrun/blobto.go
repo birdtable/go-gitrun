@@ -17,7 +17,8 @@ const maxBlobTo = maxStream - blobRoom
 
 // BlobTo writes to w the content of the blob oid names, a full object name of 40 or 64 lower-case
 // hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to 64 MiB less 97: the
-// object as stored, no filter or textconv run. The oid is never a revision: one that is short,
+// raw blob as stored, no filter or textconv run, so a smudge, clean or process filter the
+// configuration defines in any scope is no refusal, as it is Archive's. The oid is never a revision: one that is short,
 // holds anything but those digits (HEAD:path, main~1) or starts with - is an ErrValue and starts
 // nothing, as are a nil w and a limit out of range. git reads the oid on its stdin, never its
 // argv.
@@ -58,7 +59,7 @@ func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit i
 	case err != nil:
 		return s.lacking(ctx, "git cat-file failed", err)
 	case b.size < 0 || b.left > 0 || !b.ended:
-		return &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("the blob %s ended short", id.text)}
+		return catFileOdd(fmt.Errorf("the blob %s ended short", id.text))
 	}
 	return nil
 }
@@ -95,48 +96,60 @@ func (b *blobSink) Write(p []byte) (int, error) {
 
 // take reads p, the next bytes git printed, and hands w the blob's among them.
 func (b *blobSink) take(p []byte) error {
-	odd := func(err error) error { return &Failed{What: "git cat-file printed what it does not print", Err: err} }
 	for len(p) > 0 {
+		var err error
 		switch {
 		case b.size < 0:
-			end := bytes.IndexByte(p, '\n')
-			part := p
-			if end >= 0 {
-				part = p[:end]
-			}
-			if len(b.head)+len(part) >= blobHeader {
-				return odd(fmt.Errorf("the header of %s is not a line of under %d bytes", b.oid, blobHeader))
-			}
-			b.head = append(b.head, part...)
-			if end < 0 {
-				return nil
-			}
-			p = p[end+1:]
-			if err := b.header(); err != nil {
-				return err
-			}
+			p, err = b.line(p)
 		case b.left > 0:
-			n := int(min(int64(len(p)), b.left))
-			wrote, err := b.w.Write(p[:n])
-			if err == nil && wrote != n {
-				err = io.ErrShortWrite
-			}
-			if err != nil {
-				return fmt.Errorf("gitrun: writing the blob %s: %w", b.oid, err)
-			}
-			b.left -= int64(n)
-			p = p[n:]
+			p, err = b.blob(p)
 		case !b.ended:
 			if p[0] != '\n' {
-				return odd(fmt.Errorf("the blob %s is not of the size its line gives", b.oid))
+				return catFileOdd(fmt.Errorf("the blob %s is not of the size its line gives", b.oid))
 			}
 			b.ended = true
 			p = p[1:]
 		default:
-			return odd(fmt.Errorf("git printed past the blob %s", b.oid))
+			return catFileOdd(fmt.Errorf("git printed past the blob %s", b.oid))
+		}
+		if err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// line adds p's bytes up to a newline to the header line and, at the newline, reads the header;
+// it is what of p follows the newline.
+func (b *blobSink) line(p []byte) ([]byte, error) {
+	part, rest, found := bytes.Cut(p, []byte{'\n'})
+	if len(b.head)+len(part) >= blobHeader {
+		return nil, catFileOdd(fmt.Errorf("the header of %s is not a line of under %d bytes", b.oid, blobHeader))
+	}
+	b.head = append(b.head, part...)
+	if !found {
+		return nil, nil
+	}
+	return rest, b.header()
+}
+
+// blob hands w the bytes of p it is still owed, and is the rest of p.
+func (b *blobSink) blob(p []byte) ([]byte, error) {
+	n := int(min(int64(len(p)), b.left))
+	wrote, err := b.w.Write(p[:n])
+	if err == nil && wrote != n {
+		err = io.ErrShortWrite
+	}
+	if err != nil {
+		return nil, fmt.Errorf("gitrun: writing the blob %s: %w", b.oid, err)
+	}
+	b.left -= int64(n)
+	return p[n:], nil
+}
+
+// catFileOdd is the *Failed for output cat-file --batch does not print.
+func catFileOdd(err error) error {
+	return &Failed{What: "git cat-file printed what it does not print", Err: err}
 }
 
 // header reads the header line: the oid asked for and missing, or the oid, blob and a size up to
@@ -147,14 +160,14 @@ func (b *blobSink) header() error {
 		return &Missing{Rev: b.oid}
 	}
 	if len(fields) != 3 || fields[0] != b.oid {
-		return &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("%q does not head the object %s", clip(string(b.head)), b.oid)}
+		return catFileOdd(fmt.Errorf("%q does not head the object %s", clip(string(b.head)), b.oid))
 	}
 	if fields[1] != "blob" {
 		return fmt.Errorf("%w: the object %s is a %q, not a blob", errValue, b.oid, clip(fields[1]))
 	}
 	size, err := parseSize(fields[2])
 	if err != nil {
-		return &Failed{What: "git cat-file printed what it does not print", Err: err}
+		return catFileOdd(err)
 	}
 	if size > b.limit {
 		return &Failed{What: "the blob is past the cap", Err: fmt.Errorf("%w: %s is %d bytes, past %d", errPastCap, b.oid, size, b.limit)}

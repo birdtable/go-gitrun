@@ -174,6 +174,34 @@ func TestBlobToReadsWhatGitPrintsWhole(t *testing.T) {
 	}
 }
 
+// TestBlobToRunsNoFilterTheRepositoryDefines: in a repository whose local configuration sets
+// filter.x.smudge, or filter.x.process, to a program that leaves a mark and exits 1, and whose
+// .gitattributes gives the blob's path filter=x, BlobTo of that blob writes its bytes as stored and
+// answers nil, and the program leaves no mark: cat-file --batch without --filters runs no filter,
+// so a filter defined in any scope is no refusal of BlobTo's, as it is of Archive's.
+//
+// What it costs when this fails: hatch's read of a blob refuses on every Mac whose system
+// configuration sets git-lfs's filter.lfs.smudge, GitHub's macOS runners among them, or a
+// repository's own program runs on a blob read.
+func TestBlobToRunsNoFilterTheRepositoryDefines(t *testing.T) {
+	t.Parallel()
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	for _, key := range []string{"smudge", "process"} {
+		t.Run("a local "+key+" filter", func(t *testing.T) {
+			t.Parallel()
+			repo, prog, mark := attributed(t, "a.txt filter=x\n")
+			appendConfig(t, repo, "[filter \"x\"]\n\t"+key+" = "+slash(prog)+"\n")
+			oid := strings.TrimSuffix(hostGit(t, repo, "rev-parse", "HEAD:a.txt"), "\n")
+			var buf bytes.Buffer
+			err := g.BlobTo(t.Context(), repo, oid, &buf, 64)
+			noMark(t, "BlobTo, a local "+key+" filter", mark, err)
+			if err != nil || buf.String() != "a\n" {
+				t.Errorf("BlobTo, a local %s filter on the blob: %v, %q, want nil and the bytes as stored, %q", key, err, buf.String(), "a\n")
+			}
+		})
+	}
+}
+
 // counted is a writer that counts its calls and the bytes it was given.
 type counted struct{ calls, n int }
 
