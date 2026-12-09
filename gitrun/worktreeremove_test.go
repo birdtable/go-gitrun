@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -300,4 +301,68 @@ func TestWorktreeRemoveRefusesAnUntrackedFileWhateverShowUntrackedFilesSays(t *t
 		err := removeTree(t, g, repo, tree, verbRemove())
 		refusedByGit(t, "worktree remove under status.showUntrackedFiles=no in "+scope, err, "contains modified or untracked files", tree)
 	}
+}
+
+// TestWorktreeRemoveRefusesAnEntryThatHidesAChange: a caller's worktree remove of a linked tree
+// whose changed a.txt git's clean check would not see is a *NotReady, HiddenEntry, Found a.txt,
+// git's remove never runs, and the tree stays: under core.ignoreStat=true when the tree was added,
+// which marks every entry assume-unchanged; with a.txt marked assume-unchanged by hand; and with
+// a.txt marked skip-worktree by hand, its file present. A sparse tree, whose skip-worktree entries'
+// files are absent, is removed.
+//
+// What it costs when this fails: git's status skips each such file, so the remove answers nil and
+// deletes the change with the tree, and no commit holds it.
+func TestWorktreeRemoveRefusesAnEntryThatHidesAChange(t *testing.T) {
+	t.Parallel()
+	refused := func(t *testing.T, what string, set func(repo, tree string), before func(repo string)) {
+		t.Helper()
+		repo := gittest.Repo(t, map[string]string{"a.txt": "a\n", "b.txt": "b\n"}, nil)
+		if before != nil {
+			before(repo)
+		}
+		r := &runs{}
+		g := newGit(t, gittest.GitPath(t), r)
+		tree := addedTree(t, g, repo, "wt")
+		if set != nil {
+			set(repo, tree)
+		}
+		writeFile(t, filepath.Join(tree, "a.txt"), "changed\n", 0o600)
+		err := removeTree(t, g, repo, tree, verbRemove())
+		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != HiddenEntry || nr.Found != "a.txt" {
+			t.Errorf("worktree remove %s: %v, want a *NotReady, HiddenEntry, Found a.txt", what, err)
+		}
+		if slices.Contains(r.verbs(), "remove") {
+			t.Errorf("worktree remove %s: git's remove ran: %q", what, r.verbs())
+		}
+		if _, serr := os.Stat(filepath.Join(tree, "a.txt")); serr != nil {
+			t.Errorf("worktree remove %s: the tree is gone: %v", what, serr)
+		}
+	}
+	t.Run("core.ignoreStat=true at the add", func(t *testing.T) {
+		t.Parallel()
+		refused(t, "under core.ignoreStat=true at the add", nil, func(repo string) { hostGit(t, repo, "config", "core.ignoreStat", "true") })
+	})
+	t.Run("assume-unchanged by hand", func(t *testing.T) {
+		t.Parallel()
+		refused(t, "with a.txt assume-unchanged", func(_, tree string) { hostGit(t, tree, "update-index", "--assume-unchanged", "a.txt") }, nil)
+	})
+	t.Run("skip-worktree by hand, the file present", func(t *testing.T) {
+		t.Parallel()
+		refused(t, "with a.txt skip-worktree and present", func(_, tree string) { hostGit(t, tree, "update-index", "--skip-worktree", "a.txt") }, nil)
+	})
+	t.Run("a sparse tree, its skip-worktree files absent", func(t *testing.T) {
+		t.Parallel()
+		repo := gittest.Repo(t, map[string]string{"a.txt": "a\n", "keep/k.txt": "k\n", "gone/g.txt": "g\n"}, nil)
+		g := newGit(t, gittest.GitPath(t), &runs{})
+		tree := addedTree(t, g, repo, "wt")
+		hostGit(t, tree, "sparse-checkout", "set", "keep")
+		if _, err := os.Stat(filepath.Join(tree, "gone", "g.txt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("sparse-checkout left gone/g.txt: %v", err)
+		}
+		if got := hostGit(t, tree, "ls-files", "-v", "--", "gone/g.txt"); got != "S gone/g.txt\n" {
+			t.Fatalf("ls-files -v of gone/g.txt: %q, want it skip-worktree, so this proves nothing", got)
+		}
+		err := removeTree(t, g, repo, tree, verbRemove())
+		removed(t, g, "worktree remove of a sparse tree", err, repo, tree)
+	})
 }

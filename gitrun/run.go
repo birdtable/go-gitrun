@@ -263,6 +263,9 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 			if err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in); err != nil {
 				return nil, err
 			}
+			if err := g.treeBits(ctx, path, args[len(args)-1], v, in); err != nil {
+				return nil, err
+			}
 		}
 	}
 	wait := g.wait

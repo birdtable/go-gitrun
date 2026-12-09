@@ -399,14 +399,14 @@ func failed(err error) bool {
 func TestNotReadyAndFailedSayWhatAndHow(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
-	for r := TooOld; r <= OutsideWorkTree; r++ {
+	for r := TooOld; r <= HiddenEntry; r++ {
 		e := &NotReady{Reason: r, Found: "2.30.0", Missing: "user.name"}
 		if e.Error() == "" || e.Fix() == "" || seen[e.Error()] || seen[e.Fix()] {
 			t.Errorf("reason %d: %q, fix %q, one empty or another reason's", r, e.Error(), e.Fix())
 		}
 		seen[e.Error()], seen[e.Fix()] = true, true
 	}
-	if e := (&NotReady{Reason: OutsideWorkTree + 1}); e.Fix() != "" || !strings.Contains(e.Error(), "reason 15") {
+	if e := (&NotReady{Reason: HiddenEntry + 1}); e.Fix() != "" || !strings.Contains(e.Error(), "reason 16") {
 		t.Errorf("an unknown reason: %q, fix %q", e.Error(), e.Fix())
 	}
 	cause := errors.New("cause")

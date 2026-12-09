@@ -176,12 +176,16 @@ const (
 	// repository: a core.worktree in its configuration names another folder, or the root is inside
 	// a git dir, so git would list another folder's files, or none, for it.
 	OutsideWorkTree
+	// HiddenEntry is an entry of the index of the tree a caller's worktree remove names that hides
+	// a change from git's clean check: one marked assume-unchanged, as core.ignoreStat=true marks
+	// every entry when a tree is added, or one marked skip-worktree whose file is in the tree. git's
+	// status skips such a file, so a change to it would not keep the tree.
+	HiddenEntry
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
-// for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir and
-// Submodule, and the key found, for
-// FilterConfig and MergeDriverConfig; Missing is the configuration missing, for NoIdentity.
+// for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir,
+// Submodule and HiddenEntry, and the key found, for FilterConfig and MergeDriverConfig; Missing is the configuration missing, for NoIdentity.
 type NotReady struct {
 	Reason  Reason
 	Found   string
@@ -221,6 +225,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
 	case OutsideWorkTree:
 		return "the folder is not in the work tree git reports for its repository, so git would list another folder's files"
+	case HiddenEntry:
+		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -259,6 +265,8 @@ func (e *NotReady) Fix() string {
 		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
 	case OutsideWorkTree:
 		return "git config --show-origin --get core.worktree, and unset it, or run in the folder it names"
+	case HiddenEntry:
+		return "git ls-files -v in the tree, then git update-index --no-assume-unchanged or --no-skip-worktree for each entry with a lower-case or S tag, and git config --unset core.ignoreStat"
 	}
 	return ""
 }

@@ -3,6 +3,7 @@ package gitrun
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -53,19 +54,101 @@ func removesWorktree(v Verb) bool {
 // NoRepository. A tree that is no folder, or holds no .git, is not read: git runs no status there.
 // What is written between this read and the verb is not held.
 func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) error {
-	if fi, err := os.Stat(tree); err != nil || !fi.IsDir() {
+	at, child, ok := treeRun(tree, v, in)
+	if !ok {
 		return nil
+	}
+	return g.filtersOff(ctx, path, tree, at, child, true)
+}
+
+// treeRun is v and in as a read at tree runs: not Bare, with GIT_DIR at the tree's .git and
+// GIT_WORK_TREE at the tree, as git's clean check starts its status there. ok is false for a tree
+// that is no folder or holds no .git, where git runs no status.
+func treeRun(tree string, v Verb, in Input) (at Verb, child Input, ok bool) {
+	if fi, err := os.Stat(tree); err != nil || !fi.IsDir() {
+		return Verb{}, Input{}, false
 	}
 	dotGit := filepath.Join(tree, ".git")
 	if _, err := os.Lstat(dotGit); err != nil {
+		return Verb{}, Input{}, false
+	}
+	at, child = v, in
+	at.Bare = false
+	child.Env = append(slices.Clone(in.Env), "GIT_DIR="+dotGit, "GIT_WORK_TREE="+tree)
+	return at, child, true
+}
+
+// treeBits is nil when no entry of the index at tree, the folder a caller's worktree remove names,
+// hides a change from git's clean check; otherwise a *NotReady, HiddenEntry, Found the first such
+// entry's path. git's status skips the file of an entry marked assume-unchanged, which
+// core.ignoreStat=true marks every entry when a tree is added, and of an entry marked
+// skip-worktree, so a change to it is no change to the check, and the tree is removed with it. It
+// reads ls-files -v -z run as treeRun runs it: an entry whose tag is lower case (assume-unchanged)
+// is one; an S entry (skip-worktree) is one when its file is in the tree, and not when it is
+// absent, as a sparse checkout leaves it, with nothing to lose. A tree treeRun does not read is not
+// read. What is written between this read and the verb is not held.
+func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input) error {
+	at, child, ok := treeRun(tree, v, in)
+	if !ok {
 		return nil
 	}
-	at := v
-	at.Bare = false
-	child := in
-	child.Env = append(slices.Clone(in.Env), "GIT_DIR="+dotGit, "GIT_WORK_TREE="+tree)
-	return g.filtersOff(ctx, path, tree, at, child, true)
+	read := verbIndexBits()
+	read.Bare, read.NoAccount, read.NoHome = at.Bare, at.NoAccount, at.NoHome
+	rest, err := fill(read, nil)
+	if err != nil {
+		return err
+	}
+	out, err := g.start(ctx, path, tree, read, Input{Home: child.Home, Env: child.Env}, argv(read, Input{}, rest, false))
+	if err != nil {
+		return answer("git ls-files -v could not read the tree's index", err)
+	}
+	found, err := hiddenEntry(out, func(p string) bool {
+		_, err := os.Lstat(filepath.Join(tree, filepath.FromSlash(p)))
+		return err == nil
+	})
+	if err != nil {
+		return &Failed{What: "git ls-files -v printed what it does not print", Err: err}
+	}
+	if found != "" {
+		return &NotReady{Reason: HiddenEntry, Found: found}
+	}
+	return nil
 }
+
+// verbIndexBits is git ls-files -v listing the index's entries, each with its tag, NUL-ended:
+// ls-files without --modified, on the read list, reading no file of the tree. Objects, since with a
+// sparse index ls-files reads a tree to list each entry.
+func verbIndexBits() Verb {
+	return Verb{Name: "index-bits", Args: words("ls-files", "-v", "-z"), Max: maxListing, Objects: true}
+}
+
+// hiddenEntry is the path of the first entry in out, what ls-files -v -z prints, whose tag is a
+// lower-case letter, or is S with present(path) true; "" when there is none. Each entry is a tag
+// letter, a space and a path, ended by NUL; anything else is an error.
+func hiddenEntry(out []byte, present func(string) bool) (string, error) {
+	for len(out) > 0 {
+		end := bytes.IndexByte(out, 0)
+		if end < 0 {
+			return "", fmt.Errorf("an entry not ended by NUL: %q", clip(string(out)))
+		}
+		entry := out[:end]
+		out = out[end+1:]
+		if len(entry) < 3 || entry[1] != ' ' || !isASCIILetter(entry[0]) {
+			return "", fmt.Errorf("%q is no tag and path", clip(string(entry)))
+		}
+		p := string(entry[2:])
+		switch tag := entry[0]; {
+		case tag >= 'a' && tag <= 'z':
+			return p, nil
+		case tag == 'S' && present(p):
+			return p, nil
+		}
+	}
+	return "", nil
+}
+
+// isASCIILetter is whether b is an ASCII letter.
+func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
 
 // filtersOff is nil when the repository's own configuration (local or worktree scope), read
 // every time as v's run reads it (its Bare, home and account), defines no clean, smudge or process
