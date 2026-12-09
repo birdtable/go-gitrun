@@ -131,14 +131,13 @@ tasks:
   # is red. go list loads a testdata folder only when it is named, so the folders are the ones the
   # want lines are in. Then depguard alone lints the module on linux and windows with the tags the
   # lint task builds without, live and race, so a file built only with one of them is held to its
-  # row too. Its timeout is 20m: on a cold release runner golangci-lint loads the module three times
-  # beside the race tests. 5m was too short there, and on windows-latest 10m was too: layers took
-  # 9m37s in v0.3.11's release tier and ran out of 10m in v0.3.12's.
+  # row too. Its timeout is 10m: on a cold release runner golangci-lint loads the module three times
+  # beside the race tests, and 5m was too short there.
   layers:
     desc: depguard's layer rows go red on each planted import, naming the rule, and hold the files behind the live and race tags
     cmds:
       - cmd: '{{.GATE}} layers'
-        timeout: 20m
+        timeout: 10m
 
   # test is judged by hatch tests: a failure, no test run, or any test skipped is red, the
   # skipped named. It holds the stream, prints it on a red and drops it on a green, and kills the
