@@ -27,8 +27,9 @@ permissions:
   contents: read
 
 jobs:
-  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) runs no other job, and verdict passes it:
-  # text can't break a build, and the release tier proves the tagged tree on every system. Anything else runs every job.
+  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) and images outside testdata/ runs no other
+  # job, and verdict passes it: neither can break a build, and the release tier proves the tagged tree on every system.
+  # Anything else runs every job.
   scope:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -57,13 +58,20 @@ jobs:
             # grep -q leaves at its first match dies of SIGPIPE once the list outgrows the pipe (64 KiB), and that
             # status read as no code changed, so a large pull request ran no job. Only grep's no match, exit 1,
             # sets code false; a failed or empty diff and a grep error leave it true
-            # (tools/gate's TestScopeRunsTheJobsForAnyChangeButTheChangelogs).
+            # (tools/gate's TestScopeRunsTheJobsForAnyChangeButTheChangelogsAndImages).
+            # An image (.svg, .png, .jpg, .jpeg, .gif, .webp) is read by no test, lint or check, unless it is
+            # under a testdata/ folder: so when every name is the changelog's or an image's, a second grep
+            # looks for a testdata/ folder in the list, and only its no match sets code false.
             list=$(mktemp)
             if git diff --name-only --no-renames -z HEAD^1 HEAD > "$list" && [ -s "$list" ]; then
               found=0
-              grep -qzvE '^(CHANGELOG\.md|\.changes/.+)$' "$list" || found=$?
+              grep -qzvE '^(CHANGELOG\.md|\.changes/.+|.+\.(svg|png|jpe?g|gif|webp))$' "$list" || found=$?
               if [ "$found" -eq 1 ]; then
-                code=false
+                found=0
+                grep -qzE '(^|/)testdata/' "$list" || found=$?
+                if [ "$found" -eq 1 ]; then
+                  code=false
+                fi
               fi
             fi
             files=$(tr '\0' '\n' < "$list")
@@ -358,7 +366,7 @@ jobs:
           if [ "$RED" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi
 
   # The one check of this workflow that main's rules require, beside public-text. Red unless every job is green, or
-  # unless the pull request changes only the changelog and scope skipped the rest.
+  # unless the pull request changes only the changelog and images and scope skipped the rest.
   verdict:
     if: ${{ always() }}
     needs: [scope, test, govulncheck, checks, gragas]
@@ -374,7 +382,7 @@ jobs:
           CODE: ${{ needs.scope.outputs.code }}
         run: |
           if [ "$CODE" = false ] && [ "$SCOPE" = success ]; then
-            echo "only the changelog changed: no other job ran"; exit 0
+            echo "only the changelog and images changed: no other job ran"; exit 0
           fi
           echo "results: $RESULTS"
           for r in $RESULTS; do
