@@ -406,7 +406,7 @@ func TestWorktreeRemoveRefusesAFileTheUntrackedCacheWouldHide(t *testing.T) {
 
 // keepsCase is whether the file system at dir keeps case apart: a file written there under a
 // lower-case name is not found under its upper-case one. The test reads it itself, apart from
-// gitrun's own probe, so the probe's answer is held against the file system's.
+// gitrun's own check, so the check's answer is held against the file system's.
 func keepsCase(t *testing.T, dir string) bool {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "case-probe"), "p\n", 0o600)
@@ -420,8 +420,8 @@ func keepsCase(t *testing.T, dir string) bool {
 // TestWorktreeRemoveRefusesIgnoreCaseWhereTheFileSystemKeepsCase: a caller's worktree remove of a
 // linked tree whose configuration sets core.ignoreCase=true, on a file system that keeps case
 // apart (Linux's), with a.txt tracked and an untracked A.TXT beside it, which git's status there
-// takes as a.txt and does not list, is a *NotReady, IgnoreCase; git's remove never runs, and A.TXT
-// stays. On a file system that folds case (macOS's and Windows' default), where the key is the one
+// takes as a.txt and does not list, is a *NotReady, IgnoreCase, Found A.TXT; git's remove never
+// runs, and A.TXT stays. On a file system that folds case (macOS's and Windows' default), where the key is the one
 // git sets itself, a caller's remove of the clean tree under it removes the tree, as before.
 //
 // What it costs when this fails: a repository made on macOS or Windows and copied to Linux carries
@@ -444,13 +444,56 @@ func TestWorktreeRemoveRefusesIgnoreCaseWhereTheFileSystemKeepsCase(t *testing.T
 		t.Fatalf("git status in the tree printed %q, want nothing, so this proves nothing", got)
 	}
 	err := removeTree(t, g, repo, tree, verbRemove())
-	if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != IgnoreCase {
-		t.Errorf("worktree remove under core.ignoreCase=true with an untracked A.TXT beside a.txt: %v, want a *NotReady, IgnoreCase", err)
+	if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != IgnoreCase || nr.Found != "A.TXT" {
+		t.Errorf("worktree remove under core.ignoreCase=true with an untracked A.TXT beside a.txt: %v, want a *NotReady, IgnoreCase, Found A.TXT", err)
 	}
 	if slices.Contains(r.verbs(), "remove") {
 		t.Errorf("worktree remove under core.ignoreCase=true: git's remove ran: %q", r.verbs())
 	}
 	if _, serr := os.Stat(filepath.Join(tree, "A.TXT")); serr != nil {
 		t.Errorf("worktree remove under core.ignoreCase=true: A.TXT is gone: %v", serr)
+	}
+}
+
+// TestWorktreeRemoveRefusesIgnoreCaseInAFolderBelowTheTop: under core.ignoreCase=true, a folder
+// below the tree's top that keeps case apart, with d/a.txt tracked and an untracked d/A.TXT beside
+// it, which git's status takes as d/a.txt and does not list, refuses a caller's worktree remove:
+// a *NotReady, IgnoreCase, Found d/A.TXT; git's remove never runs, and d/A.TXT stays. On Windows d
+// is set case-sensitive (fsutil file setCaseSensitiveInfo) below a top that folds case; on Linux
+// every folder keeps case apart; where d folds case (macOS), it cannot hold both names, and the
+// clean tree under the key is removed.
+//
+// What it costs when this fails: on Windows, a check of the top folder alone finds it folds case
+// and passes a tree whose case-sensitive folder holds a file no commit holds, and the remove
+// deletes it.
+func TestWorktreeRemoveRefusesIgnoreCaseInAFolderBelowTheTop(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"top.txt": "t\n", "d/a.txt": "a\n"}, nil)
+	r := &runs{}
+	g := newGit(t, gittest.GitPath(t), r)
+	tree := addedTree(t, g, repo, "wt")
+	hostGit(t, tree, "config", "core.ignoreCase", "true")
+	d := filepath.Join(tree, "d")
+	caseSensitive(t, d)
+	if _, err := os.Lstat(filepath.Join(d, "A.TXT")); err == nil {
+		err := removeTree(t, g, repo, tree, verbRemove())
+		removed(t, g, "worktree remove under core.ignoreCase=true where d folds case", err, repo, tree)
+		return
+	} else if !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(d, "A.TXT"), "untracked\n", 0o600)
+	if got := hostGit(t, tree, "status", "--porcelain", "--untracked-files=normal"); got != "" {
+		t.Fatalf("git status in the tree printed %q, want nothing, so this proves nothing", got)
+	}
+	err := removeTree(t, g, repo, tree, verbRemove())
+	if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != IgnoreCase || nr.Found != "d/A.TXT" {
+		t.Errorf("worktree remove under core.ignoreCase=true with an untracked d/A.TXT beside d/a.txt: %v, want a *NotReady, IgnoreCase, Found d/A.TXT", err)
+	}
+	if slices.Contains(r.verbs(), "remove") {
+		t.Errorf("worktree remove under core.ignoreCase=true, d/A.TXT: git's remove ran: %q", r.verbs())
+	}
+	if _, serr := os.Stat(filepath.Join(d, "A.TXT")); serr != nil {
+		t.Errorf("worktree remove under core.ignoreCase=true: d/A.TXT is gone: %v", serr)
 	}
 }

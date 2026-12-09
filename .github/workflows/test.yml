@@ -115,7 +115,8 @@ jobs:
           echo "GO_TEST_RACE=${race:-off}" >> "$GITHUB_ENV"
           go test -json $race -shuffle=on -count=1 ./... > "$RUNNER_TEMP/go-test.json"
       # Counts the passed, failed and skipped tests into the log and the job summary, with the git
-      # the tests ran (the hook table's probe test reads that git's events), prints each
+      # the tests ran (the hook table's probe test reads that git's events) and the events each of
+      # that test's rows fired, on a pass too, so the log shows the probe's hooks ran; prints each
       # failed or skipped test's own output, and is red on any failure and on any skip: a test that
       # skips on a runner proves nothing there. No test is left out by -skip: no test of this module
       # runs the repo's own tooling, which lives in tools/gate, a module of its own.
@@ -133,6 +134,7 @@ jobs:
             | ($e | map(select(.Action == "fail" or .Action == "skip") | .Package + " " + .Test)) as $bad
             | $e[] | select(.Action == "output") | select((.Package + " " + .Test) as $k | any($bad[]; . == $k)) | .Output' "$events" | tr -d '\r'
           jq -R -n -r '[inputs | fromjson? | select(.Test == null and .Action == "fail")] | .[] | "FAIL " + .Package' "$events" | tr -d '\r'
+          jq -R -n -r '[inputs | fromjson? | select(.Action == "output" and ((.Test // "") | startswith("TestEachHookRowNamesEveryEventItsRunFires/")) and (.Output | contains(" fired ")))] | .[].Output | sub("^ +"; "") | rtrimstr("\n")' "$events" | tr -d '\r' | tee -a "$GITHUB_STEP_SUMMARY"
           line="tests: $passed passed, $failed failed, $skipped skipped (race $GO_TEST_RACE; $(git --version | tr -d '\r'))"
           echo "$line"
           echo "$line" >> "$GITHUB_STEP_SUMMARY"

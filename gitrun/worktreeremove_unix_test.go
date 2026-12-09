@@ -12,6 +12,10 @@ import (
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
 )
 
+// caseSensitive leaves dir as it is: on Linux every folder keeps case apart, and on macOS the
+// test reads that dir folds case.
+func caseSensitive(*testing.T, string) {}
+
 // TestWorktreeRemoveReadsAnotherOwnersTreeAsGitsStatusDoes: with extensions.worktreeConfig on and
 // the repository's info/attributes giving every path filter=x, a caller's worktree remove of a
 // linked tree that git judges another account's (GIT_TEST_ASSUME_DIFFERENT_OWNER=1 for every git

@@ -354,7 +354,11 @@ func TestAHookOffItsVerbsRowRunsNoProgram(t *testing.T) {
 // argv and environment but for the hook.<event>.enabled pins, where the account's configuration
 // names a hook for every event of hookEvents(), succeeds and fires no event off its row of hookRows,
 // on the git each system's tests run, and before 2.54, which runs no hook a configuration names,
-// fires none; the events that fired are logged. Planted failure: clone's row without post-checkout.
+// fires none. On 2.54 and later update-ref's run must fire reference-transaction and clone's
+// post-checkout, so a run where the probe's programs leave no mark fails rather than passing with
+// the table unchecked; the events that fired are logged, and test.yml prints them on a pass too.
+// Planted failure: clone's row without post-checkout; and, apart, the probe's programs writing
+// no mark.
 //
 // What it costs when this fails: a row leaves out an event its verb fires on this git, and
 // hookExempt runs the verb where a hook the configuration names for that event fires, but for the
@@ -402,6 +406,9 @@ func TestEachHookRowNamesEveryEventItsRunFires(t *testing.T) {
 			row := hookRows()[c.row]
 			if !found.atLeast(2, 54) {
 				row = nil
+			}
+			if must := map[string]string{"update-ref": "reference-transaction", "clone": "post-checkout"}[c.row]; must != "" && row != nil && !slices.Contains(fired, must) {
+				t.Errorf("%s on git %s fired %q, want %s among them: the probe's hooks left no mark", c.row, found.text, fired, must)
 			}
 			for _, e := range fired {
 				if !slices.Contains(row, e) {
