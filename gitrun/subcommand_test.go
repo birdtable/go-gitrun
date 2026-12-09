@@ -22,7 +22,8 @@ import (
 // --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, whole, cut
 // short, negated, with = or in a cluster of one -; fetch with --recurse-submodules or
 // --recurse-submodules-default, and read-tree with --recurse-submodules, whole, cut short, negated or
-// with =; ls-remote with --upload-pack or --exec; merge
+// with =; status with --ignore-submodules but as =all, whole, cut short, negated, with no value or
+// at a slot; ls-remote with --upload-pack or --exec; merge
 // without --ff-only first, or with --no-ff, -s, -X, --autostash, --abort, --quit or --continue;
 // worktree but add, move or remove -- <Path>, RemoveWorktree's own Args among them, remove with
 // --force or -f anywhere, a second word or no --, or on Input.Index, or a path out of a Path slot
@@ -35,13 +36,16 @@ import (
 // off; stash the same, Snapshot's own Args among them, and in gitrun's own a -c pair off; diff
 // the same, WorkDiffers' own Args among them, and in gitrun's own a word off; archive the same,
 // --remote among them, Archive's own Args among them, and in gitrun's own a word off or added;
-// Transports on cat-file. Each form runs, fetch and read-tree with no recursion option among them.
+// Transports on cat-file. Each form runs, fetch and read-tree with no recursion option among them,
+// status with no --ignore-submodules and as Status's own Args, with --ignore-submodules=all.
 //
 // What it costs when this fails: clone -u or ls-remote --upload-pack runs a program of the
 // caller's verb's choosing for the remote's end; clone -c sets a hook or a filter in the repository
 // it makes before its checkout; clone --recurse-submodules clones and checks out what a remote's
 // .gitmodules names; fetch or read-tree --recurse-submodules runs git in each submodule, whose
-// own configuration names a hook no read before the verb sees; merge without --ff-only, or with a strategy, merges content through the
+// own configuration names a hook no read before the verb sees; status with --ignore-submodules
+// but as =all, after gitrun's pin, runs git status in each populated submodule, whose own
+// configuration's clean filter runs; merge without --ff-only, or with a strategy, merges content through the
 // repository's merge driver; worktree remove --force deletes a work tree with changes no commit
 // holds, and a remove on Input.Index has git's clean check read that index over the tree's own;
 // diff-tree or blame with
@@ -101,6 +105,12 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		"fetch --recurse-submodules joined": verb(Word("fetch"), Joined("--recurse-submodules=", text), Word("origin")),
 		"read-tree --recurse-submodules":    verb(Word("read-tree"), Word("--recurse-submodules"), Word("HEAD")),
 		"read-tree --recurse":               verb(Word("read-tree"), Word("--recurse"), Word("HEAD")),
+		"status --ignore-submodules=none":   verb(Word("status"), Word("--ignore-submodules=none")),
+		"status --ignore-submodules":        verb(Word("status"), Word("--ignore-submodules")),
+		"status --ignore-sub=dirty":         verb(Word("status"), Word("--ignore-sub=dirty")),
+		"status --no-ignore-submodules":     verb(Word("status"), Word("--no-ignore-submodules")),
+		"status --ignore-submodules joined": verb(Word("status"), Joined("--ignore-submodules=", text)),
+		"status =all, then =none":           verb(Word("status"), Word("--ignore-submodules=all"), Word("--ignore-submodules=none")),
 		"ls-remote --upload-pack=prog":      lsRemote(Word("--upload-pack=prog")),
 		"ls-remote --upload-pack prog":      lsRemote(Word("--upload-pack"), Word("prog")),
 		"ls-remote --up=prog":               lsRemote(Word("--up=prog")),
@@ -265,6 +275,8 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 		{lsRemote(Word("--refs")), []Value{value(t, text, "origin")}},
 		{verb(Word("fetch"), Word("-q"), Word("origin")), nil},
 		{verb(Word("read-tree"), Word("HEAD")), nil},
+		{verb(Word("status"), Word("--porcelain")), nil},
+		{verb(verbStatus().Args...), nil},
 		{verb(Word("merge"), Word("--ff-only"), Word("-q"), Slot(OID())), []Value{value(t, OID(), oid)}},
 		{verb(Word("worktree"), Word("add"), Word("-q"), Word("--detach"), Word("--"), path, Word("HEAD")), []Value{dir}},
 		{verb(Word("worktree"), Word("add"), Word("--"), path), []Value{dir}},

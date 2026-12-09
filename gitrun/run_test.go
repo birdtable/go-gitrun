@@ -93,7 +93,8 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 // verb on 2.44 or later --no-lazy-fetch before it; a Transports fetch takes the credential, ssh and
 // askPass resets before its own pairs, and --upload-pack=git-upload-pack and
 // --no-recurse-submodules after fetch, as a Transports clone or ls-remote
-// does after its subcommand; init and clone take --template= after it, and merge --no-autostash.
+// does after its subcommand; init and clone take --template= after it, merge --no-autostash and
+// status --ignore-submodules=all.
 //
 // What it costs when this fails: a run reads replace refs, the commit-graph or the fsmonitor's
 // program, takes a transport, reads a bare repository it found, runs an editor or a signature
@@ -101,7 +102,8 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 // that writes runs the repository's hooks or a hook its configuration names; or a -c pair of the verb's comes
 // after a pin and sets it back; or a fetch runs the repository's uploadpack, askPass or credential
 // helper, or a reset comes after the caller's own helper and drops it; or init copies a template's
-// config, and a hook it names runs.
+// config, and a hook it names runs; or status runs in each populated submodule, and a clean filter
+// the submodule's own configuration names runs.
 func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 	t.Parallel()
 	hooks := t.TempDir()
@@ -175,6 +177,12 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			Verb{Name: "merge", Args: []Arg{Word("merge"), Word("--ff-only"), Slot(OID())}, Max: maxStdout, Writes: true},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, OID(), oid)},
 			slices.Concat(prefix, writes, []string{"merge", "--no-autostash", "--ff-only", oid}),
+		},
+		{
+			"a status",
+			Verb{Name: "status", Args: []Arg{Word("status"), Word("--porcelain")}, Max: maxStdout, Writes: true},
+			Input{Hooks: value(t, Path(), hooks)}, nil,
+			slices.Concat(prefix, writes, []string{"status", "--ignore-submodules=all", "--porcelain"}),
 		},
 	}
 	path := standIn(t, fake.When("* version", fake.Out(gitVersion)), unhooked(), unfiltered(), fake.PrintArgs())

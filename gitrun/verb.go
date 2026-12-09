@@ -49,6 +49,9 @@ import (
 //     index GIT_INDEX_FILE names over the tree's own (gitrun's own RemoveWorktree is the forced
 //     remove, after a read of its own); a merge's next word is --ff-only, so
 //     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
+//     a status has no --ignore-submodules but --ignore-submodules=all, which gitrun adds after
+//     status: any other value runs git status in each populated submodule, whose own
+//     configuration's clean filter runs;
 //   - with Writes or without, nothing after clone can reach git as --upload-pack, --config,
 //     --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, nor a word
 //     of one - holding u or c; nothing after ls-remote as --upload-pack or --exec; nothing after
@@ -323,7 +326,8 @@ func refusedOptions(sub string) (long []string, short string) {
 // next word is add, move or remove, and it ends in its only --, then a Path slot and at most one
 // more argument for add, two Path slots for move, or the Path slot alone for remove, which runs on
 // no Input.Index; a merge's next word is --ff-only, so no option
-// before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
+// before it takes it as its value; a clone ends in its only --, the repository and a Path slot; a
+// status has no --ignore-submodules but --ignore-submodules=all, gitrun's pin (otherIgnore).
 func form(v Verb, i int) string {
 	sub, rest := v.Args[i].word, v.Args[i+1:]
 	n, path := len(rest), Slot(Path())
@@ -351,8 +355,21 @@ func form(v Verb, i int) string {
 		return "a merge is --ff-only, its first word"
 	case sub == "clone" && !clone:
 		return "a clone ends in --, the repository and a Path slot"
+	case sub == "status" && slices.ContainsFunc(rest, otherIgnore):
+		return "a status's --ignore-submodules is =all, gitrun's pin, alone: any other runs status in each populated submodule, whose own configuration's filter runs"
 	}
 	return ""
+}
+
+// otherIgnore is whether a can reach git as status's --ignore-submodules with another value than
+// all, gitrun's pin, which a value given after it would stand over: whole, cut short, negated, with
+// no value (which a later version could read as another than all) or at a slot. Only the Word
+// --ignore-submodules=all is not, as Status's own Args have it.
+func otherIgnore(a Arg) bool {
+	if a == Word("--ignore-submodules=all") {
+		return false
+	}
+	return mayBe(a, "--ignore-submodules") || mayBe(a, "--no-ignore-submodules")
 }
 
 // shortIn is whether a can reach git as a word of one - holding any of letters: a Word of one -,
