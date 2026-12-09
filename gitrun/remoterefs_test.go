@@ -151,8 +151,9 @@ func TestRemoteRefsRunsNoProgramTheRepositoryNames(t *testing.T) {
 // each name a hook for every event githooks(5) lists (hookEvents, git 2.56's list), each hook a
 // program that leaves a mark, answers the remote's refs and leaves no mark, on every git; so does
 // the host's own ls-remote of the same form, run with no pin of gitrun's. A caller's Writes verb of
-// RemoteRefs' own ls-remote words is still a *NotReady, HookConfig, on git 2.54 and later, with no
-// mark, and runs before 2.54. The host's commit in that repository runs its pre-commit hook on
+// RemoteRefs' own ls-remote words is still a *NotReady, HookConfig, on git 2.54 and past 2.56,
+// with no mark, and runs before 2.54 and on 2.55 and 2.56, whose row of hookRows for ls-remote
+// names no event, with no mark. The host's commit in that repository runs its pre-commit hook on
 // 2.54 and later, so the hooks named are ones this git runs. Planted failure: lsRemote without
 // noHook, a NotReady, HookConfig.
 //
@@ -198,12 +199,13 @@ func TestRemoteRefsRunsNoHookAConfigurationNames(t *testing.T) {
 
 	hooked := found.atLeast(2, 54)
 	mine := Verb{Name: "probe", Args: verbRemoteRefs().Args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true}
+	_, exempt := hookTable(found, mine)
 	_, err = g.Run(t.Context(), repo, mine, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, remoteName(), "origin"))
 	noMark(t, "a caller's Writes ls-remote", mark, err)
 	switch nr, ok := errors.AsType[*NotReady](err); {
-	case hooked && (!ok || nr.Reason != HookConfig):
+	case hooked && !exempt && (!ok || nr.Reason != HookConfig):
 		t.Errorf("a caller's Writes ls-remote on git %s: %v, want a *NotReady, HookConfig", found.text, err)
-	case !hooked && err != nil:
+	case (!hooked || exempt) && err != nil:
 		t.Errorf("a caller's Writes ls-remote on git %s: %v, want the run", found.text, err)
 	}
 

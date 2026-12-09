@@ -12,7 +12,7 @@ import (
 )
 
 // TestAGitUpgradedInPlaceHasItsHookKeysRead: one path, under one Git, is a git 2.53 and then a git
-// 2.56, and the configuration names a hook: by its files replaced by rename, as a package manager
+// 2.56, and the configuration names a hook on an event update-ref fires: by its files replaced by rename, as a package manager
 // replaces them; by its steps file alone replaced, so the program's file is the one stat'ed before;
 // and as a launcher, whose files stay as they were while the git it starts moves on, as macOS's
 // /usr/bin/git does. The Writes verb run after is refused, HookConfig, 2.56.0 found, by a hook read
@@ -23,7 +23,7 @@ import (
 func TestAGitUpgradedInPlaceHasItsHookKeysRead(t *testing.T) {
 	t.Parallel()
 	write := Verb{Name: "update-ref", Args: words("update-ref", "refs/heads/x", oid), Max: maxStdout, Writes: true}
-	named := []fake.Step{fake.OutBytes([]byte("hook.probe.command\n/bin/probe\x00hook.probe.event\npre-commit\x00"))}
+	named := []fake.Step{fake.OutBytes([]byte("hook.probe.command\n/bin/probe\x00hook.probe.event\nreference-transaction\x00"))}
 	// moved renames the files of upgraded, all or the steps file alone, over path's.
 	moved := func(path, upgraded string, stepsOnly bool) func() {
 		return func() {

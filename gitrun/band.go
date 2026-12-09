@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 // band is what a git's version allows a verb that reads objects.
@@ -88,13 +89,15 @@ func (g *Git) Ready(ctx context.Context, root string) error {
 }
 
 // hooksOff is nil when the git at path runs no hook a configuration names for v, a Writes verb
-// run in dir with in: the configuration, read every time as v's run reads it (its Bare, home and
-// account), names no hook.<name>.command or hook.<name>.event, a name or none, of any value (the
-// key table's UseHook rows, programKeys, which Programs answers from); or the git, by a version
-// read then and not kept (a launcher's file stays as the git it starts changes), is before 2.54.
-// The same read lists the configuration's include.path and includeIf.<condition>.path keys; where
-// there is one, on 2.54 and later, the file of each, read as though its condition held, names no
-// hook and can be read (includedHooks), or the verb is refused as for a hook key. Nothing read
+// run in dir with in. It reads the configuration every time as v's run reads it (its Bare, home
+// and account): every hook.* key with its value, and every include.path and includeIf.<condition>.path.
+// v runs with no more read where it names no hook.<name>.command or hook.<name>.event, a name or
+// none, of any value (the key table's UseHook rows, programKeys, which Programs answers from), and
+// no include; else the git's version is read, then and not kept (a launcher's file stays as the
+// git it starts changes), and v runs on a git before 2.54. On 2.54 and later the file of each
+// include, read as though its condition held, and of each include it names, is read too
+// (includedHooks); one that cannot be read is refused. Where what is read names a hook, v is a
+// *NotReady, HookConfig, unless hookExempt says no hook it names can fire for v. Nothing read
 // reaches argv. The reads are off closed, so each is started as it is and no caller's verb of
 // their words runs without Writes.
 func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) error {
@@ -104,24 +107,115 @@ func (g *Git) hooksOff(ctx context.Context, path, dir string, v Verb, in Input) 
 	if err != nil {
 		return err
 	}
-	hooked, includes := false, false
-	for _, key := range keys {
-		hooked = hooked || hookKey(string(key))
-		includes = includes || isInclude(string(key))
-	}
-	if !hooked && !includes {
+	if !slices.ContainsFunc(keys, func(k []byte) bool { return hookKey(string(k)) || isInclude(string(k)) }) {
 		return nil
 	}
 	found, err := g.readVersion(ctx, path, dir)
 	if err != nil || !found.atLeast(2, 54) {
 		return err
 	}
-	if !hooked {
-		if hooked, err = r.includedHooks(ctx, raw); err != nil || !hooked {
+	entries, err := parseEntries(raw)
+	if err != nil {
+		return &Failed{What: "git config printed what it does not print", Err: err}
+	}
+	refused := &NotReady{Reason: HookConfig, Found: found.text}
+	hooked := slices.ContainsFunc(entries, func(e configEntry) bool { return hookKey(e.key) })
+	if _, ok := hookTable(found, v); hooked && !ok {
+		return refused
+	}
+	if slices.ContainsFunc(entries, func(e configEntry) bool { return isInclude(e.key) }) {
+		more, unread, err := r.includedHooks(ctx, entries)
+		switch {
+		case err != nil:
 			return err
+		case unread:
+			return refused
+		}
+		entries = append(entries, more...)
+		hooked = hooked || slices.ContainsFunc(more, func(e configEntry) bool { return hookKey(e.key) })
+	}
+	if !hooked || hookExempt(found, v, entries) {
+		return nil
+	}
+	return refused
+}
+
+// hookTable is v's row of hookRows (hookRow), and whether hookExempt may read it: only on git 2.55
+// and 2.56, and only where v has a row.
+func hookTable(found version, v Verb) ([]string, bool) {
+	if found.major != 2 || found.minor < 55 || found.minor > 56 {
+		return nil, false
+	}
+	return hookRow(v)
+}
+
+// hookExempt is whether no hook entries name can fire for v on found, where every one of these
+// holds; where any does not, a verb whose configuration names a hook is refused, as on 2.54:
+//   - found is 2.55 or 2.56: 2.55 is the first git with the hook.<event>.enabled switch argv sets
+//     false for every event, a second guard beside the table, and 2.56 the last whose githooks(5)
+//     and hook.adoc the table was read from;
+//   - v's subcommand, in its form, has a row of hookRows (hookRow);
+//   - each hook.<name>.event value is one of hookEvents(), exactly, and none is on v's row; an empty
+//     one, which empties the name's list in git, is passed over, so the events read are the most
+//     git can keep;
+//   - each name with a hook.<name>.command has an event;
+//   - no key is hook.command or hook.event, with no name, or set with no value, and no name of a
+//     key is an event's in any case: hook.<event>.enabled is the event's switch only where no hook
+//     takes the event's name, so no such name may stand between the pin and the event.
+//
+// hook.<name>.enabled lowers no event: a hook on v's row that is switched off is still refused.
+func hookExempt(found version, v Verb, entries []configEntry) bool {
+	row, ok := hookTable(found, v)
+	if !ok {
+		return false
+	}
+	events := hookEvents()
+	commands, evented := map[string]bool{}, map[string]bool{}
+	for _, e := range entries {
+		if isInclude(e.key) {
+			continue
+		}
+		if !strings.HasPrefix(e.key, "hook.") {
+			return false
+		}
+		name, field, named := hookName(e.key)
+		field = strings.ToLower(field)
+		hooks := field == "command" || field == "event"
+		switch {
+		case !named && hooks, hooks && !e.valued:
+			return false
+		case !named:
+			continue
+		case slices.ContainsFunc(events, func(ev string) bool { return strings.EqualFold(ev, name) }):
+			return false
+		case field == "command":
+			commands[name] = true
+		case field == "event" && e.value == "":
+		case field == "event":
+			if !slices.Contains(events, e.value) || slices.Contains(row, e.value) {
+				return false
+			}
+			evented[name] = true
 		}
 	}
-	return &NotReady{Reason: HookConfig, Found: found.text}
+	for name := range commands {
+		if !evented[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// hookName is the name and the last part of key, a key git config prints as hook.*, split at
+// its last dot (a name may hold one); named is false for a key of two parts, hook.<field>, and for
+// an empty name.
+func hookName(key string) (name, field string, named bool) {
+	rest := key[len("hook."):]
+	dot := strings.LastIndexByte(rest, '.')
+	if dot < 0 {
+		return "", rest, false
+	}
+	return rest[:dot], rest[dot+1:], dot > 0
 }
 
 // configKeys is the key of each entry a git config -z --get-regexp read printed, out, and ended

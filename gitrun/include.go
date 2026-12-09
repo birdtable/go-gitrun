@@ -22,46 +22,41 @@ const maxIncludes = 64
 // that an include reads as it stands, from the folder of the file that names it.
 const optional = ":(optional)"
 
-// includedHooks is whether a file that an include.path or includeIf.<condition>.path of the
-// configuration names, read as v's run reads it (its Bare, home and account), could name a hook
-// for v's git: the file, read as though its condition held, names a hook.<name>.command or
-// hook.<name>.event (the key table's UseHook rows), or an include of its own whose file does, or
-// cannot be read whole. raw is what verbHooks printed, the includes among it. The read runs in
-// dir, where a condition may not hold that holds for the verb's git: clone's includeIf "gitdir:"
-// of the new repository, worktree add's includeIf "onbranch:" of the branch it checks out, or
-// "gitdir:" of the new work tree's git dir. So no condition is judged: the verb's git may meet
-// every one.
+// includedHooks is the hook keys, with their values, of each file that an include.path or
+// includeIf.<condition>.path of the configuration names, read as v's run reads it (its Bare, home
+// and account), and of each file an include of such a file names in turn; or unread, where a file
+// cannot be read whole, which hooksOff refuses as it does a hook key. entries is what verbHooks
+// printed, the includes among it. The read runs in dir, where a condition may not hold that holds
+// for the verb's git: clone's includeIf "gitdir:" of the new repository, worktree add's includeIf
+// "onbranch:" of the branch it checks out, or "gitdir:" of the new work tree's git dir. So no
+// condition is judged: the verb's git may meet every one, and what is read is the most it can.
 //
 // Each path is as git reads it: `~` and `%(prefix)` expanded by git (--type=path), and a relative
 // one put after the folder of the file that names it, as text, as git joins it. A file is read by
 // gitrun where git reads it (resolve), a regular file of at most 64 KiB, opened with no wait for a pipe, and handed to git
 // on stdin, so no path read reaches argv; it is read with no include followed, and each include it
 // names is read in turn, each file once and 64 files at most. A file that is not there names
-// nothing, as git skips it. Anything else that cannot be read is true: an include from no file (a
+// nothing, as git skips it. Anything else that cannot be read is unread: an include from no file (a
 // blob's or the command line's), a path that starts :(optional), or that --type=path does not
 // print, a path that is not absolute once read (a Windows path from a drive's current folder,
 // C:x, is one), on Windows a path whose `..` after a link names another file than its text does, a
 // file of another kind, one past 64 KiB, one git cannot read as a configuration, or a
 // 65th file.
-func (r hookReader) includedHooks(ctx context.Context, raw []byte) (bool, error) {
-	entries, err := parseEntries(raw)
-	if err != nil {
-		return false, &Failed{What: "git config printed what it does not print", Err: err}
-	}
+func (r hookReader) includedHooks(ctx context.Context, entries []configEntry) (hooks []configEntry, unread bool, err error) {
 	n, opt := includes(entries)
 	if opt {
-		return true, nil
+		return nil, true, nil
 	}
 	out, err := r.read(ctx, verbIncludes(), nil)
 	if err != nil || len(out) == 0 {
-		return true, nil
+		return nil, true, nil
 	}
 	files, err := parseIncludes(out, r.dir)
 	if errors.Is(err, errNoFile) || err == nil && len(files) != n {
-		return true, nil
+		return nil, true, nil
 	}
 	if err != nil {
-		return false, &Failed{What: "git config printed what it does not print", Err: err}
+		return nil, false, &Failed{What: "git config printed what it does not print", Err: err}
 	}
 	seen := map[string]bool{}
 	for len(files) > 0 {
@@ -71,15 +66,16 @@ func (r hookReader) includedHooks(ctx context.Context, raw []byte) (bool, error)
 			continue
 		}
 		if seen[p] = true; len(seen) > maxIncludes || !filepath.IsAbs(p) {
-			return true, nil
+			return nil, true, nil
 		}
-		hooked, more, err := r.includedFile(ctx, p)
-		if err != nil || hooked {
-			return hooked, err
+		found, more, unread, err := r.includedFile(ctx, p)
+		if err != nil || unread {
+			return nil, unread, err
 		}
+		hooks = append(hooks, found...)
 		files = append(files, more...)
 	}
-	return false, nil
+	return hooks, false, nil
 }
 
 // includes is how many of entries are includes, and whether a path of one starts :(optional).
@@ -93,51 +89,54 @@ func includes(entries []configEntry) (n int, opt bool) {
 	return n, opt
 }
 
-// includedFile reads the included file at p, an absolute path, as includedHooks says: whether it
-// names a hook or cannot be read, and if neither, the paths of the includes it names, each after
-// p's folder. A file that is not there, or is empty, names nothing. Its keys are read as written,
-// and its include paths a second time as git reads them, where it has any.
-func (r hookReader) includedFile(ctx context.Context, p string) (hooked bool, more []string, err error) {
+// includedFile reads the included file at p, an absolute path, as includedHooks says: the hook
+// keys it sets, with their values, and the paths of the includes it names, each after p's folder;
+// or unread, where it cannot be read. A file that is not there, or is empty, sets nothing. Its keys
+// are read as written, and its include paths a second time as git reads them, where it has any.
+func (r hookReader) includedFile(ctx context.Context, p string) (hooks []configEntry, more []string, unread bool, err error) {
 	data, err := readConfigFile(p)
 	if errors.Is(err, fs.ErrNotExist) || err == nil && len(data) == 0 {
-		return false, nil, nil
+		return nil, nil, false, nil
 	}
 	if err != nil {
-		return true, nil, nil
+		return nil, nil, true, nil
 	}
 	out, err := r.read(ctx, verbIncluded(), data)
 	if silent(err) {
-		return false, nil, nil
+		return nil, nil, false, nil
 	}
 	if err != nil {
-		return true, nil, nil
+		return nil, nil, true, nil
 	}
 	entries, err := parseEntries(out)
 	if err != nil {
-		return false, nil, &Failed{What: "git config printed what it does not print", Err: err}
+		return nil, nil, false, &Failed{What: "git config printed what it does not print", Err: err}
 	}
 	for _, e := range entries {
-		if hookKey(e.key) {
-			return true, nil, nil
+		if !isInclude(e.key) {
+			hooks = append(hooks, e)
 		}
 	}
 	n, opt := includes(entries)
-	if n == 0 || opt {
-		return opt, nil, nil
+	if opt {
+		return nil, nil, true, nil
+	}
+	if n == 0 {
+		return hooks, nil, false, nil
 	}
 	if out, err = r.read(ctx, verbIncludedPaths(), data); err != nil || len(out) == 0 {
-		return true, nil, nil
+		return nil, nil, true, nil
 	}
 	if entries, err = parseEntries(out); err != nil {
-		return false, nil, &Failed{What: "git config printed what it does not print", Err: err}
+		return nil, nil, false, &Failed{What: "git config printed what it does not print", Err: err}
 	}
 	if len(entries) != n {
-		return true, nil, nil
+		return nil, nil, true, nil
 	}
 	for _, e := range entries {
 		more = append(more, from(p, e.value))
 	}
-	return false, more, nil
+	return hooks, more, false, nil
 }
 
 // hookReader is where hooksOff's reads run and as what: the git at path, in dir, reading the
@@ -226,8 +225,12 @@ func parseIncludes(out []byte, dir string) ([]string, error) {
 	return files, nil
 }
 
-// configEntry is a key and its value as git config -z prints them.
-type configEntry struct{ key, value string }
+// configEntry is a key and its value as git config -z prints them, and whether it has a value: a
+// key set with no `=` has none, where an empty value is "".
+type configEntry struct {
+	key, value string
+	valued     bool
+}
 
 // parseEntries reads what config -z --get-regexp prints: each entry the key, a newline and the
 // value, NUL-ended; a key with no value has no newline.
@@ -238,8 +241,8 @@ func parseEntries(out []byte) ([]configEntry, error) {
 	}
 	var entries []configEntry
 	for e := range strings.SplitSeq(string(body), "\x00") {
-		key, val, _ := strings.Cut(e, "\n")
-		entries = append(entries, configEntry{key, val})
+		key, val, valued := strings.Cut(e, "\n")
+		entries = append(entries, configEntry{key, val, valued})
 	}
 	return entries, nil
 }

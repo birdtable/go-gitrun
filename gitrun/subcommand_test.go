@@ -299,8 +299,10 @@ func TestASubcommandOutOfItsFormStartsNothing(t *testing.T) {
 // --ff-only, which write an index or run status in a tree, are a *NotReady, FilterConfig, while
 // the repository's filter stands, and run once its section is removed, the home's filter then the
 // user's own. A remote
-// whose url insteadOf makes ext:: is refused by GIT_ALLOW_PROTOCOL, and a hook the configuration
-// names makes each a *NotReady, HookConfig, on 2.54 and later. merge.autoStash, with a change in
+// whose url insteadOf makes ext:: is refused by GIT_ALLOW_PROTOCOL, and a post-checkout hook the
+// configuration names makes each a *NotReady, HookConfig, on 2.54 and past 2.56, and on 2.55 and
+// 2.56 each whose row of hookRows names post-checkout (clone, worktree add), the others no
+// HookConfig and no mark. merge.autoStash, with a change in
 // the work tree the merge would take and the repository's filter removed, leaves no merge driver's
 // mark: --no-autostash stands over it, so the merge fails and merges nothing.
 //
@@ -473,8 +475,14 @@ func TestNoProgramTheRepositoryNamesRunsForANewSubcommand(t *testing.T) {
 			}
 			_, err = g.Run(t.Context(), repo, c.v, hooks(), c.vals(repo, rem)...)
 			onlyNotHeld(t, c.name+", a named hook", mark, notHeld, err)
-			if nr, ok := errors.AsType[*NotReady](err); found.atLeast(2, 54) && (!ok || nr.Reason != HookConfig) {
+			row, exempt := hookTable(found, c.v)
+			fires := !exempt || slices.Contains(row, "post-checkout")
+			nr, ok := errors.AsType[*NotReady](err)
+			switch {
+			case found.atLeast(2, 54) && fires && (!ok || nr.Reason != HookConfig):
 				t.Errorf("%s, a named hook, on git %s: %v, want a *NotReady, HookConfig", c.name, found.text, err)
+			case (!found.atLeast(2, 54) || !fires) && ok && nr.Reason == HookConfig:
+				t.Errorf("%s, a named post-checkout hook, on git %s, its row %q: %v, want no HookConfig", c.name, found.text, row, err)
 			}
 		}
 	})

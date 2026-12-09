@@ -25,7 +25,9 @@ import (
 // or clone, read by its version first, and is a *NotReady, FileTransport, on any other, having run
 // nothing else. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
-// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. A
+// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. On
+// 2.55 and 2.56, a verb whose hooks are all on events its subcommand's run never fires runs
+// (docs/gitrun.md says which, and the conditions). A
 // verb that writes an index (update-index, read-tree, write-tree, merge, worktree add) whose
 // repository's own configuration (local or worktree scope), read after the hook read as its run
 // reads it, defines a clean, smudge or process filter is a *NotReady, FilterConfig, and starts
