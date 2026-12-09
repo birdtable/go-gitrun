@@ -71,20 +71,18 @@ func TestSetHooksPathOfAnythingButAGitDirFolderWritesNothing(t *testing.T) {
 		{"a folder that does not exist", filepath.Join(gitDir, "none"), ErrValue},
 		{"a file of the git dir", filepath.Join(gitDir, "config"), ErrValue},
 	}
-	out := filepath.Join(gitDir, "out")
-	if err := os.Symlink(t.TempDir(), out); err != nil {
-		t.Logf("a link out of the git dir: no link made, so the row is not run: %v", err)
-	} else {
-		rows = append(rows, struct {
-			name, dir string
-			want      error
-		}{"a link out of the git dir", out, ErrValue})
-	}
 	for _, c := range rows {
 		if err := g.SetHooksPath(ctx, repo, c.dir); !errors.Is(err, c.want) {
 			t.Errorf("SetHooksPath of %s: %v, want %v", c.name, err, c.want)
 		}
 	}
+	t.Run("a link out of the git dir", func(t *testing.T) {
+		out := filepath.Join(gitDir, "out")
+		mustLink(t, t.TempDir(), out)
+		if err := g.SetHooksPath(t.Context(), repo, out); !errors.Is(err, ErrValue) {
+			t.Errorf("SetHooksPath of a link out of the git dir: %v, want %v", err, ErrValue)
+		}
+	})
 	if slices.Contains(r.verbs(), verbSetHooksPath().Name) {
 		t.Errorf("config was started to write: %q", r.verbs())
 	}

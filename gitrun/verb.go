@@ -49,6 +49,9 @@ import (
 //     index GIT_INDEX_FILE names over the tree's own (gitrun's own RemoveWorktree is the forced
 //     remove, after a read of its own); a merge's next word is --ff-only, so
 //     no option takes it as its value; a clone ends in its only --, the repository and a Path slot;
+//     a status has no --ignore-submodules but --ignore-submodules=all, which gitrun adds after
+//     status: any other value runs git status in each populated submodule, whose own
+//     configuration's clean filter runs;
 //   - with Writes or without, nothing after clone can reach git as --upload-pack, --config,
 //     --recurse-submodules, --recursive, --template, --separate-git-dir or --bundle-uri, nor a word
 //     of one - holding u or c; nothing after ls-remote as --upload-pack or --exec; nothing after
@@ -91,7 +94,8 @@ type Verb struct {
 	// a folder its own core.hooksPath names, or of the account's runs. On git 2.54 and later, whose
 	// configuration may name a hook of its own (hook.<name>.command and hook.<name>.event), which
 	// no pin turns off, a Writes verb whose configuration names either key is a *NotReady,
-	// HookConfig, and starts nothing.
+	// HookConfig, and starts nothing; on 2.56 alone, a verb whose hooks are all on events
+	// its subcommand's run never fires runs (docs/gitrun.md says which, and the conditions).
 	Writes bool
 	// stream is gitrun's own verb whose stdout goes to Input's writer as git prints it, under a
 	// cap of up to maxStream that its reader passes; a caller's Verb never has it.
@@ -228,6 +232,67 @@ func subcommands() []string {
 // transporting is the subcommands a Verb with Transports runs: each reaches a remote.
 func transporting() []string { return []string{"fetch", "clone", "ls-remote"} }
 
+// hookRows is the hook events a Writes verb's run can fire, by its subcommand, or for worktree,
+// merge and stash by the subcommand and its first word, as githooks(5) and
+// Documentation/config/hook.adoc name them at git v2.55.0 and v2.56.0. A row may name an event
+// its run fires in some case and not in another (fetch's and merge's pre-auto-gc, which gc.auto=0
+// keeps off; status's post-index-change, which --no-optional-locks keeps off), never leave out one
+// it fires: TestEachHookRowNamesEveryEventItsRunFires runs each row's verb on the git each system's
+// tests run, with a hook on every event, and fails when an event off its row fires. hooksOff runs
+// a verb whose configuration names a hook only on an event off its row, on 2.56 alone
+// (hookExempt).
+func hookRows() map[string][]string {
+	const ref, index, checkout = "reference-transaction", "post-index-change", "post-checkout"
+	return map[string][]string{
+		"init":            {ref},
+		"config":          nil,
+		"hash-object":     nil,
+		"commit-tree":     nil,
+		"ls-remote":       nil,
+		"update-ref":      {ref},
+		"tag":             {ref},
+		"read-tree":       {index},
+		"update-index":    {index},
+		"write-tree":      {index},
+		"status":          {index},
+		"diff":            {index},
+		"stash create":    {index},
+		"fetch":           {ref, "pre-auto-gc"},
+		"merge --ff-only": {ref, index, "post-merge", "pre-auto-gc"},
+		"clone":           {ref, checkout, index},
+		"worktree add":    {ref, checkout, index},
+		"worktree move":   nil,
+		"worktree remove": {index},
+	}
+}
+
+// hookUnrowed is the subcommands with no row of hookRows, where a Writes verb whose configuration
+// names a hook is refused on every git from 2.54: the reads, which a caller's Verb runs without
+// Writes; diff-tree and blame, gitrun's closed verbs; merge-tree and archive, gitrun's own noHook
+// verbs, which no hook read precedes; and worktree, merge and stash out of the forms hookRows has.
+func hookUnrowed() []string {
+	return append(reads(), "diff-tree", "blame", "merge-tree", "archive", "worktree", "merge", "stash")
+}
+
+// hookRow is v's row of hookRows, and whether it has one: by its subcommand, and for worktree,
+// merge and stash by the word after it too. A subcommand or that word at a slot has none.
+func hookRow(v Verb) ([]string, bool) {
+	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	if i >= len(v.Args) || v.Args[i].slot {
+		return nil, false
+	}
+	sub := v.Args[i].word
+	switch sub {
+	case "worktree", "merge", "stash":
+		if i+1 == len(v.Args) || v.Args[i+1].slot {
+			return nil, false
+		}
+		sub += " " + v.Args[i+1].word
+	}
+	row, ok := hookRows()[sub]
+	return row, ok
+}
+
 // reads is the subcommands a caller's Verb runs without Writes: each writes nothing of the
 // repository and runs no hook or program, whatever its arguments, but the options writers names,
 // which held refuses, and a signature's check, whose program the prefix pins to none.
@@ -323,7 +388,8 @@ func refusedOptions(sub string) (long []string, short string) {
 // next word is add, move or remove, and it ends in its only --, then a Path slot and at most one
 // more argument for add, two Path slots for move, or the Path slot alone for remove, which runs on
 // no Input.Index; a merge's next word is --ff-only, so no option
-// before it takes it as its value; a clone ends in its only --, the repository and a Path slot.
+// before it takes it as its value; a clone ends in its only --, the repository and a Path slot; a
+// status has no --ignore-submodules but --ignore-submodules=all, gitrun's pin (otherIgnore).
 func form(v Verb, i int) string {
 	sub, rest := v.Args[i].word, v.Args[i+1:]
 	n, path := len(rest), Slot(Path())
@@ -351,8 +417,21 @@ func form(v Verb, i int) string {
 		return "a merge is --ff-only, its first word"
 	case sub == "clone" && !clone:
 		return "a clone ends in --, the repository and a Path slot"
+	case sub == "status" && slices.ContainsFunc(rest, otherIgnore):
+		return "a status's --ignore-submodules is =all, gitrun's pin, alone: any other runs status in each populated submodule, whose own configuration's filter runs"
 	}
 	return ""
+}
+
+// otherIgnore is whether a can reach git as status's --ignore-submodules with another value than
+// all, gitrun's pin, which a value given after it would stand over: whole, cut short, negated, with
+// no value (which a later version could read as another than all) or at a slot. Only the Word
+// --ignore-submodules=all is not, as Status's own Args have it.
+func otherIgnore(a Arg) bool {
+	if a == Word("--ignore-submodules=all") {
+		return false
+	}
+	return mayBe(a, "--ignore-submodules") || mayBe(a, "--no-ignore-submodules")
 }
 
 // shortIn is whether a can reach git as a word of one - holding any of letters: a Word of one -,

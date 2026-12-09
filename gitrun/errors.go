@@ -136,7 +136,8 @@ const (
 	// HookConfig is git 2.54 or later, for a Writes verb, in a repository whose configuration or
 	// the account's names a hook of its own (hook.<name>.command or hook.<name>.event), which such
 	// a git runs beside the hooks folder and no pin turns off, or includes a file, read as though
-	// its condition held, that names one or cannot be read.
+	// its condition held, that names one or cannot be read. On 2.56 a verb whose hooks are
+	// all on events its run never fires, as its row of the hook table says, is no HookConfig.
 	HookConfig
 	// InitGitDir is a git dir init would make a repository in that is already there, and is no
 	// empty folder: init reads a config or a commondir it finds there as the new repository's, and
@@ -182,11 +183,21 @@ const (
 	// every entry when a tree is added, or one marked skip-worktree whose file is in the tree. git's
 	// status skips such a file, so a change to it would not keep the tree.
 	HiddenEntry
+	// IgnoreCase is the tree a caller's worktree remove names, whose configuration sets
+	// core.ignoreCase=true, holding a name that is not tracked at its own path, whose path differs
+	// only in case from a tracked path, on disk or not, or from a folder above one, and that is
+	// another file than any tracked spelling of it: a name beside its match, or beside a tracked
+	// entry absent from disk. A repository made on macOS or Windows and copied to Linux carries the
+	// key, and Windows can set one folder case-sensitive. git's status folds the whole path, so its
+	// clean check takes that name as tracked and would remove it with the tree. A name that is the
+	// same file as a tracked spelling, kept under another case by a folder that folds case, is that
+	// tracked file, and is not one.
+	IgnoreCase
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
 // for TooOld, PartialClone, HookConfig and FileTransport, the path found, for InitGitDir,
-// Submodule and HiddenEntry, and the key found, for FilterConfig and MergeDriverConfig; Missing is the configuration missing, for NoIdentity.
+// Submodule, HiddenEntry and IgnoreCase, and the key found, for FilterConfig and MergeDriverConfig; Missing is the configuration missing, for NoIdentity.
 type NotReady struct {
 	Reason  Reason
 	Found   string
@@ -226,6 +237,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
 	case OutsideWorkTree:
 		return "the work tree git reports for the folder is not its repository's own, so git would answer for another folder's files"
+	case IgnoreCase:
+		return fmt.Sprintf("the tree's configuration sets core.ignoreCase=true and %q differs only in case from a tracked path or a folder above one, so git's clean check would take it as tracked and would remove it with the tree", e.Found)
 	case HiddenEntry:
 		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
 	}
@@ -266,6 +279,8 @@ func (e *NotReady) Fix() string {
 		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
 	case OutsideWorkTree:
 		return "git config --show-origin --get core.worktree, and unset it, or run in the folder it names"
+	case IgnoreCase:
+		return "git config core.ignoreCase false in the tree, the value git sets itself on a file system that keeps case apart, or rename the file"
 	case HiddenEntry:
 		return "git ls-files -v in the tree, then git update-index --no-assume-unchanged or --no-skip-worktree for each entry with a lower-case or S tag, and git config --unset core.ignoreStat"
 	}

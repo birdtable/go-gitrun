@@ -25,7 +25,9 @@ import (
 // or clone, read by its version first, and is a *NotReady, FileTransport, on any other, having run
 // nothing else. A Writes verb on git 2.54 or later whose configuration, read as its run reads it,
 // names any hook.<name>.command or hook.<name>.event is a *NotReady, HookConfig, and starts
-// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. A
+// nothing: that git runs such a hook beside the hooks folder, and no -c takes a command back. On
+// 2.56, a verb whose hooks are all on events its subcommand's run never fires runs
+// (docs/gitrun.md says which, and the conditions). A
 // verb that writes an index (update-index, read-tree, write-tree, merge, worktree add) whose
 // repository's own configuration (local or worktree scope), read after the hook read as its run
 // reads it, defines a clean, smudge or process filter is a *NotReady, FilterConfig, and starts
@@ -138,14 +140,19 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
 // init.defaultBranch for an init handed the home's (homeBranch), an ident verb's identPins, an
 // untracked verb's untrackedPins, or a caller's worktree remove's removePins, after the verb's own pairs so that they stand over them, then the subcommand,
-// --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone, or
-// --no-autostash for merge, and the rest of rest, v's filled arguments.
+// --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone,
+// --no-autostash for merge or --ignore-submodules=all for status, and the rest of rest, v's filled
+// arguments.
 //
 // An empty --template= copies no template into the repository init or clone makes, over
 // GIT_TEMPLATE_DIR, init.templateDir and git's own folder: a template's config is the new
 // repository's, and hooksOff reads before init, so a hook it names would run on git 2.54 and later.
 // --no-autostash stands over merge.autoStash: a stash applied back after a fast-forward merges
-// content, which runs the merge driver the repository's attributes name.
+// content, which runs the merge driver the repository's attributes name. --ignore-submodules=all
+// stands over submodule.<name>.ignore and diff.ignoreSubmodules, and form refuses a caller's status
+// any other value after it: else status runs git status in each populated submodule, which reads
+// the submodule's own configuration and attributes, which no read before the verb sees, and runs
+// the clean filter they name on a stat-dirty file there.
 //
 // A Writes verb's hooks pins are core.hooksPath at Input.Hooks and hook.<event>.enabled=false
 // for each of hookEvents, which git 2.55 and later read as an event's switch, a second guard
@@ -200,6 +207,8 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		after = append(after, "--template=")
 	case "merge":
 		after = []string{"--no-autostash"}
+	case "status":
+		after = []string{"--ignore-submodules=all"}
 	}
 	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
 }
@@ -260,15 +269,16 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 			return nil, err
 		}
 		if writesIndex(v) || removesWorktree(v) {
-			if err := g.filtersOff(ctx, path, dir, v, in, false); err != nil {
+			if _, err := g.filtersOff(ctx, path, dir, v, in, false); err != nil {
 				return nil, err
 			}
 		}
 		if removesWorktree(v) {
-			if err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in); err != nil {
+			ignore, err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in)
+			if err != nil {
 				return nil, err
 			}
-			if err := g.treeBits(ctx, path, args[len(args)-1], v, in); err != nil {
+			if err := g.treeBits(ctx, path, args[len(args)-1], v, in, ignore); err != nil {
 				return nil, err
 			}
 		}

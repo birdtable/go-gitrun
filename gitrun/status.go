@@ -29,7 +29,8 @@ type Status struct {
 // FilterConfig, whose Found is its key, and nothing more runs; Programs' own refusals are answered
 // as they are. A filter of the account's, under WithHome, or of the system's runs as git runs it:
 // those are the account's and the machine's, which the caller trusts. Status runs no hook (on git
-// 2.54 and later, a configuration that names one is a *NotReady, HookConfig, as for a Writes verb)
+// 2.54 and later, a configuration that names one is a *NotReady, HookConfig, as for a Writes verb,
+// but on 2.56 one on an event off status's row, post-index-change)
 // and no fsmonitor, writes no refreshed index back, and reads no submodule. A listing past 4 MiB
 // is a *Failed matching ErrPastCap.
 //

@@ -452,6 +452,16 @@ func writeFile(t *testing.T, path, body string, mode os.FileMode) {
 	}
 }
 
+// mustLink makes link a symbolic link to to, or fails t where the system makes none, so the row
+// that needs the link counts as failed, not passed: a skip would fail the release tier's run
+// anyway (tests.admission.5), and a row that returns early passes having proved nothing.
+func mustLink(t *testing.T, to, link string) {
+	t.Helper()
+	if err := os.Symlink(to, link); err != nil {
+		t.Fatalf("no link made, so the row cannot run: %v", err)
+	}
+}
+
 // configuredHook runs update-ref under Writes through g, the git at git, in a planted repository
 // whose configuration has config with the program's path for %[1]s, none for "": the program never
 // runs, and on 2.54 and later a configuration naming a hook is a *NotReady, HookConfig.

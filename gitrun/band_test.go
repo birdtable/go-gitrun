@@ -144,9 +144,11 @@ func TestABareVerbsBandCheckReadsTheBareRepository(t *testing.T) {
 
 // TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun: a Writes verb first reads the
 // configuration's hook.* keys, on every version. One that names any hook.<name>.command or
-// hook.<name>.event, a name or none, of any case, has the version read then: on 2.54 and later the
-// verb is a *NotReady, HookConfig, with the version found and a fix, and nothing but the read and
-// the version starts; before 2.54 it runs. With no hook key, or only other hook keys (enabled,
+// hook.<name>.event, a name or none, of any case, has the version read then: on 2.54 and past 2.56
+// the verb is a *NotReady, HookConfig, with the version found and a fix, and nothing but the read
+// and the version starts, and so it is on 2.56 for a command with no event or an event
+// its row of hookRows names (TestAHookOffItsVerbsRowIsNoReasonOn256 has the others); before
+// 2.54 it runs. With no hook key, or only other hook keys (enabled,
 // parallel, jobs), it runs with no version read. A verb without Writes reads nothing on any version.
 // Planted failure: hooksOff answering nil.
 //
@@ -169,7 +171,7 @@ func TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun(t *testing.T) {
 		{"2.54.1 (Apple Git-150), a hook named", "git version 2.54.1 (Apple Git-150)\n", named, true},
 		{"2.55.0, none", "git version 2.55.0\n", noKey(), false},
 		{"2.56.0, a command alone", "git version 2.56.0\n", keys("hook.pre-commit.command\nx\x00"), true},
-		{"2.56.0, an event alone", "git version 2.56.0\n", keys("hook.probe.event\npre-commit\x00"), true},
+		{"2.56.0, an event alone", "git version 2.56.0\n", keys("hook.probe.event\nreference-transaction\x00"), true},
 		{"2.54.0, hook.command and hook.event, no name", "git version 2.54.0\n", keys("hook.event\npre-commit\x00hook.command\nx\x00"), true},
 		{"2.56.0, a dotted name, upper case", "git version 2.56.0\n", keys("hook.a.b.COMMAND\nx\x00"), true},
 		{"2.56.0, other hook keys", "git version 2.56.0\n", keys("hook.pre-commit.enabled\nfalse\x00hook.pre-commit.parallel\ntrue\x00hook.jobs\n2\x00hook.a.command.b.enabled\nfalse\x00"), false},
@@ -239,8 +241,10 @@ func TestTheHookReadRunsInTheWritesVerbsOwnEnvironment(t *testing.T) {
 }
 
 // TestWorkObjectsRunsPastTheHookRead: WorkObjects' hash-object, which fires no hook event, runs
-// on 2.54 and later with no hook read, in a repository whose configuration names a hook; a caller's
-// Writes verb of the same words is refused there. Planted failure: verbWork without noHook.
+// on 2.54 and later with no hook read, in a repository whose configuration names a pre-commit hook;
+// a caller's Writes verb of the same words is refused there on 2.54, and runs after the hook read on
+// 2.56, where hash-object's row of hookRows names no event. Planted failure: verbWork without
+// noHook.
 //
 // What it costs when this fails: WorkObjects answers HookConfig on a git Ready passes, which
 // docs/gitrun.md says it runs on.
@@ -259,8 +263,12 @@ func TestWorkObjectsRunsPastTheHookRead(t *testing.T) {
 		mine := verbWork()
 		mine.noHook = false
 		_, err = g.Run(t.Context(), root, mine, Input{Hooks: value(t, Path(), t.TempDir()), Stdin: []byte("a.txt\n")})
-		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != HookConfig {
+		nr, ok := errors.AsType[*NotReady](err)
+		switch {
+		case line == "git version 2.54.0\n" && (!ok || nr.Reason != HookConfig):
 			t.Errorf("%q: a caller's hash-object under Writes: %v, want NotReady HookConfig", line, err)
+		case line == "git version 2.56.0\n" && err != nil:
+			t.Errorf("%q: a caller's hash-object under Writes: %v, want the run", line, err)
 		}
 	}
 }
@@ -399,14 +407,14 @@ func failed(err error) bool {
 func TestNotReadyAndFailedSayWhatAndHow(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
-	for r := TooOld; r <= HiddenEntry; r++ {
+	for r := TooOld; r <= IgnoreCase; r++ {
 		e := &NotReady{Reason: r, Found: "2.30.0", Missing: "user.name"}
 		if e.Error() == "" || e.Fix() == "" || seen[e.Error()] || seen[e.Fix()] {
 			t.Errorf("reason %d: %q, fix %q, one empty or another reason's", r, e.Error(), e.Fix())
 		}
 		seen[e.Error()], seen[e.Fix()] = true, true
 	}
-	if e := (&NotReady{Reason: HiddenEntry + 1}); e.Fix() != "" || !strings.Contains(e.Error(), "reason 16") {
+	if e := (&NotReady{Reason: IgnoreCase + 1}); e.Fix() != "" || !strings.Contains(e.Error(), "reason 17") {
 		t.Errorf("an unknown reason: %q, fix %q", e.Error(), e.Fix())
 	}
 	cause := errors.New("cause")

@@ -60,32 +60,31 @@ func TestInitStartsOnlyWhereItsGitDirIsNewOrEmpty(t *testing.T) {
 		{"a cluster", "", "", []string{"-qb", "main", "x"}, false, 0},
 		{"two folders", "", "", []string{"x", "y"}, false, 0},
 	} {
-		base := t.TempDir()
-		switch link, ok := strings.CutSuffix(c.cfg, "@"); {
-		case ok:
-			if err := os.MkdirAll(filepath.Join(base, "x"), 0o700); err != nil {
-				t.Fatal(err)
+		t.Run(c.name, func(t *testing.T) {
+			base := t.TempDir()
+			switch link, ok := strings.CutSuffix(c.cfg, "@"); {
+			case ok:
+				if err := os.MkdirAll(filepath.Join(base, "x"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				mustLink(t, t.TempDir(), filepath.Join(base, filepath.FromSlash(link)))
+			case c.cfg != "":
+				writeFile(t, filepath.Join(base, filepath.FromSlash(c.cfg)), "[core]\n\tbare = false\n", 0o600)
 			}
-			if err := os.Symlink(t.TempDir(), filepath.Join(base, filepath.FromSlash(link))); err != nil {
-				t.Logf("%s: no link made, so the row is not run: %v", c.name, err)
-				continue
+			args := []Arg{Word("init")}
+			for _, w := range c.words {
+				args = append(args, Word(strings.ReplaceAll(w, "{}", base)))
 			}
-		case c.cfg != "":
-			writeFile(t, filepath.Join(base, filepath.FromSlash(c.cfg)), "[core]\n\tbare = false\n", 0o600)
-		}
-		args := []Arg{Word("init")}
-		for _, w := range c.words {
-			args = append(args, Word(strings.ReplaceAll(w, "{}", base)))
-		}
-		v := Verb{Name: "init", Args: args, Max: maxStdout, Writes: true, Bare: c.bare}
-		_, err := g.Run(t.Context(), filepath.Join(base, c.in), v, hooks())
-		nr, ok := errors.AsType[*NotReady](err)
-		switch {
-		case c.want == 0 && !errors.Is(err, ErrUnknownVerb):
-			t.Errorf("%s: %v, want ErrUnknownVerb", c.name, err)
-		case c.want != 0 && (!ok || nr.Reason != c.want || !strings.HasPrefix(nr.Found, base) || nr.Fix() == ""):
-			t.Errorf("%s: %v, want a *NotReady, InitGitDir, naming a folder under %s, with a fix", c.name, err, base)
-		}
+			v := Verb{Name: "init", Args: args, Max: maxStdout, Writes: true, Bare: c.bare}
+			_, err := g.Run(t.Context(), filepath.Join(base, c.in), v, hooks())
+			nr, ok := errors.AsType[*NotReady](err)
+			switch {
+			case c.want == 0 && !errors.Is(err, ErrUnknownVerb):
+				t.Errorf("%s: %v, want ErrUnknownVerb", c.name, err)
+			case c.want != 0 && (!ok || nr.Reason != c.want || !strings.HasPrefix(nr.Found, base) || nr.Fix() == ""):
+				t.Errorf("%s: %v, want a *NotReady, InitGitDir, naming a folder under %s, with a fix", c.name, err, base)
+			}
+		})
 	}
 	startedNothing(t, "an init whose git dir is already there", log, r)
 }

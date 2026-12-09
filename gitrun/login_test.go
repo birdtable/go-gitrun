@@ -165,7 +165,8 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 }
 
 // TestALoginNoAccountRunTakesTheAccountsHelpersAlone: a real git's Login fetch with NoAccount, under
-// WithHome, whose home's configuration names a hook (hook.x.command and hook.x.event), a
+// WithHome, whose home's configuration names a hook (hook.x.command and hook.x.event, on
+// reference-transaction, an event a fetch fires), a
 // credential.helper, and a url.<base>.insteadOf that sends every file:// and https:// address to a
 // folder that is not there:
 //   - from a file:// remote, the fetch runs and succeeds: the hook read did not read the account's
@@ -208,7 +209,7 @@ func TestALoginNoAccountRunTakesTheAccountsHelpersAlone(t *testing.T) {
 		_, progs[1], marks[1] = planted(t)
 		cfg := fmt.Sprintf("[credential]\n\thelper = %s\n[url \"file:///gone/\"]\n\tinsteadOf = file:///\n\tinsteadOf = https://\n", slash(progs[0]))
 		if hooked {
-			cfg += fmt.Sprintf("[hook \"x\"]\n\tcommand = %s\n\tevent = pre-push\n", slash(progs[1]))
+			cfg += fmt.Sprintf("[hook \"x\"]\n\tcommand = %s\n\tevent = reference-transaction\n", slash(progs[1]))
 		}
 		home = t.TempDir()
 		writeFile(t, filepath.Join(home, ".gitconfig"), cfg, 0o600)

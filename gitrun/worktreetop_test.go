@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
@@ -91,10 +92,7 @@ func TestADotGitThatIsNoGitDirIsWalkedPast(t *testing.T) {
 	t.Run("a sub/.git link to nothing", func(t *testing.T) {
 		t.Parallel()
 		_, sub := setUp(t)
-		if err := os.Symlink(filepath.Join(t.TempDir(), "none"), filepath.Join(sub, ".git")); err != nil {
-			t.Logf("no link made, so the row is not run: %v", err)
-			return
-		}
+		mustLink(t, filepath.Join(t.TempDir(), "none"), filepath.Join(sub, ".git"))
 		read(t, sub)
 	})
 }
@@ -140,6 +138,46 @@ func TestARootBelowALinkedWorkTreesTopIsRead(t *testing.T) {
 	}
 	if st, err := g.Status(t.Context(), filepath.Join(tree, "sub")); err != nil || st.Changed != 0 || st.Untracked != 1 {
 		t.Errorf("Status of a folder below a linked work tree's top: %+v, %v, want one untracked path, nil", st, err)
+	}
+}
+
+// TestARootBelowARelativeGitfilesTopIsRead: in a linked work tree whose .git is a gitfile naming
+// its git dir by a relative name, as an absorbed submodule's "gitdir: ../.git/modules/<name>" and a
+// tree added under worktree.useRelativePaths do, with an untracked sub/other.txt, Untracked of sub
+// lists other.txt relative to it, and Status of sub counts one untracked path and no changed one,
+// nil: the name is read from the gitfile's folder, as git reads it.
+//
+// What it costs when this fails: every absorbed submodule, and every work tree added with relative
+// paths, is refused a read git answers rightly, as a work tree not its repository's own.
+func TestARootBelowARelativeGitfilesTopIsRead(t *testing.T) {
+	t.Parallel()
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n", "sub/s.txt": "s\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tree := filepath.Join(t.TempDir(), "linked")
+	hostGit(t, repo, "worktree", "add", "--detach", tree)
+	tree, err := filepath.EvalSymlinks(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := filepath.EvalSymlinks(filepath.FromSlash(strings.TrimSpace(hostGit(t, tree, "rev-parse", "--absolute-git-dir"))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(tree, admin)
+	if err != nil || filepath.IsAbs(rel) {
+		t.Fatalf("no relative name from %s to %s: %q, %v", tree, admin, rel, err)
+	}
+	writeFile(t, filepath.Join(tree, ".git"), "gitdir: "+filepath.ToSlash(rel)+"\n", 0o600)
+	writeFile(t, filepath.Join(tree, "sub", "other.txt"), "o\n", 0o600)
+	read, err := os.Stat(filepath.FromSlash(strings.TrimSpace(hostGit(t, filepath.Join(tree, "sub"), "rev-parse", "--absolute-git-dir"))))
+	if want, serr := os.Stat(admin); err != nil || serr != nil || !os.SameFile(read, want) {
+		t.Fatalf("git in sub does not read the relative gitfile as naming %s (%v, %v), so this proves nothing", admin, err, serr)
+	}
+	if got, err := g.Untracked(t.Context(), filepath.Join(tree, "sub")); err != nil || !slices.Equal(got, []string{"other.txt"}) {
+		t.Errorf("Untracked of a folder below a relative gitfile's top: %q, %v, want [\"other.txt\"], nil", got, err)
+	}
+	if st, err := g.Status(t.Context(), filepath.Join(tree, "sub")); err != nil || st.Changed != 0 || st.Untracked != 1 {
+		t.Errorf("Status of a folder below a relative gitfile's top: %+v, %v, want one untracked path, nil", st, err)
 	}
 }
 
