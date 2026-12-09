@@ -356,7 +356,7 @@ func TestAHookOffItsVerbsRowRunsNoProgram(t *testing.T) {
 // on the git each system's tests run, and before 2.54, which runs no hook a configuration names,
 // fires none. On 2.54 and later update-ref's run must fire reference-transaction and clone's
 // post-checkout, so a run where the probe's programs leave no mark fails rather than passing with
-// the table unchecked; the events that fired are logged, and test.yml prints them on a pass too.
+// the table unchecked; the events that fired are logged.
 // Planted failure: clone's row without post-checkout; and, apart, the probe's programs writing
 // no mark.
 //
