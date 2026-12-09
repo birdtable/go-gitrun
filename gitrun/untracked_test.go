@@ -102,7 +102,7 @@ func TestUntrackedOfACleanTreeIsAnEmptyList(t *testing.T) {
 // all of them, or a large but real listing is turned away at stdout's 64 KiB.
 func TestUntrackedPastTheBandIsNoShortList(t *testing.T) {
 	t.Parallel()
-	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...)}
+	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Out("true\n\n"))}
 	ls := "* ls-files --others --exclude-standard -z"
 	g := newGit(t, standIn(t, append(ready, fake.When(ls, fake.Flood("u.txt\x00")))...), &runs{})
 	got, err := g.Untracked(t.Context(), t.TempDir())
@@ -121,6 +121,43 @@ func TestUntrackedPastTheBandIsNoShortList(t *testing.T) {
 			t.Errorf("Untracked of %s: %q, %v, want a *Failed and no list", name, got, err)
 		}
 	}
+	g = newGit(t, standIn(t, append(ready, fake.When(ls, fake.Out("u.txt\x00"), fake.Err("warning: one\nwarning: two\n")))...), &runs{})
+	got, err = g.Untracked(t.Context(), t.TempDir())
+	if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, errSpoke) || !strings.Contains(err.Error(), `"warning: one"`) || strings.Contains(err.Error(), "two") || got != nil {
+		t.Errorf("Untracked of an exit 0 with two lines on stderr: %q, %v, want a *Failed matching errSpoke naming the first line alone, and no list", got, err)
+	}
+}
+
+// TestUntrackedOutsideTheWorkTreeIsNotReady: in a repository whose local core.worktree names
+// another folder, which holds a file, Untracked of the repository's folder is a *NotReady,
+// OutsideWorkTree, and no list, as is Untracked when core.worktree names a folder below root,
+// and of the repository's .git folder. (A root below the top still lists, relative to root:
+// TestUntrackedListsAFileInANewFolder.)
+//
+// What it costs when this fails: a caller asks for the untracked files of the folder it holds and
+// is answered, with nil, another folder's files, or an empty list for a tree that has untracked
+// files, and reads the tree as clean.
+func TestUntrackedOutsideTheWorkTreeIsNotReady(t *testing.T) {
+	t.Parallel()
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	outside := func(what, root string) {
+		t.Helper()
+		got, err := g.Untracked(t.Context(), root)
+		if nr, ok := errors.AsType[*NotReady](err); !ok || nr.Reason != OutsideWorkTree || got != nil {
+			t.Errorf("Untracked %s: %q, %v, want a *NotReady, OutsideWorkTree, and no list", what, got, err)
+		}
+	}
+	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	writeFile(t, filepath.Join(repo, "mine.txt"), "m\n", 0o600)
+	other := t.TempDir()
+	writeFile(t, filepath.Join(other, "theirs.txt"), "o\n", 0o600)
+	hostGit(t, repo, "config", "core.worktree", other)
+	outside("under a core.worktree naming another folder", repo)
+	writeFile(t, filepath.Join(repo, "sub", "keep"), "", 0o600)
+	hostGit(t, repo, "config", "core.worktree", filepath.Join(repo, "sub"))
+	outside("under a core.worktree naming a folder below root", repo)
+	hostGit(t, repo, "config", "--unset", "core.worktree")
+	outside("of the .git folder", filepath.Join(repo, ".git"))
 }
 
 // TestUntrackedListsANestedRepositoryAsOneEntry: an untracked folder that holds a repository of

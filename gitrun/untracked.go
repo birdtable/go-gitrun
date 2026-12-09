@@ -3,6 +3,7 @@ package gitrun
 import (
 	"context"
 	"errors"
+	"strings"
 )
 
 // Untracked lists the untracked files of the work tree at root as git ls-files --others
@@ -19,25 +20,42 @@ import (
 // (core.untrackedCache=false), so git answers from the folders it reads; no hook, pager or other
 // program runs, and no index is written. docs/gitrun.md says what of git 2.56.0's source holds this.
 // A listing past 4 MiB is a *Failed matching ErrPastCap, never a short list.
+//
+// Untracked first reads, with rev-parse --is-inside-work-tree, whether root is in the work tree git
+// reports: a core.worktree that names another folder would have git list that folder's files, or
+// none, so a root outside it is a *NotReady, OutsideWorkTree, and no list. An exit 0 with anything
+// on stderr is a *Failed naming its first line, and no list: git warns there of a folder it could
+// not open, and leaves that folder's files out of a list that would read as whole.
 func (g *Git) Untracked(ctx context.Context, root string) ([]string, error) {
-	sess, err := g.open(ctx, root, true)
+	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return nil, err
 	}
-	out, err := sess.run(ctx, verbUntracked(), Input{})
-	if err != nil {
-		return nil, answer("git ls-files failed", err)
+	if err := s.inWorkTree(ctx); err != nil {
+		return nil, err
 	}
-	paths, err := parseUntracked(out)
+	return parsed(ctx, s, verbUntracked(), "ls-files", parseUntracked)
+}
+
+// inWorkTree is nil when the root is in the work tree git reports for its repository, at its top
+// or below it, and a *NotReady, OutsideWorkTree, when it is not: a core.worktree names another
+// folder, above or below it, or the root is inside a git dir. The answer is git's own, from
+// --is-inside-work-tree, so no path git printed is compared with the root.
+func (s *session) inWorkTree(ctx context.Context) error {
+	out, err := s.run(ctx, verbWorkTop(), Input{})
 	if err != nil {
-		return nil, &Failed{What: "git ls-files printed what it does not print", Err: err}
+		return answer("git rev-parse --is-inside-work-tree failed", err)
 	}
-	return paths, nil
+	if !strings.HasPrefix(string(out), "true\n") {
+		return &NotReady{Reason: OutsideWorkTree}
+	}
+	return nil
 }
 
 // verbUntracked is git ls-files listing the untracked files under the standard exclusions,
 // NUL-ended. ls-files without --modified is on the read list; this one also pins the untracked
-// cache off (untrackedPins). Objects, since with a sparse index ls-files may read a tree.
+// cache off (untrackedPins), and is quiet: a warning on stderr fails it. Objects, since with a
+// sparse index ls-files may read a tree.
 func verbUntracked() Verb {
 	return Verb{
 		Name:      "untracked",
@@ -45,6 +63,7 @@ func verbUntracked() Verb {
 		Max:       maxListing,
 		Objects:   true,
 		untracked: true,
+		quiet:     true,
 	}
 }
 

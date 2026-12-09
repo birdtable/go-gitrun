@@ -280,15 +280,7 @@ func (g *Git) Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.run(ctx, verbWorktrees(), Input{})
-	if err != nil {
-		return nil, answer("git worktree list failed", err)
-	}
-	trees, err := parseWorktrees(out)
-	if err != nil {
-		return nil, &Failed{What: "git worktree list printed what it does not print", Err: err}
-	}
-	return trees, nil
+	return parsed(ctx, s, verbWorktrees(), "worktree list", parseWorktrees)
 }
 
 // parseWorktrees reads what worktree list --porcelain -z prints: for each work tree, a field

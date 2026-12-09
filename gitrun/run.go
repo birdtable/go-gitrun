@@ -270,7 +270,12 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	}
 	res, err := proc.Run(ctx, c)
 	g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
-	return result(ctx, wait, res, err)
+	out, err := result(ctx, wait, res, err)
+	if err == nil && v.quiet && len(res.Stderr) > 0 {
+		line, _, _ := bytes.Cut(bytes.TrimSpace(res.Stderr), []byte("\n"))
+		return nil, fmt.Errorf("%w: %q", errSpoke, line)
+	}
+	return out, err
 }
 
 // stopGrace is how long a Deadline verb's git has, between SIGTERM and the kill, to remove its locks.

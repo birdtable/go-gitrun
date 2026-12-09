@@ -107,6 +107,10 @@ type Verb struct {
 	// untracked is gitrun's own verb that lists the untracked files (verbUntracked), whose argv
 	// pins core.untrackedCache off (untrackedPins); a caller's Verb never has it.
 	untracked bool
+	// quiet is gitrun's own verb whose exit 0 with anything on stderr is a failure, errSpoke, not
+	// its output (verbUntracked): git warns there of a folder it could not open and leaves it out.
+	// A caller's Verb never has it.
+	quiet bool
 	// NoAccount is a verb that reads no configuration of the account's but, with Login, its helper
 	// keys (Login): GIT_CONFIG_GLOBAL is the null device. Its home stays the account's, so files a
 	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
