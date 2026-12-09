@@ -10,8 +10,9 @@ import (
 // bytes, 1 to 64 MiB: git's built-in tar, its attributes' export-ignore and export-subst read
 // from the commit, and each file's content after the smudge filter an attribute names. The tar is
 // written as git prints it. A tar past limit ends the run and is a *Failed matching ErrPastCap; w
-// may hold part of the tar then, which the caller discards, as it does on any error. Memory holds
-// up to limit as well, as proc keeps what it hands on.
+// may hold part of the tar then, which the caller discards, as it does on any error. proc keeps
+// what it hands on and queues what w has not yet taken, so with a w slower than git, memory holds
+// up to about twice limit.
 //
 // It reads Programs first: a smudge or process filter that any scope git reads defines, the
 // repository's own (local or worktree, include.path followed) and the account's under WithHome,

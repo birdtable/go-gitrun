@@ -1,0 +1,233 @@
+package gitrun
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/birdtable/go-gitrun/gitenv/gittest"
+	"github.com/birdtable/go-testkit/fake"
+)
+
+// TestBlobToStreamsOneBlobUnderTheCallersCap: BlobTo of a 5 MiB blob, every byte value in it,
+// writes it whole under a cap of 6 MiB, and of an empty blob writes nothing and answers nil; under
+// a cap one byte below the blob's size it is a *Failed matching ErrPastCap and w is never called.
+// A tree's or a commit's object name is an ErrValue naming its type, and one the repository holds
+// no object for a *Missing, w never called. A writer that fails part-way, or writes short with no
+// error, ends the read and its error, or io.ErrShortWrite, is the answer.
+//
+// What it costs when this fails: hatch reads a .hatch-exempt entry cut short as if it were whole,
+// holds a blob past the cap it set, or reads a tree's listing as a file's bytes.
+func TestBlobToStreamsOneBlobUnderTheCallersCap(t *testing.T) {
+	t.Parallel()
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	big := make([]byte, 5<<20)
+	for i := range big {
+		big[i] = byte(i*7 + i>>11)
+	}
+	repo := gittest.Repo(t, map[string]string{"big.bin": string(big), "empty": ""}, nil)
+	oid := func(rev string) string { return strings.TrimSuffix(hostGit(t, repo, "rev-parse", rev), "\n") }
+	blob, empty := oid("HEAD:big.bin"), oid("HEAD:empty")
+
+	t.Run("a 5 MiB blob under a 6 MiB cap", func(t *testing.T) {
+		t.Parallel()
+		var buf bytes.Buffer
+		if err := g.BlobTo(t.Context(), repo, blob, &buf, 6<<20); err != nil || !bytes.Equal(buf.Bytes(), big) {
+			t.Errorf("BlobTo of a 5 MiB blob under 6 MiB: %v, %d bytes, want nil and the blob's %d", err, buf.Len(), len(big))
+		}
+	})
+
+	t.Run("an empty blob", func(t *testing.T) {
+		t.Parallel()
+		w := &counted{}
+		if err := g.BlobTo(t.Context(), repo, empty, w, 1); err != nil || w.n != 0 {
+			t.Errorf("BlobTo of an empty blob: %v, %d bytes, want nil and none", err, w.n)
+		}
+	})
+
+	t.Run("a cap one byte below the size", func(t *testing.T) {
+		t.Parallel()
+		w := &counted{}
+		err := g.BlobTo(t.Context(), repo, blob, w, int64(len(big))-1)
+		if _, ok := errors.AsType[*Failed](err); !ok || !errors.Is(err, ErrPastCap) || w.calls != 0 {
+			t.Errorf("BlobTo under a cap one byte short: %v, %d writes, want a *Failed matching ErrPastCap and none", err, w.calls)
+		}
+	})
+
+	for _, c := range []struct{ what, rev string }{{"tree", "HEAD^{tree}"}, {"commit", "HEAD"}} {
+		t.Run("a "+c.what+"'s object name", func(t *testing.T) {
+			t.Parallel()
+			w := &counted{}
+			err := g.BlobTo(t.Context(), repo, oid(c.rev), w, maxBlobTo)
+			if !errors.Is(err, ErrValue) || !strings.Contains(err.Error(), `"`+c.what+`"`) || w.calls != 0 {
+				t.Errorf("BlobTo of a %s: %v, %d writes, want an ErrValue naming %q and none", c.what, err, w.calls, c.what)
+			}
+		})
+	}
+
+	t.Run("an object name the repository lacks", func(t *testing.T) {
+		t.Parallel()
+		w := &counted{}
+		absent := strings.Repeat("ab", 20)
+		err := g.BlobTo(t.Context(), repo, absent, w, maxBlobTo)
+		if m, ok := errors.AsType[*Missing](err); !ok || m.Rev != absent || w.calls != 0 {
+			t.Errorf("BlobTo of %s: %v, %d writes, want a *Missing naming it and none", absent, err, w.calls)
+		}
+	})
+
+	t.Run("a writer that fails part-way", func(t *testing.T) {
+		t.Parallel()
+		bad := errors.New("the writer is full")
+		w := &failing{after: 64 << 10, err: bad}
+		if err := g.BlobTo(t.Context(), repo, blob, w, 6<<20); !errors.Is(err, bad) || w.n == 0 {
+			t.Errorf("BlobTo to a writer that fails after 64 KiB: %v, %d bytes taken, want its error after some", err, w.n)
+		}
+	})
+
+	t.Run("a writer that writes short", func(t *testing.T) {
+		t.Parallel()
+		if err := g.BlobTo(t.Context(), repo, blob, &failing{short: true}, 6<<20); !errors.Is(err, io.ErrShortWrite) {
+			t.Errorf("BlobTo to a writer that writes short: %v, want io.ErrShortWrite", err)
+		}
+	})
+}
+
+// TestBlobToRefusesAnythingButAFullObjectName: BlobTo handed HEAD:x, main~1, a short object name,
+// one of 41 digits, one in upper case, -x, a nil writer, a cap of 0 or one past 64 MiB less 97
+// answers ErrValue and starts no program.
+//
+// What it costs when this fails: a caller's text reaches cat-file as a revision, so a path of a
+// tree or a ref's history picks the object, never the name the caller read with Names or ls-tree.
+func TestBlobToRefusesAnythingButAFullObjectName(t *testing.T) {
+	t.Parallel()
+	logPath, log := logged(t)
+	none := &runs{}
+	g := newGit(t, logPath, none)
+	full := strings.Repeat("a", 40)
+	for _, c := range []struct {
+		what, oid string
+		w         io.Writer
+		limit     int64
+	}{
+		{"HEAD:x", "HEAD:x", io.Discard, 1},
+		{"main~1", "main~1", io.Discard, 1},
+		{"a short name", "abc1234", io.Discard, 1},
+		{"41 digits", full + "a", io.Discard, 1},
+		{"upper case", strings.ToUpper(full[:1]) + full[1:], io.Discard, 1},
+		{"-x", "-x", io.Discard, 1},
+		{"a nil writer", full, nil, 1},
+		{"a cap of 0", full, io.Discard, 0},
+		{"a cap past 64 MiB less 97", full, io.Discard, maxBlobTo + 1},
+	} {
+		if err := g.BlobTo(t.Context(), t.TempDir(), c.oid, c.w, c.limit); !errors.Is(err, ErrValue) {
+			t.Errorf("BlobTo, %s: %v, want ErrValue", c.what, err)
+		}
+	}
+	startedNothing(t, "BlobTo handed no full object name, no writer or a cap out of range", log, none)
+}
+
+// TestBlobToReadsWhatGitPrintsWhole: a stand-in cat-file --batch whose blob ends short, lacks the
+// newline after it, prints past it, heads another object, prints a header past 96 bytes, or exits
+// 1 after the whole blob is a *Failed, never a whole read; the blob it printed whole and exit 0 is
+// nil.
+//
+// What it costs when this fails: a blob cut short, or a run that failed, is handed to hatch as a
+// whole entry.
+func TestBlobToReadsWhatGitPrintsWhole(t *testing.T) {
+	t.Parallel()
+	oid := strings.Repeat("c", 40)
+	for _, c := range []struct {
+		what string
+		out  string
+		code int
+		ok   bool
+		says string
+	}{
+		{"the blob whole", oid + " blob 3\nabc\n", 0, true, ""},
+		{"a short blob", oid + " blob 10\nabc", 0, false, ""},
+		{"no newline after", oid + " blob 3\nabcX", 0, false, ""},
+		{"bytes past it", oid + " blob 3\nabc\nmore", 0, false, ""},
+		{"another object", strings.Repeat("d", 40) + " blob 3\nabc\n", 0, false, ""},
+		// No header git prints reaches 96 bytes, so the line is refused for its length, before
+		// it is held whole, not for the size it fails to parse to.
+		{"a header past 96 bytes", oid + " blob " + strings.Repeat("1", 60) + "\nabc\n", 0, false, "not a line of under 96 bytes"},
+		{"exit 1", oid + " blob 3\nabc\n", 1, false, ""},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			t.Parallel()
+			path := standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...),
+				fake.When("* cat-file --batch", fake.Out(c.out), fake.Exit(c.code)))
+			var buf bytes.Buffer
+			err := newGit(t, path, &runs{}).BlobTo(t.Context(), t.TempDir(), oid, &buf, 64)
+			_, failed := errors.AsType[*Failed](err)
+			switch {
+			case c.ok && (err != nil || buf.String() != "abc"):
+				t.Errorf("BlobTo of %q: %v, %q, want nil and abc", c.out, err, buf.String())
+			case !c.ok && !failed:
+				t.Errorf("BlobTo of %q, exit %d: %v, want a *Failed", c.out, c.code, err)
+			case c.says != "" && !strings.Contains(err.Error(), c.says):
+				t.Errorf("BlobTo of %q: %v, want a *Failed saying %q", c.out, err, c.says)
+			}
+		})
+	}
+}
+
+// TestBlobToRunsNoFilterTheRepositoryDefines: in a repository whose local configuration sets
+// filter.x.smudge, or filter.x.process, to a program that leaves a mark and exits 1, and whose
+// .gitattributes gives the blob's path filter=x, BlobTo of that blob writes its bytes as stored and
+// answers nil, and the program leaves no mark: cat-file --batch without --filters runs no filter,
+// so a filter defined in any scope is no refusal of BlobTo's, as it is of Archive's.
+//
+// What it costs when this fails: hatch's read of a blob refuses on every Mac whose system
+// configuration sets git-lfs's filter.lfs.smudge, GitHub's macOS runners among them, or a
+// repository's own program runs on a blob read.
+func TestBlobToRunsNoFilterTheRepositoryDefines(t *testing.T) {
+	t.Parallel()
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	for _, key := range []string{"smudge", "process"} {
+		t.Run("a local "+key+" filter", func(t *testing.T) {
+			t.Parallel()
+			repo, prog, mark := attributed(t, "a.txt filter=x\n")
+			appendConfig(t, repo, "[filter \"x\"]\n\t"+key+" = "+slash(prog)+"\n")
+			oid := strings.TrimSuffix(hostGit(t, repo, "rev-parse", "HEAD:a.txt"), "\n")
+			var buf bytes.Buffer
+			err := g.BlobTo(t.Context(), repo, oid, &buf, 64)
+			noMark(t, "BlobTo, a local "+key+" filter", mark, err)
+			if err != nil || buf.String() != "a\n" {
+				t.Errorf("BlobTo, a local %s filter on the blob: %v, %q, want nil and the bytes as stored, %q", key, err, buf.String(), "a\n")
+			}
+		})
+	}
+}
+
+// counted is a writer that counts its calls and the bytes it was given.
+type counted struct{ calls, n int }
+
+func (c *counted) Write(p []byte) (int, error) {
+	c.calls++
+	c.n += len(p)
+	return len(p), nil
+}
+
+// failing is a writer that takes after bytes and then fails with err, or, with short, writes one
+// byte short of each call with no error.
+type failing struct {
+	after, n int
+	err      error
+	short    bool
+}
+
+func (f *failing) Write(p []byte) (int, error) {
+	if f.short {
+		return len(p) - 1, nil
+	}
+	if f.n+len(p) > f.after {
+		took := f.after - f.n
+		f.n = f.after
+		return took, f.err
+	}
+	f.n += len(p)
+	return len(p), nil
+}

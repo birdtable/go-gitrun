@@ -67,6 +67,9 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   `Include` path past it is `ErrPastCap` naming that path.
 - `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
   `NotReady` where a smudge or process filter of any scope git reads would run.
+- `BlobTo`: one blob by its full object name, on your writer under a cap you pass. Its header is
+  read first, so a missing object is `Missing`, another type is `ErrValue`, and a blob past the cap
+  is `ErrPastCap` with nothing written; a revision or a short name is refused before git starts.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.

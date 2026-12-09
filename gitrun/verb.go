@@ -94,8 +94,8 @@ type Verb struct {
 	stream bool
 	// noHook is gitrun's own Writes verb that fires no hook event, run without the hook read.
 	noHook bool
-	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites); a
-	// caller's Verb never has it.
+	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites), or its
+	// own stream read (verbBlobTo); a caller's Verb never has it.
 	own bool
 	// literal is gitrun's own verb whose path slots each carry gitrun's fixed pathspec magic,
 	// literal among it, so git reads each path as a name alone (verbPatchPaths). A caller's Verb

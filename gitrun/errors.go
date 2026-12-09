@@ -19,8 +19,9 @@ var (
 	// ErrBadPath is a text refused as a path of this system (Path): not absolute, not clean, not
 	// UTF-8, or holding a control character. A run's folder and every path of its Input are one.
 	ErrBadPath = errors.New("gitrun: not a path gitrun hands git")
-	// ErrValue is a text refused by OID, by a caller's kind, or by a slot it is written at, and a
-	// value New refuses for an Option: a deadline out of its range, or a nil check.
+	// ErrValue is a text refused by OID, by a caller's kind, or by a slot it is written at, a
+	// value New refuses for an Option: a deadline out of its range, or a nil check, and an object
+	// of another type than BlobTo reads.
 	ErrValue = errors.New("gitrun: not a value of its kind")
 	// ErrSlots is a run whose values or input do not fit its verb: a value of another kind, one
 	// value too many or too few, an Input the verb's flags do not take, or an Input.Env entry Input
