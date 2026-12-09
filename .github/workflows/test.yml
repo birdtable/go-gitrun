@@ -1,24 +1,18 @@
-# Runs go vet, go test, govulncheck and the release tier's other checks on GitHub's hosted runners,
-# for Linux, macOS and Windows on every pull request, every tag and by hand. A landing on main runs
-# nothing: the lander's merge check lands a pull request only while its head is up to date with main,
-# so main's tree is the one its pull request's run proved. GitHub does not enforce it, as main has no
-# branch protection. A tag runs every job again at the tagged commit. A push
-# from a machine runs only hooks/pre-push, which checks what would leave (hatch leak) and tests
-# nothing, so these jobs are where a change is tested. The test job is the one that needs a Mac, so
-# it is the run's one macOS job: the organization's repositories share five macOS jobs at once, and a
-# job that waits for one can wait out its timeout. govulncheck and task ci read the code built for a
-# system by GOOS, so they run on Linux for darwin and windows too, and task ci on Windows as well.
-# It holds no secret, and its token reads the repository's contents alone. Every module is fetched
-# through the public Go module proxy, as a program that imports go-gitrun fetches them, and nothing is
-# kept in the Actions cache.
+# The merge gate, a caller of birdtable/ci's go-lib.yml: the tests on Linux, macOS and Windows under the race detector,
+# static checks, govulncheck on Linux, the dependency, docs and workflow checks. What each shared job does and every
+# setting: birdtable/ci docs/go-lib.md. The jobs here hold what is go-gitrun's own: task ci on Linux and Windows, the
+# gragas rulebook check with the lint for three systems, and govulncheck for darwin and windows. A landing on main runs
+# nothing: a pull request lands only while its head is up to date with main. A push from a machine runs only
+# hooks/pre-push, so these jobs are where a change is tested. It holds no secret, and its token reads the repository's
+# contents alone.
 name: test
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
 
-# A newer push to the same branch, pull request or tag cancels the run it supersedes, so that run's
-# runners go back to the pool.
+# A newer push to the same branch or pull request cancels the run it supersedes.
 concurrency:
   group: test-${{ github.ref }}
   cancel-in-progress: true
@@ -27,210 +21,32 @@ permissions:
   contents: read
 
 jobs:
-  # A pull request that changes only the changelog (CHANGELOG.md, .changes/) and images outside testdata/ runs no other
-  # job, and verdict passes it: neither can break a build, and the release tier proves the tagged tree on every system.
-  # Anything else runs every job.
-  scope:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: ${{ github.event_name == 'pull_request' }}
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: diff
-        timeout-minutes: 2
-        shell: bash
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          code=true
-          files=
-          if [ "$EVENT" = pull_request ]; then
-            # The pull request's merge commit against its first parent, main: exactly what the pull request changes.
-            # --no-renames prints a moved file's old name as well as its new one: with rename detection, a code file
-            # moved under .changes/ printed only its new name, and read as a changelog change.
-            # -z prints each name as it is, ended by a NUL, where git would quote a name with a byte past ASCII, a
-            # quote or a backslash. grep reads the list from a file: behind a pipe, under pipefail, a writer that
-            # grep -q leaves at its first match dies of SIGPIPE once the list outgrows the pipe (64 KiB), and that
-            # status read as no code changed, so a large pull request ran no job. Only grep's no match, exit 1,
-            # sets code false; a failed or empty diff and a grep error leave it true
-            # (tools/gate's TestScopeRunsTheJobsForAnyChangeButTheChangelogsAndImages).
-            # An image (.svg, .png, .jpg, .jpeg, .gif, .webp) is read by no test, lint or check, unless it is
-            # under a testdata/ folder: so when every name is the changelog's or an image's, a second grep
-            # looks for a testdata/ folder in the list, and only its no match sets code false.
-            list=$(mktemp)
-            if git diff --name-only --no-renames -z HEAD^1 HEAD > "$list" && [ -s "$list" ]; then
-              found=0
-              grep -qzvE '^(CHANGELOG\.md|\.changes/.+|.+\.(svg|png|jpe?g|gif|webp))$' "$list" || found=$?
-              if [ "$found" -eq 1 ]; then
-                found=0
-                grep -qzE '(^|/)testdata/' "$list" || found=$?
-                if [ "$found" -eq 1 ]; then
-                  code=false
-                fi
-              fi
-            fi
-            files=$(tr '\0' '\n' < "$list")
-          fi
-          echo "changed files: ${files:-(not a pull request)}; code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+  ci:
+    uses: birdtable/ci/.github/workflows/go-lib.yml@main
+    with:
+      modules: '[".", "tools/gate"]'
+      lint-modules: '["."]'
+      race: legs
+      # internal/contract compares the tree with its last tag and refuses a shallow clone.
+      prepare: .github/ci/prepare.sh
+      # The repository's own api gate, in task ci, accepts the breaks api/breaks records; the shared one does not.
+      api: false
+      # The gragas job below adds and approves the lint plugin gragas check needs.
+      gragas: off
 
-  test:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        # Every system on every run, pull requests included: the push from a machine tests nothing,
-        # so a pull request is tested on Linux, macOS and Windows at its own head.
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    # No job-level timeout-minutes: a job's counts from when it is queued, so one that waits for a
-    # runner is cancelled with no step run. Each step that runs a test or a tool has the minutes.
-    # No GOFLAGS or GOPROXY: go's defaults, -mod=readonly and the public proxy, so a go.mod or go.sum
-    # that needs tidying is refused here rather than quietly changed on the runner.
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # The whole history and its tags, not one commit: internal/contract's tests compare the tree
-      # with its last tag, and refuse a shallow clone.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: go vet
-        timeout-minutes: 30
-        run: go vet ./...
-      # go test runs as the release tier runs it, with the race detector, in shuffled order and never
-      # from the test cache, and writes its events as JSON for the step after it to count.
-      - name: go test
-        id: test
-        timeout-minutes: 30
-        run: |
-          race=-race
-          if [ "$(go env CGO_ENABLED)" != 1 ]; then
-            race=
-          fi
-          echo "GO_TEST_RACE=${race:-off}" >> "$GITHUB_ENV"
-          go test -json $race -shuffle=on -count=1 ./... > "$RUNNER_TEMP/go-test.json"
-      # Counts the passed, failed and skipped tests into the log and the job summary, with the git
-      # the tests ran (the hook table's probe test reads that git's events) and the events each of
-      # that test's rows fired, on a pass too, so the log shows the probe's hooks ran; prints each
-      # failed or skipped test's own output, and is red on any failure and on any skip: a test that
-      # skips on a runner proves nothing there. No test is left out by -skip: no test of this module
-      # runs the repo's own tooling, which lives in tools/gate, a module of its own.
-      - name: test counts
-        if: ${{ !cancelled() && steps.test.outcome != 'skipped' }}
-        env:
-          TEST_OUTCOME: ${{ steps.test.outcome }}
-        run: |
-          events="$RUNNER_TEMP/go-test.json"
-          count() { jq -R -n --arg a "$1" '[inputs | fromjson? | select(.Test != null and .Action == $a)] | length' "$events" | tr -d '\r'; }
-          passed=$(count pass)
-          failed=$(count fail)
-          skipped=$(count skip)
-          jq -R -n -r '[inputs | fromjson? | select(.Test != null)] as $e
-            | ($e | map(select(.Action == "fail" or .Action == "skip") | .Package + " " + .Test)) as $bad
-            | $e[] | select(.Action == "output") | select((.Package + " " + .Test) as $k | any($bad[]; . == $k)) | .Output' "$events" | tr -d '\r'
-          jq -R -n -r '[inputs | fromjson? | select(.Test == null and .Action == "fail")] | .[] | "FAIL " + .Package' "$events" | tr -d '\r'
-          jq -R -n -r '[inputs | fromjson? | select(.Action == "output" and ((.Test // "") | startswith("TestEachHookRowNamesEveryEventItsRunFires/")) and (.Output | contains(" fired ")))] | .[].Output | sub("^ +"; "") | rtrimstr("\n")' "$events" | tr -d '\r' | tee -a "$GITHUB_STEP_SUMMARY"
-          line="tests: $passed passed, $failed failed, $skipped skipped (race $GO_TEST_RACE; $(git --version | tr -d '\r'))"
-          echo "$line"
-          echo "$line" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$TEST_OUTCOME" != success ] || [ "$failed" -ne 0 ] || [ "$skipped" -ne 0 ] || [ "$passed" -eq 0 ]; then
-            exit 1
-          fi
-
-  # govulncheck over each module of the repo, for each system the test job runs on. A standard library
-  # advisory can reach one system alone (GO-2026-6604 reached Windows alone), and govulncheck reads
-  # the files GOOS and GOARCH select, as go build does, so each system has a job of its own, on Linux:
-  # linux/amd64, darwin/arm64 and windows/amd64, the systems and architectures of the test job's
-  # runners. Neither module has a cgo file, and darwin's standard library reads the same files with
-  # cgo on or off, so the job reads what a run on a Mac or on Windows read.
-  govulncheck:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - goos: linux
-            goarch: amd64
-          - goos: darwin
-            goarch: arm64
-          - goos: windows
-            goarch: amd64
-    name: govulncheck (${{ matrix.goos }}/${{ matrix.goarch }})
-    runs-on: ubuntu-latest
-    # No job-level timeout-minutes, as in test.
-    defaults:
-      run:
-        shell: bash
-    # The standard library govulncheck checks is the toolchain's that runs it. With GOTOOLCHAIN
-    # local in its environment, setup-go installs the version of go.mod's go line, never of a
-    # toolchain line go.mod may hold (the test job's setup-go takes that one), and local holds
-    # every go command here to it, not to one that tools/govulncheck.mod's own toolchain line
-    # would switch to. So this job checks the go line's standard library, a caller's floor: a
-    # fix in a later toolchain clears it only once the go line moves to that version, and a
-    # toolchain line alone does not.
-    env:
-      GOTOOLCHAIN: local
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      # govulncheck is the version tools/govulncheck.mod pins, as the release tier runs it. It exits
-      # non-zero on any vulnerability the code calls, which fails the job; nothing is allowed past it.
-      # The root module, then tools/gate, the repo's one nested module. govulncheck is built for the
-      # runner, with no GOOS set, since go tool with GOOS set would build it for that system; then
-      # GOOS and GOARCH name the system it reads.
-      - name: govulncheck
-        timeout-minutes: 15
-        env:
-          TARGET_GOOS: ${{ matrix.goos }}
-          TARGET_GOARCH: ${{ matrix.goarch }}
-        run: |
-          go version
-          bin=$(go tool -modfile=tools/govulncheck.mod -n govulncheck)
-          echo "govulncheck for $TARGET_GOOS/$TARGET_GOARCH"
-          GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" ./...
-          GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" -C tools/gate ./...
-
-  # checks is task ci: the release tier's members but test and vuln, which are the jobs above, and
-  # secrets-staged, which reads staged files and has none here, with the commit tier's example. These
-  # were the push tier's members, which a push from a machine no longer runs. vet, build, lint,
-  # gate-vet, gate-lint, api, licenses and notice-check set GOOS for linux, darwin and windows, so
-  # one run on Linux checks all three. layers sets linux and windows on every runner, as it did on
-  # macOS, and lint's depguard holds darwin's files to the same rows. GOOS is not set around task ci,
-  # which would build task and each pinned tool for a system the runner cannot run. api reads the
-  # last tag and secrets the whole history, so the clone is whole; changelog parses every fragment
-  # in .changes/unreleased. It runs on Windows too, which no GOOS on Linux stands for: there the
-  # Taskfile's commands and the pinned tools run as a Windows contributor runs them. It does not run
-  # on macOS, whose hosted runners are few: the test job is the run's one macOS job. go-gitrun builds
-  # for no system past linux, darwin and windows, so there is no cross-build of solaris, illumos or
-  # aix to run.
+  # checks is task ci: the release tier's members but test and vuln, with the commit tier's example. It runs on Windows
+  # too, where the Taskfile's commands and the pinned tools run as a Windows contributor runs them. api reads the last
+  # tag and secrets the whole history, so the clone is whole.
   checks:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
+    needs: [ci]
+    if: ${{ !cancelled() && needs.ci.outputs.skip != 'true' && github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # No job-level timeout-minutes, as in test.
+    # No job-level timeout-minutes: a job's counts from when it is queued, so one that waits for a runner is cancelled
+    # with no step run. Each step that runs a tool has the minutes.
     defaults:
       run:
         shell: bash
@@ -298,10 +114,9 @@ jobs:
   # members read them, each with every finding and its count per linter, then gragas check over the
   # pin. Every lint runs before the job's verdict, so one red system hides no other.
   gragas:
-    needs: scope
-    if: ${{ needs.scope.outputs.code == 'true' }}
+    needs: [ci]
+    if: ${{ !cancelled() && needs.ci.outputs.skip != 'true' && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    # No job-level timeout-minutes, as in test.
     defaults:
       run:
         shell: bash
@@ -365,26 +180,60 @@ jobs:
         run: |
           if [ "$RED" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi
 
+  # govulncheck for darwin and windows: the shared deps job reads linux alone, and a standard library advisory can reach
+  # one system alone (GO-2026-6604 reached Windows alone). govulncheck reads the files GOOS and GOARCH select, so it
+  # runs on Linux for both.
+  govulncheck:
+    needs: [ci]
+    if: ${{ !cancelled() && needs.ci.outputs.skip != 'true' && github.event.pull_request.draft != true }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: darwin
+            goarch: arm64
+          - goos: windows
+            goarch: amd64
+    name: govulncheck (${{ matrix.goos }}/${{ matrix.goarch }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+    # GOTOOLCHAIN local holds every go command here to the go line's standard library, a caller's floor: setup-go
+    # installs the version of go.mod's go line, and a toolchain line of tools/govulncheck.mod does not switch it.
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # govulncheck is built for the runner, with no GOOS set, since go tool with GOOS set would build it for that
+      # system; then GOOS and GOARCH name the system it reads.
+      - name: govulncheck
+        timeout-minutes: 15
+        env:
+          TARGET_GOOS: ${{ matrix.goos }}
+          TARGET_GOARCH: ${{ matrix.goarch }}
+        run: |
+          go version
+          bin=$(go tool -modfile=tools/govulncheck.mod -n govulncheck)
+          echo "govulncheck for $TARGET_GOOS/$TARGET_GOARCH"
+          GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" ./...
+          GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" -C tools/gate ./...
+
   # The one check of this workflow that main's rules require, beside public-text. Red unless every job is green, or
-  # unless the pull request changes only the changelog and images and scope skipped the rest.
+  # skipped because the change reaches no code or the pull request is a draft.
   verdict:
     if: ${{ always() }}
-    needs: [scope, test, govulncheck, checks, gragas]
+    needs: [ci, checks, gragas, govulncheck]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
-      - name: every job of the run is green
-        timeout-minutes: 5
-        shell: bash
-        env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          SCOPE: ${{ needs.scope.result }}
-          CODE: ${{ needs.scope.outputs.code }}
-        run: |
-          if [ "$CODE" = false ] && [ "$SCOPE" = success ]; then
-            echo "only the changelog and images changed: no other job ran"; exit 0
-          fi
-          echo "results: $RESULTS"
-          for r in $RESULTS; do
-            [ "$r" = success ] || exit 1
-          done
+      - uses: birdtable/ci/actions/verdict@abee660db6d86480e63d2519a4b0cd3f7f4935eb # main
+        with:
+          needs: ${{ toJSON(needs) }}
+          may-skip: ${{ (needs.ci.outputs.skip == 'true' || github.event.pull_request.draft == true) && '["checks", "gragas", "govulncheck"]' || '[]' }}
