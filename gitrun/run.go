@@ -133,8 +133,8 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // argv is every argument of a run of v after git's path: a Transports verb's resets, then v's -c
 // pairs, then the prefix, after them so that no pair sets a key the
 // prefix pins (git takes the last value a -c gives a key), then a Writes verb's hooks pins, then
-// init.defaultBranch for an init handed the home's (homeBranch), or an ident verb's identPins,
-// after the verb's own pairs so that they stand over them, then the subcommand,
+// init.defaultBranch for an init handed the home's (homeBranch), an ident verb's identPins, or an
+// untracked verb's untrackedPins, after the verb's own pairs so that they stand over them, then the subcommand,
 // --upload-pack=git-upload-pack for a Transports verb, --template= for init and clone, or
 // --no-autostash for merge, and the rest of rest, v's filled arguments.
 //
@@ -179,6 +179,9 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	if v.ident {
 		branch = identPins()
 	}
+	if v.untracked {
+		branch = untrackedPins()
+	}
 	switch rest[i] {
 	case "init":
 		after = []string{"--template="}
@@ -206,6 +209,12 @@ func identPins() []string {
 	}
 	return p
 }
+
+// untrackedPins is the -c pair that holds the untracked cache off in gitrun's own untracked verb
+// (argv): git takes the last value a -c gives, so it stands over the repository's
+// core.untrackedCache, and git answers from the folders it reads, never from a cache the
+// repository wrote into its index. The prefix's core.fsmonitor=false already holds the monitor off.
+func untrackedPins() []string { return []string{"-c", "core.untrackedCache=false"} }
 
 // transportResets is the -c pairs a Transports verb's run starts with (argv).
 func transportResets() []string {

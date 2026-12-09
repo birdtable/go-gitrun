@@ -70,6 +70,9 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 - `BlobTo`: one blob by its full object name, on your writer under a cap you pass. Its header is
   read first, so a missing object is `Missing`, another type is `ErrValue`, and a blob past the cap
   is `ErrPastCap` with nothing written; a revision or a short name is refused before git starts.
+- `Untracked`: the untracked files under root, relative to it, ignored ones left out, each file of
+  a new folder by its own path and a nested repository as one `dir/` entry; no filter, fsmonitor
+  or untracked cache takes part, so a filter of any scope refuses nothing.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.

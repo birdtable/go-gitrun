@@ -104,6 +104,9 @@ type Verb struct {
 	// ident is gitrun's own verb that makes a commit, whose author and committer argv pins to
 	// gitrun <gitrun@invalid> (identPins); a caller's Verb never has it.
 	ident bool
+	// untracked is gitrun's own verb that lists the untracked files (verbUntracked), whose argv
+	// pins core.untrackedCache off (untrackedPins); a caller's Verb never has it.
+	untracked bool
 	// NoAccount is a verb that reads no configuration of the account's but, with Login, its helper
 	// keys (Login): GIT_CONFIG_GLOBAL is the null device. Its home stays the account's, so files a
 	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
