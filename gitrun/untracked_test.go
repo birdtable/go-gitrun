@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -72,13 +71,7 @@ func TestUntrackedListsAFileInANewFolder(t *testing.T) {
 func TestUntrackedGivesANameWithANewlineOrASpaceWhole(t *testing.T) {
 	t.Parallel()
 	repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
-	names := []string{"a b.txt", "q\"t.txt", "s\\b.txt", "t\tb.txt", "é.txt"}
-	if runtime.GOOS == "windows" {
-		// A name with a tab, a double quote or a backslash in it is no file name on Windows either.
-		names = []string{"a b.txt", "é.txt"}
-	} else {
-		names = append(names, "c\nd.txt")
-	}
+	names := untrackedNames()
 	for _, name := range names {
 		writeFile(t, filepath.Join(repo, name), "u\n", 0o600)
 	}
