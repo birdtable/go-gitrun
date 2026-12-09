@@ -381,6 +381,7 @@ answers either all of it or an error and nothing:
 |---|---|---|
 | ls-tree -z --long | `[]Entry` | a file, link or submodule each, its type its mode's; one object name length; a size of digits, no sign or leading zero, none for a submodule; each path after the one before in git's order, so none twice |
 | ls-files -z with the format `%(objectmode) %(objectname) %(objectsize) %(stage)%x09%(path)` | `[]Entry`, and whether a path is unmerged | stage 0 to 3; each stage-0 path once; an unmerged path held as any other |
+| ls-files --others --exclude-standard -z | `[]string`, Untracked's | each path NUL-ended and none empty, as it is on disk, in git's order; a nested repository's folder ends in `/`; nothing printed is an empty list, not nil |
 | for-each-ref | `[]Tag` | a ref under refs/tags/ whose name TagName takes, though git stores names it refuses (`-x`, `@`); each object name of the listing's length; a commit, or a tag of a commit, and nothing else (git 2.38 to 2.43 peel a tag one level, so a tag of a tag there is refused) |
 | merge-base, rev-list, rev-parse | object names | each a line, of one length; a range's commit once |
 | cat-file --batch, for commits | `[]Message` | each headed by the commit asked for, of the size its line gives; the message as stored: an encoding other than UTF-8 in its header, or a NUL in it, is ErrHidden, as git log would answer less |
@@ -456,13 +457,20 @@ an error and nothing, and an empty list, never nil, for none.
 | `ScopeHookKeys(root, scope)` | config `--system`, `--global`, `--local` or `--worktree` -z --no-includes --name-only --get-regexp `^(hook\|include\|includeif)\.`, word for word | the hook, include and includeIf keys of the scope's file alone, an include key answered and what its file sets not, so a file holding one cannot be read whole; ScopeCommand, the zero Scope or one past the list is ErrValue and starts nothing; none is an empty list |
 | `ScopeValues(root, scope, key)` | config `<scope>` -z --get-all core.hooksPath, or -z --type=bool --get-all extensions.worktreeConfig, word for word | the key's values in the scope's file alone, extensions.worktreeConfig's as true or false; a scope as for ScopeHookKeys, and a ScopeKey off the list, is ErrValue and starts nothing; none is an empty list |
 | `Status(root)` | Programs' read, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key |
+| `Untracked(root)` | rev-parse --is-inside-work-tree --show-prefix, then `-c core.untrackedCache=false` ls-files --others --exclude-standard -z | the untracked files, relative to root, in git's order, unquoted; an ignored file left out; each file of an untracked folder by its own path; a nested repository one entry, its folder and `/`; no submodule read; none an empty list, not nil; past 4 MiB a `*Failed` matching ErrPastCap, never a short list; a root outside the work tree git reports, under a core.worktree that names another folder or inside a git dir, a `*NotReady`, OutsideWorkTree, and no list; an exit 0 with anything on stderr a `*Failed` naming its first line, and no list; no filter run and a filter of any scope no refusal |
 
-Every method but Who, FormatPretty, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Worktrees, RemoveWorktree, SetHooksPath, RemoteURL, RemoteRefs and the scope reads reads objects, so it runs only on a
+Every method but Who, FormatPretty, Programs, HookKeys, Merging's read of the file, WorkObjects, Status, Untracked, Worktrees, RemoveWorktree, SetHooksPath, RemoteURL, RemoteRefs and the scope reads reads objects, so it runs only on a
 git Ready passes, and a shallow clone, a root below its work tree's top, or an index mid-merge is a
 `*NotReady` with its Reason. Status runs only on a git Ready's band check passes, and counts what git
 status counts in each of those: a merge's paths as Unmerged, and from a folder below the top, the
-whole work tree. A cat-file never takes `--filters` or `--textconv`, and no ls-files
-takes `-m`.
+whole work tree. Untracked runs on the same band check alone, and lists from root: from a folder
+below the top, that folder's untracked files, relative to it. It first asks git whether root is in
+the work tree at all: a core.worktree in the repository's configuration moves the work tree, and
+ls-files, which needs one, then lists the folder core.worktree names, relative to its top, or
+nothing when that folder is empty, with exit 0 either way. --is-inside-work-tree answers false
+there, and inside a git dir, so either is a `*NotReady`, OutsideWorkTree, and ls-files never
+starts; the answer is git's own, and no path git printed is compared with root. A cat-file never takes `--filters`
+or `--textconv`, and no ls-files takes `-m`.
 
 Changed, Names, Blame and RemoteURL refuse a revision, a path or a name that starts with `-`, and
 RemoteURL an empty name, with ErrValue before anything starts, as git could read it as an option.
@@ -509,6 +517,27 @@ later a configuration naming a hook is NotReady, HookConfig, as for every Writes
 as they were, and `core.fsmonitor=false` runs no fsmonitor. What is written between Programs' read
 and the status, a filter among it, is not held: Status answers the configuration that one read
 found.
+
+Untracked lists what Status counts as untracked through ls-files, which is on the read list, and
+takes no Programs read and no refusal of a filter: ls-files `--others --exclude-standard`, without
+`-m`, reads no file's content, so it runs no clean or process filter an attribute names, and
+git-lfs's filter refuses nothing. git 2.56.0's source gives it no other program to run. ls-files
+starts no pager, even where a pager.ls-files sets one, since git pages only to a terminal and
+gitrun's stdout is a pipe, and it fires no hook event. Its index read runs the fsmonitor only when core.fsmonitor names a hook or the daemon, and
+the prefix's `core.fsmonitor=false`, in every run, holds that off; its directory walk refreshes
+the fsmonitor only on the untracked cache's path, and ls-files sets up the standard exclusions
+before it walks, which git takes as a reason not to use the cache. Untracked's own pin,
+`core.untrackedCache=false`, after the prefix, holds the cache off besides, so the answer comes
+from the folders git reads and never from a cache the repository wrote into its index. A folder git
+cannot open (dir.c's open_cached_dir) it leaves out, warns of on stderr ("could not open
+directory") and exits 0 for, so Untracked's run is quiet: an exit 0 with anything on stderr is a
+`*Failed` naming the first line, and no list, since a list missing that folder's files would read
+as whole. Beyond
+that it reads files alone: core.excludesFile, info/exclude, each `.gitignore` in the tree (opened
+through no link), and a folder's `.git` to tell a nested repository. `--no-optional-locks` keeps
+it from writing the index, and with a sparse index, where it may read a tree, it runs as an
+Objects verb, so a lazy fetch is held off as for every read. It never takes
+`--recurse-submodules`.
 
 An index write: when git writes an index it reads each racily clean entry's file again (one whose
 stat matches and whose mtime is not before the index file's), through the clean or process filter
@@ -864,6 +893,16 @@ its error.
 | A writer's error part-way through ends BlobTo with that error, and a short write is io.ErrShortWrite | TestBlobToStreamsOneBlobUnderTheCallersCap | the writer's error dropped; and, apart, the short-count check | `BlobTo to a writer that fails after 64 KiB: <nil>, 65536 bytes taken, want its error after some`; `BlobTo to a writer that writes short: <nil>, want io.ErrShortWrite` |
 | BlobTo runs no filter and takes no Programs refusal: with a local smudge or process filter that leaves a mark and exits 1, and `.gitattributes` giving the blob's path `filter=x`, it writes the raw bytes, answers nil, and no mark is left | TestBlobToRunsNoFilterTheRepositoryDefines | BlobTo given Archive's Programs check | `BlobTo, a local smudge filter on the blob: the repository's configuration sets "filter.x.smudge", a filter program git would run and no setting of gitrun's turns off, "", want nil and the bytes as stored, "a\n"` |
 | BlobTo reads what git prints whole: a blob short of its size, no newline after it, bytes past it, another object's header, a header line of 96 bytes or more, and exit 1 after the whole blob are each a `*Failed` | TestBlobToReadsWhatGitPrintsWhole | each check taken out, apart: the end check, the newline, the bytes past, the header's object, the header's length, the run's error | `BlobTo of "cccc... blob 10\nabc", exit 0: <nil>, want a *Failed`; `... blob 3\nabcX ...`; `... blob 3\nabc\nmore ...`; `BlobTo of "dddd... blob 3\nabc\n", exit 0: <nil>, want a *Failed`; `BlobTo of "cccc... blob 1111...\nabc\n": ... "1111..." is no size, want a *Failed saying "not a line of under 96 bytes"`; `BlobTo of "cccc... blob 3\nabc\n", exit 1: <nil>, want a *Failed` |
+| Untracked leaves out a file the work tree's `.gitignore` or info/exclude ignores, and lists the untracked `.gitignore` and a file neither ignores | TestUntrackedLeavesOutAnIgnoredFile | verbUntracked drops `--exclude-standard` | `Untracked beside a.log and x.tmp ignored: [".gitignore" "a.log" "keep.txt" "x.tmp"], want [".gitignore" "keep.txt"]` |
+| Untracked lists each file of a new folder by its own path, and from a folder below the top that folder's files relative to it | TestUntrackedListsAFileInANewFolder | verbUntracked takes `--directory` | `Untracked of a new folder: ["new/" "top.txt"], want ["new/deep/f.txt" "new/g.txt" "top.txt"]`; `Untracked from new/: ["./"], want ["deep/f.txt" "g.txt"]` |
+| Untracked answers a name with a space, a tab, a double quote, a backslash, a letter past ASCII or (off Windows) a newline whole and unquoted | TestUntrackedGivesANameWithANewlineOrASpaceWhole | verbUntracked drops `-z` | `Untracked(...): git ls-files printed what it does not print: a record is not ended by NUL` |
+| Untracked of a clean tree is a list of length 0, not nil | TestUntrackedOfACleanTreeIsAnEmptyList | parseUntracked starts from a nil list | `Untracked of a clean tree: []string(nil), want an empty list, not nil` |
+| Untracked past 4 MiB is a `*Failed` matching ErrPastCap and no list; a listing past 64 KiB and within 4 MiB is answered whole; an entry not ended by NUL or empty is a `*Failed` | TestUntrackedPastTheBandIsNoShortList | verbUntracked takes maxStdout; and, apart, parseUntracked's empty-entry check taken out | `Untracked of 10923 paths past 64 KiB: 0, git ls-files failed: gitrun: git printed more than its cap, want each`; `Untracked of an empty entry: ["a.txt" ""], <nil>, want a *Failed and no list` |
+| Untracked lists a nested repository as one entry, its folder and `/`, and nothing within it | TestUntrackedListsANestedRepositoryAsOneEntry | parseUntracked trims a trailing `/` | `Untracked beside a nested repository: ["sub" "z.txt"], want ["sub/" "z.txt"]` |
+| Untracked takes no refusal of a filter and runs none: with a local clean and process filter that leaves a mark and exits 1, and `.gitattributes` giving the file `filter=x`, it lists the file, answers nil, and no mark is left | TestUntrackedRunsNoFilterTheRepositoryDefines | Untracked given Status's Programs check | `Untracked under a planted filter: [], the repository's configuration sets "filter.x.clean", a filter program git would run and no setting of gitrun's turns off, want [u.txt] and nil` |
+| Untracked of a root outside the work tree git reports, under a local core.worktree naming another folder or a folder below root, or of the `.git` folder, is a `*NotReady`, OutsideWorkTree, and no list | TestUntrackedOutsideTheWorkTreeIsNotReady | Untracked without its inWorkTree read | `Untracked under a core.worktree naming another folder: ["theirs.txt"], <nil>, want a *NotReady, OutsideWorkTree, and no list`; `... naming a folder below root: ["keep"], <nil>, ...`; `Untracked of the .git folder: [], git ls-files failed: git exited 128: "fatal: this operation must be run in a work tree", ...` |
+| Untracked beside a folder of mode 0 that holds a file, which ls-files leaves out with a warning and exit 0, is a `*Failed` naming the warning, and no list; an exit 0 with two lines on stderr names the first alone (not on Windows; an account that opens the folder all the same, as root does, is asked by reading it, and gets both files, nil) | TestUntrackedOfAFolderGitCannotOpenFails, TestUntrackedPastTheBandIsNoShortList | verbUntracked without quiet | `Untracked beside a folder of mode 0: ["u.txt"], <nil>, want a *Failed naming git's warning, and no list` |
+| Untracked runs no fsmonitor a local core.fsmonitor names, and its run gives git `-c core.fsmonitor=false` and `-c core.untrackedCache=false` | TestUntrackedRunsNoFsmonitorAndPinsTheUntrackedCacheOff | the prefix drops `core.fsmonitor=false`; and, apart, argv drops untrackedPins | `Untracked under a planted core.fsmonitor: the repository's program ran (".../prog 2 1796798388162999000\n...")` and `the untracked run's argv [...] holds no -c core.fsmonitor=false`; `the untracked run's argv [...] holds no -c core.untrackedCache=false` |
 | Every verb that writes an index (update-index, read-tree, write-tree, merge `--ff-only`, worktree add, WriteTree, Snapshot, WorkDiffers) runs no clean, smudge or process filter the repository's own configuration defines, with an entry racily clean: NotReady, FilterConfig, Found the key, the verb never starts and the index is unchanged | TestAnIndexWriteRefusesAFilterTheRepositoryDefines | start without the filtersOff read; Snapshot's and WorkDiffers' `defined` calls without `"filter.<driver>.smudge"` (the test's first commit, before the refusal) | `update-index --index-info, a process filter: the repository's program ran (".../prog \n"); the run gave <nil>` |
 | worktree add runs no filter behind an include the repository's own configuration holds whose condition holds only for the new work tree (`gitdir:worktrees/`, `onbranch:` of its branch): NotReady, FilterConfig, Found the include's key, and no work tree is made | TestWorktreeAddRefusesAnIncludeTheRepositoryDefines | filtersOff without its includeKey check (the test's first commit, before the refusal) | `includeIf gitdir:worktrees/: ... want a *NotReady, FilterConfig, whose Found is includeif.gitdir:worktrees/.path` |
 | WriteTree reads only an index in the repository's own git dir or below the temporary folder, out of the work tree and any `.git` folder, each read through its links, and not itself a link: one in the work tree, another repository's git dir, or reached through a link is an ErrValue, and write-tree never starts | TestWriteTreeWritesAnIndexsTrees | WriteTree drops its indexPlace call | `WriteTree, an index in the work tree: "<tree>", <nil>, want ErrValue` |

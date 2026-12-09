@@ -56,6 +56,10 @@ var (
 	errHidden, errNoRev, errNoBase              = ErrHidden, ErrNoRev, ErrNoBase
 )
 
+// errSpoke is a quiet verb's exit 0 with something on stderr (Verb's quiet), wrapped with its
+// first line.
+var errSpoke = errors.New("git exited 0 but printed on stderr")
+
 // Missing is a revision the repository holds no commit for: a name git resolves to nothing, or to
 // an object that is not a commit and peels to none. It matches ErrNoRev, and never fs.ErrNotExist,
 // which a path keeps.
@@ -168,6 +172,10 @@ const (
 	// git status inside it, which reads the submodule's own configuration and runs the clean
 	// filter that names, and no setting stash create reads keeps it out.
 	Submodule
+	// OutsideWorkTree is a root, for Untracked, that is not in the work tree git reports for its
+	// repository: a core.worktree in its configuration names another folder, or the root is inside
+	// a git dir, so git would list another folder's files, or none, for it.
+	OutsideWorkTree
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
@@ -211,6 +219,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the repository's configuration sets %q, a merge driver git merge-tree would run and no setting of gitrun's turns off", e.Found)
 	case Submodule:
 		return fmt.Sprintf("the submodule at %q is checked out, and git stash create would run git status in it under the submodule's own configuration", e.Found)
+	case OutsideWorkTree:
+		return "the folder is not in the work tree git reports for its repository, so git would list another folder's files"
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -247,6 +257,8 @@ func (e *NotReady) Fix() string {
 		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
 	case Submodule:
 		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
+	case OutsideWorkTree:
+		return "git config --show-origin --get core.worktree, and unset it, or run in the folder it names"
 	}
 	return ""
 }
