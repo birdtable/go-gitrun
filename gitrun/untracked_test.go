@@ -107,7 +107,7 @@ func TestUntrackedPastTheBandIsNoShortList(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Out("true\n\n")), fake.When("* rev-parse --show-toplevel", fake.Out(filepath.ToSlash(root)+"\n"))}
+	ready := []fake.Step{fake.When("* version", fake.Out(gitVersion)), fake.When("* config -z --get-regexp *", noKey()...), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Out("true\n\n")), fake.When("* rev-parse --show-toplevel", fake.Out(filepath.ToSlash(root)+"\n")), fake.When("* rev-parse --absolute-git-dir", fake.Out(filepath.ToSlash(filepath.Join(root, ".git"))+"\n"))}
 	ls := "* ls-files --others --exclude-standard -z"
 	g := newGit(t, standIn(t, append(ready, fake.When(ls, fake.Flood("u.txt\x00")))...), &runs{})
 	got, err := g.Untracked(t.Context(), root)
