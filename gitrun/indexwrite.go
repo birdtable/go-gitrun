@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -43,29 +45,39 @@ func removesWorktree(v Verb) bool {
 }
 
 // treeFiltersOff is filtersOff at tree, the folder a caller's worktree remove names, as the status
-// git's clean check runs there reads it: started in tree, so git finds the tree's own git dir and
-// reads its worktree scope, its config.worktree, and judges its conditional includes for that git
-// dir and branch. A tree that is no folder is not read: git runs no status there. What is written
-// between this read and the verb is not held.
+// git's clean check runs there reads it: with GIT_DIR at the tree's .git and GIT_WORK_TREE at the
+// tree, as git starts that status, so the read finds no git dir by discovery and so passes no
+// ownership check that git's status, given GIT_DIR, never makes. It reads the tree's worktree
+// scope, its config.worktree, and judges its conditional includes for that git dir and branch. A
+// read that lists no local scope read no repository's configuration, and is a *NotReady,
+// NoRepository. A tree that is no folder, or holds no .git, is not read: git runs no status there.
+// What is written between this read and the verb is not held.
 func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) error {
 	if fi, err := os.Stat(tree); err != nil || !fi.IsDir() {
 		return nil
 	}
+	dotGit := filepath.Join(tree, ".git")
+	if _, err := os.Lstat(dotGit); err != nil {
+		return nil
+	}
 	at := v
 	at.Bare = false
-	return g.filtersOff(ctx, path, tree, at, in)
+	child := in
+	child.Env = append(slices.Clone(in.Env), "GIT_DIR="+dotGit, "GIT_WORK_TREE="+tree)
+	return g.filtersOff(ctx, path, tree, at, child, true)
 }
 
 // filtersOff is nil when the repository's own configuration (local or worktree scope), read
 // every time as v's run reads it (its Bare, home and account), defines no clean, smudge or process
-// filter, the read Programs runs; otherwise a *NotReady, FilterConfig, Found the key, as for
+// filter, the read Programs runs, and, where local is true, lists the local scope (a *NotReady,
+// NoRepository, where it does not); otherwise a *NotReady, FilterConfig, Found the key, as for
 // Status. For worktree add, an include.path or includeIf.<condition>.path of those scopes is one
 // too: its checkout reads the configuration under another git dir and branch than this read, so a
 // conditional include this read does not follow can name a filter or a hook there. Nothing read
 // reaches argv. The run's system scope is empty (GIT_CONFIG_NOSYSTEM), its command scope is
 // gitrun's own pins, and its global scope is the account's only under WithHome, whose filter runs
 // as git runs it, as for Status. What is written between this read and the verb is not held.
-func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input) error {
+func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input, local bool) error {
 	read := verbPrograms()
 	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
 	rest, err := fill(read, nil)
@@ -76,9 +88,12 @@ func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input
 	if err != nil {
 		return answer("git config could not be read", err)
 	}
-	set, _, err := parsePrograms(out)
+	set, listed, err := parsePrograms(out)
 	if err != nil {
 		return &Failed{What: "git config printed what it does not print", Err: err}
+	}
+	if local && !listed {
+		return &NotReady{Reason: NoRepository}
 	}
 	if err := defined(set, true, filterRows()...); err != nil {
 		return err

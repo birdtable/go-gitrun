@@ -267,3 +267,37 @@ func TestWorktreeRemoveRefusesATreeHoldingASubmodule(t *testing.T) {
 	noMark(t, "worktree remove of a tree holding a submodule", mark, err)
 	refusedByGit(t, "worktree remove of a tree holding a submodule", err, "containing submodules", filepath.Join(inSub, "s.txt"))
 }
+
+// TestWorktreeRemoveRefusesAnUntrackedFileWhateverShowUntrackedFilesSays: with
+// status.showUntrackedFiles=no in the repository's own configuration, in the tree's config.worktree
+// under extensions.worktreeConfig, or in the account's .gitconfig under WithHome, a caller's worktree
+// remove of a linked tree holding a file nothing tracks or ignores is git's refusal, an *Exited, and
+// the tree is still there: the remove's -c status.showUntrackedFiles=normal reaches the status git's
+// clean check runs, which passes no --untracked-files of its own.
+//
+// What it costs when this fails: a configuration in any of the three scopes lets a caller's remove
+// delete a file that is nowhere else, with the tree.
+func TestWorktreeRemoveRefusesAnUntrackedFileWhateverShowUntrackedFilesSays(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"local", "config.worktree", "home .gitconfig"} {
+		repo := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+		var opts []Option
+		if scope == "home .gitconfig" {
+			home := t.TempDir()
+			writeFile(t, filepath.Join(home, ".gitconfig"), "[status]\n\tshowUntrackedFiles = no\n", 0o600)
+			opts = append(opts, WithHome(home))
+		}
+		g := newGit(t, gittest.GitPath(t), &runs{}, opts...)
+		tree := addedTree(t, g, repo, "wt")
+		switch scope {
+		case "local":
+			hostGit(t, repo, "config", "status.showUntrackedFiles", "no")
+		case "config.worktree":
+			hostGit(t, repo, "config", "extensions.worktreeConfig", "true")
+			hostGit(t, tree, "config", "--worktree", "status.showUntrackedFiles", "no")
+		}
+		writeFile(t, filepath.Join(tree, "new.txt"), "n\n", 0o600)
+		err := removeTree(t, g, repo, tree, verbRemove())
+		refusedByGit(t, "worktree remove under status.showUntrackedFiles=no in "+scope, err, "contains modified or untracked files", tree)
+	}
+}

@@ -679,19 +679,31 @@ first runs validate_no_submodules, which refuses a `modules` folder in the tree'
 populated gitlink in its index, so no status is run in a submodule; only then does it start
 `git status --porcelain --ignore-submodules=none` in the tree, with GIT_DIR and GIT_WORK_TREE set
 to it, and any line it prints refuses the remove, so a tree with a modified or an untracked file
-stays. An ignored file prints no line, and goes with the tree. Each refusal is git's, a failed run's
+stays. An ignored file prints no line, and goes with the tree. That status passes no
+`--untracked-files` (builtin/worktree.c), so a `status.showUntrackedFiles=no` in the repository's
+configuration, the tree's `config.worktree` or the account's `.gitconfig` would have it list no
+untracked file, and git would remove the tree and the file with it. A caller's remove runs with
+`-c status.showUntrackedFiles=normal` among its pins, after the prefix, and that pin is what makes
+git's refusal of an untracked file hold: it reaches the status through GIT_CONFIG_PARAMETERS, the
+command scope, over every file. Each refusal is git's, a failed run's
 `*Exited`, with the tree still on disk.
 
 That status inherits the remove's environment: GIT_CONFIG_PARAMETERS, so the prefix's pins
-(`core.fsmonitor=false`, the hook pins, `submodule.recurse=false`) stand in it;
+(`core.fsmonitor=false`, the hook pins, `submodule.recurse=false`) and the remove's
+`status.showUntrackedFiles=normal` stand in it;
 GIT_OPTIONAL_LOCKS=0, so it writes no index; GIT_CONFIG_GLOBAL, the null device, for a NoAccount
 verb; and GIT_INDEX_FILE, which would have it check the tree against Input.Index, so the form runs
 on none. It reads the tree's own configuration: the local scope, with includeIf judged for the
 tree's git dir and branch, and, under extensions.worktreeConfig, the tree's `config.worktree`,
 which a read at root does not see. So Run reads Programs' filter keys for a caller's remove twice,
-at root, as for every index write, and once more started in the tree it names, when that is a
-folder, which reads the tree's configuration as its status reads it; a clean, smudge or process
-filter either read finds is a `*NotReady`, FilterConfig, and remove never starts. A
+at root, as for every index write, and once more in the tree it names, when that is a folder
+holding a `.git`, with GIT_DIR at that `.git` and GIT_WORK_TREE at the tree, as git starts its
+status there, so it reads the tree's configuration as that status reads it; a clean, smudge or
+process filter either read finds is a `*NotReady`, FilterConfig, and remove never starts. Found by
+no discovery, the tree's read makes no ownership check, as git's status, given GIT_DIR, makes
+none: a read by discovery in a tree git judges another account's lists the command scope alone,
+exits 0, and would find no filter where the status runs one. A tree read that lists no local
+scope read no repository's configuration, and is a `*NotReady`, NoRepository. A
 core.fsmonitor in `config.worktree` the prefix's pin holds off. What is written between the reads
 and the remove is not held.
 
@@ -855,6 +867,7 @@ its error.
 | A caller's worktree remove on Input.Index is refused | TestASubcommandOutOfItsFormStartsNothing | form without its Index refusal for remove | `worktree remove on Input.Index, Writes true: gitrun: the values or the input do not fit the verb: "probe": an index exactly for a verb that runs on one, want ErrUnknownVerb` |
 | A caller's worktree remove of a tree with a modified tracked file is git's refusal, an `*Exited`, and the tree stays | TestWorktreeRemoveRefusesATreeWithAModifiedFile | form refuses remove (before the form) | `worktree remove of a modified tree: gitrun: a verb gitrun does not run: "remove": a worktree is add -- <Path> [<commit>], move -- <Path> <Path> or remove -- <Path>, want git's refusal, an *Exited saying "contains modified or untracked files"` |
 | ... of a tree with an untracked file: git's refusal, the tree stays | TestWorktreeRemoveRefusesATreeWithAnUntrackedFile | form refuses remove | `worktree remove of a tree with an untracked file: gitrun: a verb gitrun does not run: "remove": ..., want git's refusal, an *Exited saying "contains modified or untracked files"` |
+| ... of a tree with an untracked file under `status.showUntrackedFiles=no` in the repository's configuration, the tree's `config.worktree` or the account's `.gitconfig` under WithHome: git's refusal, the tree stays | TestWorktreeRemoveRefusesAnUntrackedFileWhateverShowUntrackedFilesSays | argv without removePins | `worktree remove under status.showUntrackedFiles=no in local: <nil>, want git's refusal, an *Exited saying "contains modified or untracked files"` and `... the tree is gone`, and the same for config.worktree and home .gitconfig |
 | ... of a locked tree: git's refusal, the tree stays | TestWorktreeRemoveRefusesALockedTree | form refuses remove | `worktree remove of a locked tree: gitrun: a verb gitrun does not run: "remove": ..., want git's refusal, an *Exited saying "cannot remove a locked working tree"` |
 | ... of the main work tree: git's refusal, the tree stays | TestWorktreeRemoveRefusesTheMainTree | form refuses remove | `worktree remove of the main tree: gitrun: a verb gitrun does not run: "remove": ..., want git's refusal, an *Exited saying "is a main working tree"` |
 | ... of a folder that is no work tree: git's refusal, the folder and its file stay | TestWorktreeRemoveRefusesAFolderThatIsNoTree | form refuses remove | `worktree remove of a folder that is no tree: gitrun: a verb gitrun does not run: "remove": ..., want git's refusal, an *Exited saying "is not a working tree"` |
@@ -863,6 +876,7 @@ its error.
 | A caller's worktree remove of a tree whose only extra file info/exclude ignores removes it, the ignored file with it | TestWorktreeRemoveRemovesATreeWhoseOnlyExtraFileIsIgnored | form refuses remove | `worktree remove of a tree with an ignored file: gitrun: a verb gitrun does not run: "remove": ..., want the tree removed` |
 | A NoAccount worktree remove runs no filter the home's `.gitconfig` defines in the status git runs in the tree, and removes the tree | TestWorktreeRemoveWithNoAccountReadsNoGlobalConfig | env sets no null GIT_CONFIG_GLOBAL for NoAccount | `a NoAccount worktree remove: the repository's program ran ("filter.x.clean\n"); the run gave <nil>` |
 | A caller's worktree remove runs no clean filter the tree's own `config.worktree` defines: NotReady, FilterConfig, Found filter.x.clean, no mark, and the tree stays; a `core.fsmonitor` there leaves no mark and the tree is removed | TestWorktreeRemoveRunsNoProgramItsTreesConfigWorktreeNames | start without the read at the tree (treeFiltersOff); and, apart, the prefix without `core.fsmonitor=false` | `worktree remove under a config.worktree filter: the repository's program ran ("filter.x.clean\n"); the run gave <nil>`; `... the tree is gone`; `worktree remove under a config.worktree fsmonitor: the repository's program ran ("core.fsmonitor\ncore.fsmonitor\n"); the run gave <nil>` |
+| A caller's worktree remove of a tree git judges another account's (GIT_TEST_ASSUME_DIFFERENT_OWNER=1 in the tree), whose `config.worktree` defines a clean filter for every path: NotReady, FilterConfig, Found filter.x.clean, no mark, and the tree stays; not on Windows | TestWorktreeRemoveReadsAnotherOwnersTreeAsGitsStatusDoes | treeFiltersOff reads by discovery, without GIT_DIR and GIT_WORK_TREE; and, apart, by discovery with no local-scope check | `worktree remove of another account's tree: git read no repository's configuration at the folder: ..., want a *NotReady, FilterConfig, Found filter.x.clean`; `... the repository's program ran ("filter.x.clean\n"); the run gave <nil>` and `... the tree is gone` |
 | RemoteRefs answers only the ref TagRef or Ref names, whole: a tag or branch whose name ends in it, which ls-remote's pattern matches, is left out | TestRemoteRefsAnswersTheRefsItAsksForAlone | RemoteRefs keeps every line ls-remote prints | `RemoteRefs of TagRef v1: [{Name:refs/tags/v1 ...} {Name:refs/tags/x/refs/tags/v1 ...}], <nil>, want [{Name:refs/tags/v1 ...}]` |
 | RemoteRefs reaches only a configured remote by its name: a URL, a path, a name starting with `-` or one with no remote.<name>.url is ErrValue, and starts no ls-remote | TestRemoteRefsOfAnythingButAConfiguredRemoteStartsNothing | RemoteRefs skips RemoteURL's read | `RemoteRefs of a name with no url: [], gitrun: git ls-remote failed: ..., want gitrun: not a value of its kind` and `an ls-remote was started` |
 | RemoteRefs runs no program the repository names for its transport: core.sshCommand, credential.helper, remote.<name>.uploadpack, a url.<base>.insteadOf to ext:: and remote.<name>.vcs, with ssh.variant set, leave no mark | TestRemoteRefsRunsNoProgramTheRepositoryNames | argv takes no `--upload-pack` pin (the https helper and askpass pins are TestATransportsFetchRunsNoProgramTheRepositoryNamesForItsTransport's and TestALoginFetchRunsTheAccountsHelpersAlone's rows) | `RemoteRefs of up: the program of "remote.up.uploadpack" ran` |
