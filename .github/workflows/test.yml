@@ -47,12 +47,24 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           code=true
+          files=
           if [ "$EVENT" = pull_request ]; then
             # The pull request's merge commit against its first parent, main: exactly what the pull request changes.
-            files=$(git diff --name-only HEAD^1 HEAD) || files=
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(CHANGELOG\.md|\.changes/.+)$'; then
-              code=false
+            # -z prints each name as it is, ended by a NUL, where git would quote a name with a byte past ASCII, a
+            # quote or a backslash. grep reads the list from a file: behind a pipe, under pipefail, a writer that
+            # grep -q leaves at its first match dies of SIGPIPE once the list outgrows the pipe (64 KiB), and that
+            # status read as no code changed, so a large pull request ran no job. Only grep's no match, exit 1,
+            # sets code false; a failed or empty diff and a grep error leave it true
+            # (tools/gate's TestScopeRunsTheJobsForAnyChangeButTheChangelogs).
+            list=$(mktemp)
+            if git diff --name-only -z HEAD^1 HEAD > "$list" && [ -s "$list" ]; then
+              found=0
+              grep -qzvE '^(CHANGELOG\.md|\.changes/.+)$' "$list" || found=$?
+              if [ "$found" -eq 1 ]; then
+                code=false
+              fi
             fi
+            files=$(tr '\0' '\n' < "$list")
           fi
           echo "changed files: ${files:-(not a pull request)}; code=$code"
           echo "code=$code" >> "$GITHUB_OUTPUT"
