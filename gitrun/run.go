@@ -274,10 +274,11 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 			}
 		}
 		if removesWorktree(v) {
-			if err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in); err != nil {
+			ignore, err := g.treeFiltersOff(ctx, path, args[len(args)-1], v, in)
+			if err != nil {
 				return nil, err
 			}
-			if err := g.treeBits(ctx, path, args[len(args)-1], v, in); err != nil {
+			if err := g.treeBits(ctx, path, args[len(args)-1], v, in, ignore); err != nil {
 				return nil, err
 			}
 		}

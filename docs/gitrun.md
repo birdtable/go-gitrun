@@ -732,11 +732,13 @@ file system that keeps case apart (a repository made on macOS or Windows and cop
 carries the key), a file whose name differs from a tracked one only by case is taken as tracked,
 prints no line, and would go with the tree too. So where the tree's read of Programs below lists
 `core.ignoreCase` last as true (a key with no value, or any value but false, no, off, 0 or empty),
-Run writes a file of its own in the tree under a lower-case name and Lstats its upper-case name.
-Where that finds nothing, the file system keeps case apart, and the remove is a `*NotReady`,
-IgnoreCase, and never starts; where it finds the file, the file system folds case, the key is the
-one git sets there itself, and the remove runs. A probe that cannot be written, read or taken out
-again is a `*Failed`, and the remove never starts. Nor does a file whose index entry
+Run reads, per folder, each folder of the tree that holds a tracked entry, as the `git ls-files
+-v -z` below lists them, and writes nothing. A name there that equals a tracked name of that folder
+ignoring case, but is not it, beside that tracked name, is a `*NotReady`, IgnoreCase, Found its
+path, and the remove never starts: Windows can set one folder case-sensitive below a top that folds
+case, so no folder speaks for another. A folder that folds case cannot hold both names, so it
+passes on its own, and where the key is the one git sets on such a file system the remove runs. A
+folder that cannot be read is a `*Failed`, and the remove never starts. Nor does a file whose index entry
 is marked assume-unchanged (a lower-case tag in `git ls-files -v`: `git update-index
 --assume-unchanged`, or every entry of a tree added under `core.ignoreStat=true`) or skip-worktree
 (`S`), changed or not: status skips its file, so git's clean check cannot see past either bit. So

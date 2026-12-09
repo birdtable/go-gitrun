@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -54,21 +55,20 @@ func removesWorktree(v Verb) bool {
 // ownership check that git's status, given GIT_DIR, never makes. It reads the tree's worktree
 // scope, its config.worktree, and judges its conditional includes for that git dir and branch. A
 // read that lists no local scope read no repository's configuration, and is a *NotReady,
-// NoRepository. Where the same read's last core.ignoreCase is true, the tree's file system is
-// probed (caseApart), and one that keeps case apart is a *NotReady, IgnoreCase: git's status there
-// takes a file whose name differs from a tracked one's only in case as tracked. A tree that is no
-// folder, or holds no .git, is not read: git runs no status there. What is written between this
-// read and the verb is not held.
-func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) error {
+// NoRepository. ignore is whether the same read's last core.ignoreCase is true, under which
+// treeBits reads each folder of the tree for a twin (caseTwin). A tree that is no folder, or holds
+// no .git, is not read: git runs no status there. What is written between this read and the verb
+// is not held.
+func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) (ignore bool, err error) {
 	at, child, ok := treeRun(tree, v, in)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	out, err := g.filtersOff(ctx, path, tree, at, child, true)
-	if err != nil || !ignoresCase(out) {
-		return err
+	if err != nil {
+		return false, err
 	}
-	return caseApart(tree)
+	return ignoresCase(out), nil
 }
 
 // ignoresCase is whether the last core.ignoreCase in out, config --list --show-scope -z's output
@@ -92,28 +92,60 @@ func ignoresCase(out []byte) bool {
 	return on
 }
 
-// caseApart is nil where the file system at tree folds case, so core.ignoreCase=true is the value
-// git sets there itself, and a *NotReady, IgnoreCase, where it keeps case apart: a file written in
-// tree under a lower-case name of gitrun's that Lstat does not find under its upper-case name. A
-// probe that cannot be written, Lstat-ed or taken out again is a *Failed, and the remove never
-// starts.
-func caseApart(tree string) error {
-	f, err := os.CreateTemp(tree, ".gitrun-case-")
-	if err != nil {
-		return &Failed{What: "the tree's file system could not be probed for case", Err: err}
+// caseTwin is "" when no folder of tree holding a tracked entry also holds a twin: a name that is
+// not a tracked name of that folder but equals one ignoring case, beside it. Under
+// core.ignoreCase=true git's status takes the twin as the tracked entry and does not list it, so
+// git's clean check would remove it with the tree. It is the first twin's path, slash-separated,
+// from tree. A folder that folds case cannot hold both names, so it has none, and a tracked name
+// absent from its folder is a deletion status lists. It reads each folder an entry of out, what
+// ls-files -v -z prints (hiddenEntry has read it whole), lies in, with each folder above it; a
+// folder that is not there is skipped, and one that cannot be read is a *Failed. Nothing is
+// written. Case is compared as strings.ToLower has it, which takes in every pair git's ASCII fold
+// does.
+func caseTwin(tree string, out []byte) (string, error) {
+	tracked := trackedNames(out)
+	for _, dir := range slices.Sorted(maps.Keys(tracked)) {
+		entries, err := os.ReadDir(filepath.Join(tree, filepath.FromSlash(dir)))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", &Failed{What: "a folder of the tree could not be read for names that differ only in case", Err: err}
+		}
+		here := map[string]bool{}
+		for _, d := range entries {
+			if tracked[dir][d.Name()] {
+				here[strings.ToLower(d.Name())] = true
+			}
+		}
+		for _, d := range entries {
+			if !tracked[dir][d.Name()] && here[strings.ToLower(d.Name())] {
+				return strings.TrimPrefix(dir+"/"+d.Name(), "/"), nil
+			}
+		}
 	}
-	name := f.Name()
-	_, statErr := os.Lstat(filepath.Join(tree, strings.ToUpper(filepath.Base(name))))
-	if err := errors.Join(f.Close(), os.Remove(name)); err != nil {
-		return &Failed{What: "the tree's case probe could not be taken out", Err: err}
+	return "", nil
+}
+
+// trackedNames is each folder, slash-separated from the top ("" for the top), that an entry of
+// out, what ls-files -v -z prints, lies in or below, to the names tracked there: the entry's own
+// name, or the folder of it that lies there.
+func trackedNames(out []byte) map[string]map[string]bool {
+	tracked := map[string]map[string]bool{}
+	for e := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
+		if len(e) < 3 {
+			continue
+		}
+		names := strings.Split(string(e[2:]), "/")
+		for i, name := range names {
+			dir := strings.Join(names[:i], "/")
+			if tracked[dir] == nil {
+				tracked[dir] = map[string]bool{}
+			}
+			tracked[dir][name] = true
+		}
 	}
-	switch {
-	case statErr == nil:
-		return nil
-	case errors.Is(statErr, fs.ErrNotExist):
-		return &NotReady{Reason: IgnoreCase}
-	}
-	return &Failed{What: "the tree's file system could not be probed for case", Err: statErr}
+	return tracked
 }
 
 // treeRun is v and in as a read at tree runs: not Bare, with GIT_DIR at the tree's .git and
@@ -141,9 +173,11 @@ func treeRun(tree string, v Verb, in Input) (at Verb, child Input, ok bool) {
 // reads ls-files -v -z run as treeRun runs it: an entry whose tag is lower case (assume-unchanged)
 // is one; an S entry (skip-worktree) is one when its file is in the tree, and not when it is
 // absent, as a sparse checkout leaves it, with nothing to lose; a file Lstat cannot tell is there
-// or not is taken as there. A listing past maxListing is ErrPastCap, so a tree with that much in
-// its index is refused every caller's remove. A tree treeRun does not read is not read. What is written between this read and the verb is not held.
-func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input) error {
+// or not is taken as there. Where ignore is true (treeFiltersOff), a twin caseTwin finds in the
+// same listing is a *NotReady, IgnoreCase, Found its path. A listing past maxListing is
+// ErrPastCap, so a tree with that much in its index is refused every caller's remove. A tree
+// treeRun does not read is not read. What is written between this read and the verb is not held.
+func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input, ignore bool) error {
 	at, child, ok := treeRun(tree, v, in)
 	if !ok {
 		return nil
@@ -168,7 +202,13 @@ func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input)
 	if found != "" {
 		return &NotReady{Reason: HiddenEntry, Found: found}
 	}
-	return nil
+	if !ignore {
+		return nil
+	}
+	if found, err = caseTwin(tree, out); err != nil || found == "" {
+		return err
+	}
+	return &NotReady{Reason: IgnoreCase, Found: found}
 }
 
 // verbIndexBits is git ls-files -v listing the index's entries, each with its tag, NUL-ended:
