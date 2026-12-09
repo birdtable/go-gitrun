@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,7 +55,7 @@ func removesWorktree(v Verb) bool {
 // scope, its config.worktree, and judges its conditional includes for that git dir and branch. A
 // read that lists no local scope read no repository's configuration, and is a *NotReady,
 // NoRepository. ignore is whether the same read's last core.ignoreCase is true, under which
-// treeBits reads each folder of the tree for a twin (caseTwin). A tree that is no folder, or holds
+// treeBits reads the tree for a twin (caseTwin). A tree that is no folder, or holds
 // no .git, is not read: git runs no status there. What is written between this read and the verb
 // is not held.
 func (g *Git) treeFiltersOff(ctx context.Context, path, tree string, v Verb, in Input) (ignore bool, err error) {
@@ -92,60 +91,57 @@ func ignoresCase(out []byte) bool {
 	return on
 }
 
-// caseTwin is "" when no folder of tree holding a tracked entry also holds a twin: a name that is
-// not a tracked name of that folder but equals one ignoring case, beside it. Under
-// core.ignoreCase=true git's status takes the twin as the tracked entry and does not list it, so
-// git's clean check would remove it with the tree. It is the first twin's path, slash-separated,
-// from tree. A folder that folds case cannot hold both names, so it has none, and a tracked name
-// absent from its folder is a deletion status lists. It reads each folder an entry of out, what
-// ls-files -v -z prints (hiddenEntry has read it whole), lies in, with each folder above it; a
-// folder that is not there is skipped, and one that cannot be read is a *Failed. Nothing is
-// written. Case is compared as strings.ToLower has it, which takes in every pair git's ASCII fold
-// does.
+// caseTwin is "" when the tree holds no twin: a name on disk that is not tracked at its own path
+// but whose path, slash-separated from tree, equals a tracked path, or a folder above one, ignoring
+// case. Under core.ignoreCase=true git's status folds the whole path, so it takes the twin as the
+// tracked entry or folder and does not list it, and git's clean check would remove it with the
+// tree. A tracked path counts whether or not it is on disk: a skip-worktree entry absent from its
+// folder is no deletion status lists. It is the first twin's path, slash-separated from tree. It
+// reads the top and each folder below it that is a tracked folder at its own path, from out, what
+// ls-files -v -z prints (hiddenEntry has read it whole); a folder that is not there is skipped, and
+// one that cannot be read is a *Failed. A file system that folds case cannot hold a twin beside its
+// match. Nothing is written. Case is compared as strings.ToLower has it, which takes in every pair
+// git's ASCII fold does.
 func caseTwin(tree string, out []byte) (string, error) {
-	tracked := trackedNames(out)
-	for _, dir := range slices.Sorted(maps.Keys(tracked)) {
-		entries, err := os.ReadDir(filepath.Join(tree, filepath.FromSlash(dir)))
+	exact, folded := trackedPaths(out)
+	for dirs := []string{""}; len(dirs) > 0; dirs = dirs[1:] {
+		entries, err := os.ReadDir(filepath.Join(tree, filepath.FromSlash(dirs[0])))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return "", &Failed{What: "a folder of the tree could not be read for names that differ only in case", Err: err}
 		}
-		here := map[string]bool{}
 		for _, d := range entries {
-			if tracked[dir][d.Name()] {
-				here[strings.ToLower(d.Name())] = true
-			}
-		}
-		for _, d := range entries {
-			if !tracked[dir][d.Name()] && here[strings.ToLower(d.Name())] {
-				return strings.TrimPrefix(dir+"/"+d.Name(), "/"), nil
+			p := strings.TrimPrefix(dirs[0]+"/"+d.Name(), "/")
+			folder, tracked := exact[p]
+			switch {
+			case tracked && folder && d.IsDir():
+				dirs = append(dirs, p)
+			case !tracked && folded[strings.ToLower(p)]:
+				return p, nil
 			}
 		}
 	}
 	return "", nil
 }
 
-// trackedNames is each folder, slash-separated from the top ("" for the top), that an entry of
-// out, what ls-files -v -z prints, lies in or below, to the names tracked there: the entry's own
-// name, or the folder of it that lies there.
-func trackedNames(out []byte) map[string]map[string]bool {
-	tracked := map[string]map[string]bool{}
+// trackedPaths reads out, what ls-files -v -z prints. exact is each entry's path, false, and each
+// folder above one, true, slash-separated from the top; folded is each of those paths in lower
+// case.
+func trackedPaths(out []byte) (exact, folded map[string]bool) {
+	exact, folded = map[string]bool{}, map[string]bool{}
 	for e := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
 		if len(e) < 3 {
 			continue
 		}
-		names := strings.Split(string(e[2:]), "/")
-		for i, name := range names {
-			dir := strings.Join(names[:i], "/")
-			if tracked[dir] == nil {
-				tracked[dir] = map[string]bool{}
-			}
-			tracked[dir][name] = true
+		p := string(e[2:])
+		exact[p], folded[strings.ToLower(p)] = false, true
+		for i := strings.LastIndexByte(p, '/'); i > 0; i = strings.LastIndexByte(p[:i], '/') {
+			exact[p[:i]], folded[strings.ToLower(p[:i])] = true, true
 		}
 	}
-	return tracked
+	return exact, folded
 }
 
 // treeRun is v and in as a read at tree runs: not Bare, with GIT_DIR at the tree's .git and
@@ -173,8 +169,8 @@ func treeRun(tree string, v Verb, in Input) (at Verb, child Input, ok bool) {
 // reads ls-files -v -z run as treeRun runs it: an entry whose tag is lower case (assume-unchanged)
 // is one; an S entry (skip-worktree) is one when its file is in the tree, and not when it is
 // absent, as a sparse checkout leaves it, with nothing to lose; a file Lstat cannot tell is there
-// or not is taken as there. Where ignore is true (treeFiltersOff), a twin caseTwin finds in the
-// same listing is a *NotReady, IgnoreCase, Found its path. A listing past maxListing is
+// or not is taken as there. Where ignore is true (treeFiltersOff), a twin caseTwin finds by the
+// same listing, of an absent S entry too, is a *NotReady, IgnoreCase, Found its path. A listing past maxListing is
 // ErrPastCap, so a tree with that much in its index is refused every caller's remove. A tree
 // treeRun does not read is not read. What is written between this read and the verb is not held.
 func (g *Git) treeBits(ctx context.Context, path, tree string, v Verb, in Input, ignore bool) error {

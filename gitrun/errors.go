@@ -184,10 +184,11 @@ const (
 	// status skips such a file, so a change to it would not keep the tree.
 	HiddenEntry
 	// IgnoreCase is the tree a caller's worktree remove names, whose configuration sets
-	// core.ignoreCase=true, with a folder holding beside a tracked entry a name that differs from it
-	// only in case, which only a folder that keeps case apart can: a repository made on macOS or
-	// Windows and copied to Linux carries the key, and Windows can set one folder case-sensitive.
-	// git's clean check takes that file as the tracked one, so it would remove it with the tree.
+	// core.ignoreCase=true, holding a name that is not tracked at its own path but whose path
+	// differs only in case from a tracked path, on disk or not, or from a folder above one, which
+	// only a folder that keeps case apart can: a repository made on macOS or Windows and copied to
+	// Linux carries the key, and Windows can set one folder case-sensitive. git's status folds the
+	// whole path, so its clean check takes that name as tracked and would remove it with the tree.
 	IgnoreCase
 )
 
@@ -234,7 +235,7 @@ func (e *NotReady) Error() string {
 	case OutsideWorkTree:
 		return "the work tree git reports for the folder is not its repository's own, so git would answer for another folder's files"
 	case IgnoreCase:
-		return fmt.Sprintf("the tree's configuration sets core.ignoreCase=true and %q differs from a tracked name beside it only in case, so git's clean check would take it as tracked and would remove it with the tree", e.Found)
+		return fmt.Sprintf("the tree's configuration sets core.ignoreCase=true and %q differs only in case from a tracked path or a folder above one, so git's clean check would take it as tracked and would remove it with the tree", e.Found)
 	case HiddenEntry:
 		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
 	}
