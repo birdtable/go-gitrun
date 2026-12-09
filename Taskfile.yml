@@ -299,13 +299,22 @@ tasks:
       - cmd: '{{.TOOL}}/hatch.mod hatch leak --names-list-env GRAGAS_NAMES_FILE'
         timeout: 4m
 
-  # ci is what CI's checks job runs on Linux, macOS and Windows for every pull request, in place of the
+  # ci is what CI's checks job runs on Linux and Windows for every pull request, in place of the
   # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its
   # govulncheck job, and secrets-staged, which reads staged files and has none there; and example, the
   # commit tier's.
   ci:
     desc: the release tier's checks that CI's checks job runs, beside its test and govulncheck jobs
-    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog, example]
+    deps: [ci-cross, ci-rest]
+
+  # ci's two halves, which CI runs as two jobs on Windows, where one is over the time budget: ci-cross
+  # holds the members that build for each system, ci-rest the others. They have no desc, so task --list
+  # leaves them out. A new member of ci goes into one of the two.
+  ci-cross:
+    deps: [vet, gate-vet, build]
+
+  ci-rest:
+    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, api, secrets, verify, licenses, notice-check, size, changelog, example]
 
   # The release tier is CI's checks, test and vuln, with secrets-staged.
   release:

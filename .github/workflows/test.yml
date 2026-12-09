@@ -35,15 +35,23 @@ jobs:
       gragas: off
 
   # checks is task ci: the release tier's members but test and vuln, with the commit tier's example. It runs on Windows
-  # too, where the Taskfile's commands and the pinned tools run as a Windows contributor runs them. api reads the last
-  # tag and secrets the whole history, so the clone is whole.
+  # too, where the Taskfile's commands and the pinned tools run as a Windows contributor runs them. There it is two
+  # jobs, ci-cross and ci-rest, task ci's two halves, since one job is over ten minutes. api reads the last tag and
+  # secrets the whole history, so the clone is whole.
   checks:
     needs: [ci]
     if: ${{ !cancelled() && needs.ci.outputs.skip != 'true' && github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            task: ci
+          - os: windows-latest
+            task: ci-cross
+          - os: windows-latest
+            task: ci-rest
+    name: checks (${{ matrix.os }}${{ matrix.task != 'ci' && format(', {0}', matrix.task) || '' }})
     runs-on: ${{ matrix.os }}
     # No job-level timeout-minutes: a job's counts from when it is queued, so one that waits for a runner is cancelled
     # with no step run. Each step that runs a tool has the minutes.
@@ -74,16 +82,23 @@ jobs:
       #   prints and runs no check; any other output, a build error among them, fails the step;
       # - the test binaries of example and taskfile, with CGO_ENABLED=0, compiled and not run;
       # - the standard library and the module for each system vet, build and gate-vet read.
+      # On Windows each half warms what its own members build: ci-cross the modules, task, tools/gate and
+      # each system's build; ci-rest all but each system's build.
       # Nothing is kept between runs: the caches are this job's own.
       - name: warm the module and build caches
         timeout-minutes: 45
+        env:
+          TASK: ${{ matrix.task }}
         run: |
           go mod download
           go -C tools/gate mod download
-          for m in tools/*.mod; do
-            go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
-          done
-          CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint > /dev/null
+          go tool -modfile=tools/task.mod -n task > /dev/null
+          if [ "$TASK" != ci-cross ]; then
+            for m in tools/*.mod; do
+              go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
+            done
+            CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint > /dev/null
+          fi
           usage() {
             if out=$(CGO_ENABLED=0 "$@" 2>&1); then
               return 0
@@ -94,19 +109,25 @@ jobs:
             esac
           }
           usage go -C tools/gate run .
-          usage go run ./internal/cmd/measure
-          usage go run github.com/birdtable/go-testkit/cmd/apigate -h
           mkdir -p "$RUNNER_TEMP/warm"
-          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/warm/" ./internal/example/...
-          CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
-          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
-          done
-          CGO_ENABLED=0 GOOS=linux GOARCH=mips64le go build std
-      - name: fmt, vet, lint, gate-vet, gate-lint, layers, workflows, taskfile, build, api, secrets, verify, licenses, notice-check, size, changelog, example
+          if [ "$TASK" != ci-cross ]; then
+            usage go run ./internal/cmd/measure
+            usage go run github.com/birdtable/go-testkit/cmd/apigate -h
+            CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/warm/" ./internal/example/...
+            CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
+          fi
+          if [ "$TASK" != ci-rest ]; then
+            for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+              CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
+              CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
+            done
+            CGO_ENABLED=0 GOOS=linux GOARCH=mips64le go build std
+          fi
+      - name: task ${{ matrix.task }}
         timeout-minutes: 45
-        run: go tool -modfile=tools/task.mod task ci
+        env:
+          TASK: ${{ matrix.task }}
+        run: go tool -modfile=tools/task.mod task "$TASK"
 
   # gragas: .golangci.yml is the gragas rulebook's lint preset at gragas v0.1.0-rc.2, with go-gitrun's own
   # rows in its slots, and .gragas/pin.yaml pins the rulebook it was cut against. This job is the lint
