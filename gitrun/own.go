@@ -234,7 +234,8 @@ func verbSetHooksPath() Verb {
 
 // verbRemoveWorktree is RemoveWorktree's worktree remove. One --force skips git's clean check, and
 // so the status it runs in that tree; a locked tree, which two would remove, is still refused. A
-// caller's worktree is add or move (form), so this runs only as gitrun's own, with withHooks.
+// caller's worktree remove is never forced (form), so this runs only as gitrun's own, with
+// withHooks.
 func verbRemoveWorktree() Verb {
 	return Verb{
 		Name:   "worktree-remove",

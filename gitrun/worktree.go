@@ -17,6 +17,11 @@ import (
 // skips git's clean check, which would run status in the tree, and the remove runs with an empty
 // hooks folder of its own.
 //
+// A caller's own Writes Verb `worktree remove -- <Path>` (Verb) is the other remove: never
+// forced, so git itself refuses a tree with a modified or untracked file, a locked tree, the main
+// work tree and a folder that is no work tree, and runs status in the tree, under the filter read
+// Run gives it at the repository and at the tree.
+//
 // What is moved or linked between the read and the remove is not held.
 func (g *Git) RemoveWorktree(ctx context.Context, root, tree string) error {
 	p, err := Path().Value(tree)
