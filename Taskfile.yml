@@ -354,53 +354,10 @@ tasks:
   ci-warm:
     internal: true
     cmds:
-      - |
-        go mod download
-        go -C tools/gate mod download
-        go tool -modfile=tools/task.mod -n task > /dev/null
-        if [ "{{.JOB}}" != ci-cross ]; then
-          for m in tools/*.mod; do
-            go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
-          done
-          CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint > /dev/null
-        fi
-        usage() {
-          if out=$(CGO_ENABLED=0 "$@" 2>&1); then
-            return 0
-          fi
-          case $out in
-            "gate: a step is the first argument"* | "measure takes one word"* | "Usage of apigate:"*) ;;
-            *) printf '%s\n' "$out"; return 1 ;;
-          esac
-        }
-        usage go -C tools/gate run .
-        mkdir -p "$RUNNER_TEMP/warm"
-        if [ "{{.JOB}}" != ci-cross ]; then
-          usage go run ./internal/cmd/measure
-          usage go run github.com/birdtable/go-testkit/cmd/apigate -h
-          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/warm/" ./internal/example/...
-          CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
-        fi
-        if [ "{{.JOB}}" != ci-rest ]; then
-          for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
-            CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
-          done
-          CGO_ENABLED=0 GOOS=linux GOARCH=mips64le go build std
-        fi
+      - bash .github/ci/ci-warm.sh {{.JOB}}
       - go tool -modfile=tools/task.mod task {{.JOB}}
 
   ci-lint-goos:
     desc: 'lint and gate-lint for linux, darwin and windows; go-lib lints the root module on linux alone'
     cmds:
-      - |
-        lint=$(CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint)
-        cfg=$(pwd -P)/.golangci.yml
-        red=0
-        for os in linux darwin windows; do
-          echo "== lint, GOOS=$os"
-          CGO_ENABLED=0 GOOS=$os "$lint" run --allow-parallel-runners --show-stats ./... || red=1
-          echo "== gate-lint, GOOS=$os"
-          (cd tools/gate && CGO_ENABLED=0 GOOS=$os "$lint" run --allow-parallel-runners --show-stats --config "$cfg" ./...) || red=1
-        done
-        if [ "$red" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi
+      - bash .github/ci/ci-lint-goos.sh
