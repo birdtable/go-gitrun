@@ -411,15 +411,3 @@ tasks:
         if [ "$code" -ne 0 ]; then echo "gragas check ended $code"; exit 1; fi
       - |
         if [ "$RED" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi
-
-  ci-govulncheck:
-    desc: 'test.yml''s govulncheck job, as birdtable/ci tools/callers moved it'
-    env:
-      GOTOOLCHAIN: local
-    cmds:
-      - |
-        go version
-        bin=$(go tool -modfile=tools/govulncheck.mod -n govulncheck)
-        echo "govulncheck for $TARGET_GOOS/$TARGET_GOARCH"
-        GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" ./...
-        GOOS=$TARGET_GOOS GOARCH=$TARGET_GOARCH "$bin" -C tools/gate ./...
