@@ -331,3 +331,33 @@ tasks:
   release-members:
     internal: true
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
+
+  # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
+  ci-checks:
+    desc: 'the checks job on Linux: warm the caches, then task ci'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci}
+
+  ci-checks-cross:
+    desc: 'the first half of the checks job on Windows: warm the caches, then task ci-cross'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci-cross}
+
+  ci-checks-rest:
+    desc: 'the second half of the checks job on Windows: warm the caches, then task ci-rest'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci-rest}
+
+  ci-warm:
+    internal: true
+    cmds:
+      - bash .github/ci/ci-warm.sh {{.JOB}}
+      - go tool -modfile=tools/task.mod task {{.JOB}}
+
+  ci-lint-goos:
+    desc: 'lint and gate-lint for linux, darwin and windows; go-lib lints the root module on linux alone'
+    cmds:
+      - bash .github/ci/ci-lint-goos.sh
