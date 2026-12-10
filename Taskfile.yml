@@ -334,13 +334,31 @@ tasks:
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
   ci-checks:
-    desc: 'test.yml''s checks job, as birdtable/ci tools/callers moved it'
+    desc: 'the checks job on Linux: warm the caches, then task ci'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci}
+
+  ci-checks-cross:
+    desc: 'the first half of the checks job on Windows: warm the caches, then task ci-cross'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci-cross}
+
+  ci-checks-rest:
+    desc: 'the second half of the checks job on Windows: warm the caches, then task ci-rest'
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci-rest}
+
+  ci-warm:
+    internal: true
     cmds:
       - |
         go mod download
         go -C tools/gate mod download
         go tool -modfile=tools/task.mod -n task > /dev/null
-        if [ "$TASK" != ci-cross ]; then
+        if [ "{{.JOB}}" != ci-cross ]; then
           for m in tools/*.mod; do
             go tool -modfile="$m" -n "$(basename "$m" .mod)" > /dev/null
           done
@@ -357,33 +375,27 @@ tasks:
         }
         usage go -C tools/gate run .
         mkdir -p "$RUNNER_TEMP/warm"
-        if [ "$TASK" != ci-cross ]; then
+        if [ "{{.JOB}}" != ci-cross ]; then
           usage go run ./internal/cmd/measure
           usage go run github.com/birdtable/go-testkit/cmd/apigate -h
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/warm/" ./internal/example/...
           CGO_ENABLED=0 go -C tools/gate test -c -o "$RUNNER_TEMP/warm/" ./...
         fi
-        if [ "$TASK" != ci-rest ]; then
+        if [ "{{.JOB}}" != ci-rest ]; then
           for p in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go build std ./...
             CGO_ENABLED=0 GOOS=${p%/*} GOARCH=${p#*/} go -C tools/gate build -o "$RUNNER_TEMP/warm/gate-${p%/*}-${p#*/}" .
           done
           CGO_ENABLED=0 GOOS=linux GOARCH=mips64le go build std
         fi
-      - |
-        go tool -modfile=tools/task.mod task "$TASK"
+      - go tool -modfile=tools/task.mod task {{.JOB}}
 
-  ci-gragas:
-    desc: 'test.yml''s gragas job, as birdtable/ci tools/callers moved it'
-    env:
-      GRAGAS_COMMIT: c2643de52fd6d1d0e2be13d558e92713792b33e7
-      PLUGIN: golangci-lint@1.0.2
-      PLUGIN_DIGEST: 'sha256:4f4a86c3f0bbe017410d5b7535aeb4f62f3e091b0f32db4d8fed567c00811570'
+  ci-lint-goos:
+    desc: 'lint and gate-lint for linux, darwin and windows; go-lib lints the root module on linux alone'
     cmds:
       - |
         lint=$(CGO_ENABLED=0 go tool -modfile=tools/golangci-lint.mod -n golangci-lint)
         cfg=$(pwd -P)/.golangci.yml
-        echo "lint=$lint" >> "$GITHUB_OUTPUT"
         red=0
         for os in linux darwin windows; do
           echo "== lint, GOOS=$os"
@@ -391,23 +403,4 @@ tasks:
           echo "== gate-lint, GOOS=$os"
           (cd tools/gate && CGO_ENABLED=0 GOOS=$os "$lint" run --allow-parallel-runners --show-stats --config "$cfg" ./...) || red=1
         done
-        echo "red=$red" >> "$GITHUB_OUTPUT"
-      - |
-        gragas=$(go tool -modfile=tools/gragas.mod -n gragas)
-        src="$RUNNER_TEMP/gragas"
-        git -c advice.detachedHead=false clone --quiet --depth 1 --branch v0.1.0-rc.2 https://github.com/birdtable/gragas.git "$src"
-        if [ "$(git -C "$src" rev-parse HEAD)" != "$GRAGAS_COMMIT" ]; then
-          echo "gragas v0.1.0-rc.2 is not $GRAGAS_COMMIT"; exit 1
-        fi
-        mkdir -p "$HOME/.config/gragas"
-        printf 'version: 1\nprograms:\n  git: %s\ntool-paths:\n  %s:\n    golangci-lint@2.15.0: %s\n' \
-          "$(command -v git)" "$(pwd -P)" "$LINT" > "$HOME/.config/gragas/settings.yaml"
-        cat "$HOME/.config/gragas/settings.yaml"
-        "$gragas" fetch --apply
-        "$gragas" plugin add "$src/plugins/golangci-lint/1.0.2" --apply
-        "$gragas" plugin approve "$PLUGIN" --digest "$PLUGIN_DIGEST" --apply
-        code=0
-        GRAGAS_BASE_REF=origin/main "$gragas" check || code=$?
-        if [ "$code" -ne 0 ]; then echo "gragas check ended $code"; exit 1; fi
-      - |
-        if [ "$RED" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi
+        if [ "$red" != 0 ]; then echo "the lint found what it lists above"; exit 1; fi

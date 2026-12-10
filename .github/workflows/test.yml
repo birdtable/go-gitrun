@@ -19,11 +19,13 @@ jobs:
       race: legs
       prepare: .github/ci/prepare.sh
       api: false
-      gragas: 'off'
+      # The plugin .gragas/plugins names, and the history gragas counts against.
+      gragas: blocking
+      fetch-depth: 0
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       vuln-goos: '["darwin", "linux", "windows"]'
       checks-os: '["ubuntu-latest", "windows-latest"]'
-      extra-checks: '[{"task":"ci-checks","systems":["ubuntu-latest","windows-latest"]}, "ci-gragas"]'
+      extra-checks: '[{"task":"ci-checks","systems":["ubuntu-latest"]}, {"task":"ci-checks-cross","systems":["windows-latest"]}, {"task":"ci-checks-rest","systems":["windows-latest"]}, "ci-lint-goos"]'
   verdict:
     if: always()
     needs: [ci]
