@@ -25,4 +25,4 @@ jobs:
       modules: '[".", "tools/gate"]'
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       api: 'true'
-      extra-checks: '[{"task":"ci-checks"}, {"task":"ci-checks-cross", "systems":["windows-latest"]}, {"task":"ci-checks-rest", "systems":["windows-latest"]}]'
+      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest", "macos-latest"]}, {"task":"vuln"}, {"task":"ci-checks-cross", "systems":["windows-latest"]}, {"task":"ci-checks-rest", "systems":["windows-latest"]}]'
