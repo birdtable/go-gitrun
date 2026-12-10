@@ -356,8 +356,3 @@ tasks:
     cmds:
       - bash .github/ci/ci-warm.sh {{.JOB}}
       - go tool -modfile=tools/task.mod task {{.JOB}}
-
-  ci-lint-goos:
-    desc: 'lint and gate-lint for linux, darwin and windows; go-lib lints the root module on linux alone'
-    cmds:
-      - bash .github/ci/ci-lint-goos.sh

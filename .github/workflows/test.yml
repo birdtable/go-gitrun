@@ -15,7 +15,7 @@ jobs:
     uses: birdtable/ci/.github/workflows/go-lib.yml@c8493bcb74495357f34b48b5a1d465ade96298e0 # main
     with:
       modules: '[".", "tools/gate"]'
-      lint-modules: '["."]'
+      lint-modules: '[".", "tools/gate"]'
       race: legs
       prepare: .github/ci/prepare.sh
       api: false
@@ -25,7 +25,9 @@ jobs:
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       vuln-goos: '["darwin", "linux", "windows"]'
       checks-os: '["ubuntu-latest", "windows-latest"]'
-      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-lint-goos", "paths":["**"]}]'
+      # Linux, macOS and Windows files each read by the lint, as the repository's own ci-lint-goos did.
+      lint-goos: '["darwin", "linux", "windows"]'
+      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}]'
   verdict:
     if: always()
     needs: [ci]
