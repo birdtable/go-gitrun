@@ -316,6 +316,14 @@ tasks:
   ci-rest:
     deps: [fmt, lint, gate-lint, layers, workflows, taskfile, api, secrets, verify, licenses, notice-check, size, changelog, example]
 
+  # The release tier's checks run at depth 1, where api (apigate, red on a shallow clone) cannot: ci-tag and
+  # ci-rest-tag are ci and ci-rest without it, and api is proved on the tree by test.yml. A new member of ci-rest goes in both.
+  ci-tag:
+    deps: [ci-cross, ci-rest-tag]
+
+  ci-rest-tag:
+    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, secrets, verify, licenses, notice-check, size, changelog, example]
+
   # The release tier is CI's checks, test and vuln, with secrets-staged.
   release:
     desc: the tier a release runs
@@ -351,8 +359,20 @@ tasks:
       - task: ci-warm
         vars: {JOB: ci-rest}
 
+  ci-checks-tag:
+    desc: "the release tier's checks on Linux: ci without api, which a shallow clone cannot run"
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci, RUN: ci-tag}
+
+  ci-checks-rest-tag:
+    desc: "the release tier's second half on Windows: ci-rest without api"
+    cmds:
+      - task: ci-warm
+        vars: {JOB: ci-rest, RUN: ci-rest-tag}
+
   ci-warm:
     internal: true
     cmds:
       - bash .github/ci/ci-warm.sh {{.JOB}}
-      - go tool -modfile=tools/task.mod task {{.JOB}}
+      - go tool -modfile=tools/task.mod task {{.RUN | default .JOB}}
