@@ -1,0 +1,4 @@
+kind: Added
+body: |-
+  gitrun: `TagsOf(ctx, gitDir)` answers what `Tags` answers, of a bare repository: its reads run as Bare verbs with GIT_DIR at gitDir, after `rev-parse --is-bare-repository` answers true there, with Tags' Ready and promisor checks. A work tree, its `.git`, a file or a folder that is no repository is a `*NotReady`, NoRepository, and a missing folder matches `fs.ErrNotExist`. Every other read keeps `safe.bareRepository=explicit`.
+time: 2026-12-13T22:01:00.000000+00:00
