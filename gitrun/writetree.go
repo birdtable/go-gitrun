@@ -171,26 +171,9 @@ func (g *Git) CommitTreeAs(ctx context.Context, root, tree, parent, message stri
 
 // commitTree is CommitTree's, with who, when not nil, CommitTreeAs's.
 func (g *Git) commitTree(ctx context.Context, root, tree, parent, message string, who *Identity) (string, error) {
-	if err := dashed(tree, parent); err != nil {
-		return "", err
-	}
-	if len(message) > maxMessage || strings.IndexByte(message, 0) >= 0 {
-		return "", fmt.Errorf("%w: a message is at most %d bytes and holds no NUL", errValue, maxMessage)
-	}
-	rt, err := rev(tree)
+	rt, rp, err := commitArgs(tree, parent, message, who)
 	if err != nil {
 		return "", err
-	}
-	var rp Value
-	if parent != "" {
-		if rp, err = rev(parent); err != nil {
-			return "", err
-		}
-	}
-	if who != nil && *who != (Identity{}) {
-		if err := checkWho(*who); err != nil {
-			return "", err
-		}
 	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
@@ -223,4 +206,36 @@ func (g *Git) commitTree(ctx context.Context, root, tree, parent, message string
 		return "", &Failed{What: "git commit-tree printed what it does not print", Err: err}
 	}
 	return id.text, nil
+}
+
+// commitArgs is commitTree's tree and parent as revisions, rp the zero Value for no parent, once
+// each of tree, parent, message and who has passed its check; a check that fails starts nothing.
+func commitArgs(tree, parent, message string, who *Identity) (rt, rp Value, err error) {
+	if err := dashed(tree, parent); err != nil {
+		return rt, rp, err
+	}
+	if err := checkMessage(message); err != nil {
+		return rt, rp, err
+	}
+	if rt, err = rev(tree); err != nil {
+		return rt, rp, err
+	}
+	if parent != "" {
+		if rp, err = rev(parent); err != nil {
+			return rt, rp, err
+		}
+	}
+	if who != nil {
+		err = checkGiven(*who)
+	}
+	return rt, rp, err
+}
+
+// checkMessage is nil for a message of at most maxMessage bytes that holds no NUL, an ErrValue
+// otherwise.
+func checkMessage(message string) error {
+	if len(message) > maxMessage || strings.IndexByte(message, 0) >= 0 {
+		return fmt.Errorf("%w: a message is at most %d bytes and holds no NUL", errValue, maxMessage)
+	}
+	return nil
 }

@@ -39,16 +39,14 @@ func (g *Git) MakeTag(ctx context.Context, root, name, object, message string, w
 	if err != nil {
 		return "", err
 	}
-	if len(message) > maxMessage || strings.IndexByte(message, 0) >= 0 {
-		return "", fmt.Errorf("%w: a message is at most %d bytes and holds no NUL", errValue, maxMessage)
+	if err := checkMessage(message); err != nil {
+		return "", err
 	}
 	if message != "" && !strings.HasSuffix(message, "\n") {
 		message += "\n"
 	}
-	if who != (Identity{}) {
-		if err := checkWho(who); err != nil {
-			return "", err
-		}
+	if err := checkGiven(who); err != nil {
+		return "", err
 	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
@@ -64,17 +62,13 @@ func (g *Git) MakeTag(ctx context.Context, root, name, object, message string, w
 	if err != nil {
 		return "", err
 	}
-	out, err := s.run(ctx, verbTypes(), Input{Stdin: []byte(o.text + "\n")})
+	typ, err := s.objectType(ctx, o)
 	if err != nil {
-		return "", s.lacking(ctx, "git cat-file failed", err)
-	}
-	typ, ok := bytes.CutPrefix(bytes.TrimSuffix(out, []byte{'\n'}), []byte(o.text+" "))
-	if !ok || !strings.Contains(" commit tree blob tag ", " "+string(typ)+" ") {
-		return "", &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("%q", clip(string(out)))}
+		return "", err
 	}
 	text := fmt.Sprintf("object %s\ntype %s\ntag %s\ntagger %s <%s> %d %s\n\n%s",
 		o.text, typ, name, who.Name, who.Email, time.Now().Unix(), time.Now().Format("-0700"), message)
-	out, err = s.withHooks(ctx, verbMakeTag(), Input{Stdin: []byte(text)})
+	out, err := s.withHooks(ctx, verbMakeTag(), Input{Stdin: []byte(text)})
 	if err != nil {
 		return "", answer("git mktag failed", err)
 	}
@@ -93,6 +87,19 @@ func (g *Git) MakeTag(ctx context.Context, root, name, object, message string, w
 		return "", answer("git update-ref failed", err)
 	}
 	return id.text, nil
+}
+
+// objectType is the type of the object o, as git cat-file reads it: commit, tree, blob or tag.
+func (s *session) objectType(ctx context.Context, o Value) (string, error) {
+	out, err := s.run(ctx, verbTypes(), Input{Stdin: []byte(o.text + "\n")})
+	if err != nil {
+		return "", s.lacking(ctx, "git cat-file failed", err)
+	}
+	typ, ok := bytes.CutPrefix(bytes.TrimSuffix(out, []byte{'\n'}), []byte(o.text+" "))
+	if !ok || !strings.Contains(" commit tree blob tag ", " "+string(typ)+" ") {
+		return "", &Failed{What: "git cat-file printed what it does not print", Err: fmt.Errorf("%q", clip(string(out)))}
+	}
+	return string(typ), nil
 }
 
 // noTag is nil when the repository has no refs/tags/<name>, and an error matching fs.ErrExist that

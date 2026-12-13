@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +24,7 @@ func treeFolder(t *testing.T, files, links map[string]string) (string, map[strin
 			t.Fatal(err)
 		}
 		if err := os.Symlink(target, p); err != nil {
-			if runtime.GOOS == "windows" {
+			if linksMayFail {
 				t.Logf("no link %s on this system: %v", name, err)
 				continue
 			}
@@ -54,7 +53,7 @@ func TestTreeOfIsTheTreeGitCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := gittest.Repo(t, files, links)
-	if runtime.GOOS != "windows" {
+	if ownerRuns {
 		hostGit(t, want, "update-index", "--chmod=+x", "run.sh")
 	}
 	wantTree := strings.TrimSpace(hostGit(t, want, "write-tree"))
@@ -138,7 +137,7 @@ func TestTreeOfRefusesWhatGitReadsAsDotGit(t *testing.T) {
 			t.Errorf("TreeOf of %v: %v, ran %q, want ErrGitPath with nothing run", files, err, ran.verbs())
 		}
 	}
-	if runtime.GOOS != "windows" {
+	if !linksMayFail {
 		folder, _ := treeFolder(t, map[string]string{"a.txt": "a\n"}, map[string]string{"sub/.gitmodules": "../a.txt"})
 		if _, err := r.g.TreeOf(t.Context(), r.dir, folder); !errors.Is(err, ErrGitPath) {
 			t.Errorf("TreeOf with a link named .gitmodules: %v, want ErrGitPath", err)

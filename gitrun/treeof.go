@@ -7,9 +7,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -56,29 +56,12 @@ func (g *Git) TreeOf(ctx context.Context, root, folder string) (_ string, err er
 	}
 	tmp, err := os.MkdirTemp("", "gitrun-tree-")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("gitrun: a folder for the tree's index: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
-	var names strings.Builder
-	for i, f := range files {
-		src := f.src
-		if f.mode == "120000" {
-			src = filepath.Join(tmp, "link"+strconv.Itoa(i))
-			if err := os.WriteFile(src, []byte(f.link), 0o600); err != nil {
-				return "", err
-			}
-		}
-		names.WriteString(cQuote(src) + "\n")
-	}
-	var ids []Value
-	if len(files) > 0 {
-		raw, err := s.withHooks(ctx, verbTreeBlobs(), Input{Stdin: []byte(names.String())})
-		if err != nil {
-			return "", answer("git hash-object failed", err)
-		}
-		if ids, err = parseWork(raw, len(files)); err != nil {
-			return "", &Failed{What: "git hash-object printed what it does not print", Err: err}
-		}
+	ids, err := s.treeBlobs(ctx, tmp, files)
+	if err != nil {
+		return "", err
 	}
 	index, err := Path().Value(filepath.Join(tmp, "index"))
 	if err != nil {
@@ -102,6 +85,34 @@ func (g *Git) TreeOf(ctx context.Context, root, folder string) (_ string, err er
 	return id.text, nil
 }
 
+// treeBlobs writes the bytes of each of files into the object store by git hash-object, a link's
+// target from a copy of it in tmp, and answers their names in files' order.
+func (s *session) treeBlobs(ctx context.Context, tmp string, files []treeFile) ([]Value, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	var names strings.Builder
+	for i, f := range files {
+		src := f.src
+		if f.mode == "120000" {
+			src = filepath.Join(tmp, "link"+strconv.Itoa(i))
+			if err := os.WriteFile(src, []byte(f.link), 0o600); err != nil {
+				return nil, fmt.Errorf("gitrun: a copy of a link's target: %w", err)
+			}
+		}
+		names.WriteString(cQuote(src) + "\n")
+	}
+	raw, err := s.withHooks(ctx, verbTreeBlobs(), Input{Stdin: []byte(names.String())})
+	if err != nil {
+		return nil, answer("git hash-object failed", err)
+	}
+	ids, err := parseWork(raw, len(files))
+	if err != nil {
+		return nil, &Failed{What: "git hash-object printed what it does not print", Err: err}
+	}
+	return ids, nil
+}
+
 // treeFile is one file of TreeOf's: its path below the folder, with /, its mode, and the path that
 // holds its bytes, or for a link its target.
 type treeFile struct {
@@ -113,49 +124,62 @@ type treeFile struct {
 // folder.
 func treeFiles(folder string) ([]treeFile, error) {
 	var files []treeFile
-	err := filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
+	var bad error
+	walked := filepath.WalkDir(folder, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
-			return fmt.Errorf("%w: the folder: %w", errValue, err)
+			bad = fmt.Errorf("%w: the folder: %w", errValue, err)
+			return fs.SkipAll
 		}
 		if p == folder {
 			return nil
 		}
-		rel, err := filepath.Rel(folder, p)
+		f, err := treeEntry(folder, p, d)
 		if err != nil {
-			return fmt.Errorf("%w: the folder: %w", errValue, err)
+			bad = err
+			return fs.SkipAll
 		}
-		rel = filepath.ToSlash(rel)
-		if dotGit(d.Name()) {
-			return fmt.Errorf("%w: %q", errGitPath, clip(rel))
-		}
-		switch t := d.Type(); {
-		case t.IsDir():
-			return nil
-		case t&fs.ModeSymlink != 0:
-			if dotGitLink(d.Name()) {
-				return fmt.Errorf("%w: %q is a link", errGitPath, clip(rel))
-			}
-			target, err := os.Readlink(p)
-			if err != nil {
-				return fmt.Errorf("%w: %q: %w", errValue, clip(rel), err)
-			}
-			files = append(files, treeFile{path: rel, mode: "120000", link: filepath.ToSlash(target)})
-		case t.IsRegular():
-			fi, err := d.Info()
-			if err != nil {
-				return fmt.Errorf("%w: %q: %w", errValue, clip(rel), err)
-			}
-			mode := "100644"
-			if runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 != 0 {
-				mode = "100755"
-			}
-			files = append(files, treeFile{path: rel, mode: mode, src: p})
-		default:
-			return fmt.Errorf("%w: %q is a %v, which a tree does not hold", errValue, clip(rel), t)
+		if f.mode != "" {
+			files = append(files, f)
 		}
 		return nil
 	})
-	return files, err
+	if bad == nil && walked != nil {
+		bad = fmt.Errorf("%w: the folder: %w", errValue, walked)
+	}
+	return files, bad
+}
+
+// treeEntry is treeFiles' reading of p, one name under folder: its treeFile, with no mode for a
+// folder, or its refusal.
+func treeEntry(folder, p string, d fs.DirEntry) (treeFile, error) {
+	rel, err := filepath.Rel(folder, p)
+	if err != nil {
+		return treeFile{}, fmt.Errorf("%w: the folder: %w", errValue, err)
+	}
+	rel = filepath.ToSlash(rel)
+	if dotGit(d.Name()) {
+		return treeFile{}, fmt.Errorf("%w: %q", errGitPath, clip(rel))
+	}
+	switch t := d.Type(); {
+	case t.IsDir():
+		return treeFile{}, nil
+	case t&fs.ModeSymlink != 0:
+		if dotGitLink(d.Name()) {
+			return treeFile{}, fmt.Errorf("%w: %q is a link", errGitPath, clip(rel))
+		}
+		target, err := os.Readlink(p)
+		if err != nil {
+			return treeFile{}, fmt.Errorf("%w: %q: %w", errValue, clip(rel), err)
+		}
+		return treeFile{path: rel, mode: "120000", link: filepath.ToSlash(target)}, nil
+	case t.IsRegular():
+		fi, err := d.Info()
+		if err != nil {
+			return treeFile{}, fmt.Errorf("%w: %q: %w", errValue, clip(rel), err)
+		}
+		return treeFile{path: rel, mode: blobMode(fi), src: p}, nil
+	}
+	return treeFile{}, fmt.Errorf("%w: %q is a %v, which a tree does not hold", errValue, clip(rel), d.Type())
 }
 
 // dotGit is whether git reads name, one component of a path, as .git on some system: by its own
@@ -214,46 +238,56 @@ func ntfsDotGit(name string) bool {
 // name's six-character prefix: "."+dotgit, its first six characters and ~1 to ~4, or a short name
 // of short's, each in any case and followed by nothing or a colon after any spaces and periods.
 func ntfsDot(name, dotgit, short string) bool {
-	rest := func(i int) bool {
-		for ; ; i++ {
-			switch c := byteAt(name, i); {
-			case c == 0 || c == ':':
-				return true
-			case c != ' ' && c != '.':
-				return false
-			}
-		}
-	}
 	if len(name) > len(dotgit) && name[0] == '.' && strings.EqualFold(name[1:1+len(dotgit)], dotgit) {
-		return rest(len(dotgit) + 1)
+		return ntfsRest(name, len(dotgit)+1)
 	}
 	if len(name) >= 8 && strings.EqualFold(name[:6], dotgit[:6]) && name[6] == '~' && name[7] >= '1' && name[7] <= '4' {
-		return rest(8)
+		return ntfsRest(name, 8)
 	}
+	i, ok := ntfsShort(name, short)
+	return ok && ntfsRest(name, i)
+}
+
+// ntfsRest is whether name from its byte i on is nothing or a colon, after any spaces and periods.
+func ntfsRest(name string, i int) bool {
+	for ; ; i++ {
+		switch c := byteAt(name, i); {
+		case c == 0 || c == ':':
+			return true
+		case c != ' ' && c != '.':
+			return false
+		}
+	}
+}
+
+// ntfsShort is whether name's first eight bytes are a short name of short's, as is_ntfs_dot_generic
+// reads one: up to six of short's characters in any case, then ~ and a digit from 1, then digits;
+// and the index past them.
+func ntfsShort(name, short string) (int, bool) {
 	tilde := false
 	i := 0
 	for ; i < 8; i++ {
 		c := byteAt(name, i)
 		switch {
 		case c == 0:
-			return false
+			return i, false
 		case tilde:
 			if c < '0' || c > '9' {
-				return false
+				return i, false
 			}
 		case c == '~':
 			i++
 			if c := byteAt(name, i); c < '1' || c > '9' {
-				return false
+				return i, false
 			}
 			tilde = true
 		case i >= 6, c&0x80 != 0:
-			return false
+			return i, false
 		case lower(c) != short[i]:
-			return false
+			return i, false
 		}
 	}
-	return rest(i)
+	return i, true
 }
 
 // lower is c in lower case, for ASCII.
@@ -289,7 +323,7 @@ func hfsDot(name, needle string) bool {
 	}
 	for i := 0; i < len(needle); i++ {
 		r := next()
-		if r > 127 || lower(byte(r)) != needle[i] {
+		if r > 127 || unicode.ToLower(r) != rune(needle[i]) {
 			return false
 		}
 	}

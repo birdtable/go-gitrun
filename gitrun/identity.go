@@ -101,3 +101,12 @@ func (s *session) as(ctx context.Context, who Identity) (Identity, error) {
 	}
 	return who, nil
 }
+
+// checkGiven is checkWho's answer for a who given, and nil for the zero Identity, which stands for
+// the one the configuration names, checked when it is read (as).
+func checkGiven(who Identity) error {
+	if who == (Identity{}) {
+		return nil
+	}
+	return checkWho(who)
+}
