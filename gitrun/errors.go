@@ -49,6 +49,10 @@ var (
 	// ErrNotAnnotated is a tag TagMessage is asked for that is lightweight: its ref names a commit,
 	// a tree or a blob, and no tag object, so it has no message.
 	ErrNotAnnotated = errors.New("gitrun: the tag is lightweight, with no message")
+	// ErrGitPath is a folder TreeOf is asked for that holds a name git reads as .git on some system,
+	// or a link named as git reads .gitmodules, .gitattributes or .gitignore: a nested repository,
+	// or a link git would follow, is no tree.
+	ErrGitPath = errors.New("gitrun: the folder holds a name git reads as .git, or a link it refuses")
 )
 
 // The values the variables above were built with, which every refusal wraps.
@@ -57,7 +61,7 @@ var (
 	errSlots, errUnknownVerb                    = ErrSlots, ErrUnknownVerb
 	errPastCap, errDeadline, errEscaped         = ErrPastCap, ErrDeadline, ErrEscaped
 	errHidden, errNoRev, errNoBase              = ErrHidden, ErrNoRev, ErrNoBase
-	errNotAnnotated                             = ErrNotAnnotated
+	errNotAnnotated, errGitPath                 = ErrNotAnnotated, ErrGitPath
 )
 
 // errSpoke is a quiet verb's exit 0 with something on stderr (Verb's quiet), wrapped with its
