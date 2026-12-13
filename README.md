@@ -121,6 +121,7 @@ A few names say less than they do:
 - `gittest.Git(dir)` is an environment for a test's git, with `dir` as its home, not a git.
 - `Ready` tells you whether reading objects is safe here (no lazy fetch), not whether the repository is healthy.
 - `Snapshot` makes a commit of your work tree, as `git stash create` does, and moves no ref.
+- `TreeOf` writes the tree of any folder, not only a work tree, into a repository's objects, each file as its bytes are, and changes no index or ref there.
 
 `gitrun` runs git through [go-proc](https://github.com/birdtable/go-proc) and reads files through
 [go-files](https://github.com/birdtable/go-files). The test helpers use [go-testkit](https://github.com/birdtable/go-testkit).
