@@ -7,14 +7,21 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
   workflow_dispatch:
+# birdtable/ci's standard concurrency block: a pull request or a dispatch cancels this file's older run
+# on the same ref, and no other run is ever cancelled. What it reads: birdtable/ci docs/own-ci.md
 concurrency:
-  group: test-${{ github.event_name == 'push' && github.run_id || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: >-
+    ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+    && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/drain-')
+    && !startsWith(github.head_ref, 'drain-') && !startsWith(github.ref, 'refs/tags/')
+    && !(github.event.action == 'synchronize' && github.event.pull_request.draft)
+    && github.workflow_ref || github.run_id }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   ci:
-    uses: birdtable/ci/.github/workflows/go-lib.yml@65664bd4b22e7b209abd900cf3ddfd1c20b6430f # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@2e0297273e59374bf76f8d15ae58c274c8b42cd6 # main
     with:
       modules: '[".", "tools/gate"]'
       lint-modules: '[".", "tools/gate"]'
@@ -37,7 +44,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@65664bd4b22e7b209abd900cf3ddfd1c20b6430f # main
+      - uses: birdtable/ci/actions/verdict@2e0297273e59374bf76f8d15ae58c274c8b42cd6 # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true
