@@ -1,0 +1,3 @@
+kind: Security
+body: 'gitrun: `TreeOf` checks each piece of a name split at a backslash, as git''s fsck does, so a file named `a\.git`, or a link named `a\.gitmodules`, on Linux or macOS is the `ErrGitPath` the whole name would be, and starts nothing. Windows reads a backslash as a separator, so such a tree checked out there holds `.git` below `a`, and a remote with `receive.fsckObjects` refuses its push.'
+time: 2026-12-13T18:00:00.000000+00:00
