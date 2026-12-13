@@ -1,5 +1,11 @@
 # Task ci-warm's shell, kept out of Taskfile.yml, whose lint refuses it.
 set -eo pipefail
+# The lint reports only what a change adds after new-from-rev (.golangci.yml), by a diff against that commit: the
+# release tier checks out at depth 1, which lacks it, and golangci-lint then reports every finding from before.
+rev=$(sed -n 's/^ *new-from-rev: *\([0-9a-f]\{40\}\).*$/\1/p' .golangci.yml)
+if [ -n "$rev" ] && ! git cat-file -e "$rev^{commit}" 2>/dev/null; then
+  git fetch --quiet --depth=1 origin "$rev"
+fi
 go mod download
 go -C tools/gate mod download
 go tool -modfile=tools/task.mod -n task > /dev/null
