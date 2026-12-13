@@ -66,8 +66,11 @@ func TestTreeOfIsTheTreeGitCommits(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := r.g.TreeOf(t.Context(), r.dir, folder)
-	if err != nil || got != wantTree {
-		t.Fatalf("TreeOf: %q, %v, want %s:\n%s", got, err, wantTree, hostGit(t, want, "ls-tree", "-r", wantTree))
+	if err != nil {
+		t.Fatalf("TreeOf: %v", err)
+	}
+	if got != wantTree {
+		t.Errorf("TreeOf: %s, want %s:\n%s", got, wantTree, hostGit(t, want, "ls-tree", "-r", wantTree))
 	}
 	if typ := strings.TrimSpace(hostGit(t, r.dir, "cat-file", "-t", got)); typ != "tree" {
 		t.Errorf("TreeOf's %s in root is a %q, want a tree written there", got, typ)
@@ -84,18 +87,19 @@ func TestTreeOfIsTheTreeGitCommits(t *testing.T) {
 }
 
 // TestTreeOfHoldsEveryFileAsItsBytesAre: TreeOf of a folder whose .gitignore ignores everything and
-// whose .gitattributes asks for CRLF line ends and a filter answers a tree with every file in it,
-// each blob the file's bytes as they are.
+// whose .gitattributes asks for CRLF line ends and a filter, written into a root whose own
+// .gitattributes asks for LF, answers a tree with every file in it, each blob the file's bytes as
+// they are.
 //
 // What it costs when this fails: a tree of a folder leaves out what an ignore rule names, or holds
 // what a filter or an end-of-line rule made of a file, not the file.
 func TestTreeOfHoldsEveryFileAsItsBytesAre(t *testing.T) {
 	t.Parallel()
 	files := map[string]string{
-		".gitignore": "*\n", ".gitattributes": "* text eol=crlf filter=x\n", "a.txt": "one\ntwo\n", "logs/b.log": "b\n",
+		".gitignore": "*\n", ".gitattributes": "* text eol=crlf filter=x\n", "a.txt": "one\r\ntwo\r\n", "logs/b.log": "b\n",
 	}
 	folder, _ := treeFolder(t, files, nil)
-	r := newRepo(t, map[string]string{"x.txt": "x\n"})
+	r := newRepo(t, map[string]string{"x.txt": "x\n", ".gitattributes": "* text eol=lf\n"})
 	got, err := r.g.TreeOf(t.Context(), r.dir, folder)
 	if err != nil {
 		t.Fatalf("TreeOf: %v", err)
