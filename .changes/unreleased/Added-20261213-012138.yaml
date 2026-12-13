@@ -1,3 +1,3 @@
 kind: Added
 body: 'gitrun: `TagMessage(ctx, root, name)` answers the message of the annotated tag refs/tags/<name> as stored in its tag object, without the PGP, X.509 or SSH signature a signed tag keeps at its end, cut where git''s `%(contents)` cuts it, at the start of the last line that starts one; the signature is not checked. A tag of a tag answers the named tag''s own message. A header that names an encoding other than UTF-8, or a NUL in the message, is `ErrHidden`, as for `Messages`; a lightweight tag is the new `ErrNotAnnotated`, and no such tag a `*Missing`.'
-time: 2026-12-13T01:21:25.643374+01:00
+time: 2026-12-13T01:21:38.000000+01:00
