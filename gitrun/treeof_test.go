@@ -190,4 +190,70 @@ func TestDotGitReadsEverySpellingGitDoes(t *testing.T) {
 			t.Errorf("dotGitLink(%q) = true, want false", name)
 		}
 	}
+	for _, name := range []string{`a\.git`, `a\b\GIT~1`, `a\.g` + "‌" + `it\b`, `\.git`} {
+		if !anyPiece(name, dotGit) {
+			t.Errorf("anyPiece(%q, dotGit) = false, want true", name)
+		}
+	}
+	for _, name := range []string{`a\.gitmodules`, `a\b\gitmod~1`, `a\.gitignore\b`, `x\.GITATTRIBUTES `} {
+		if !anyPiece(name, dotGitLink) {
+			t.Errorf("anyPiece(%q, dotGitLink) = false, want true", name)
+		}
+	}
+	for _, name := range []string{`a\b`, `a\.gitx`, `a\x.git`, `\`} {
+		if anyPiece(name, dotGit) || anyPiece(name, dotGitLink) {
+			t.Errorf("anyPiece(%q) = true, want false for both", name)
+		}
+	}
+}
+
+// withWalked has TreeOf run f on its folder between its walk and its reads of the files.
+func withWalked(f func(folder string)) Option {
+	return func(o *options) { o.testWalked = f }
+}
+
+// TestTreeOfRefusesAFileSwappedDuringTheWalk: TreeOf of a folder whose a.txt, a regular file when
+// it is walked, is a link to a file outside the folder by the time it is read, or whose sub, a
+// folder when walked, is then a link to a folder outside holding the same b.txt, is an ErrValue
+// naming the file, and runs nothing; a folder nobody changes is a tree. Where the system refuses
+// the test a link, it is skipped.
+//
+// What it costs when this fails: a writer to the folder has TreeOf store the bytes of a file it
+// may not read, a key outside the folder, as a 100644 blob of a tree that is then published.
+func TestTreeOfRefusesAFileSwappedDuringTheWalk(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t, map[string]string{"x.txt": "x\n"})
+	outside := t.TempDir()
+	gittest.Write(t, outside, map[string]string{"secret": "key\n", "sub/b.txt": "key\n"})
+	swap := func(name, target string) func(string) {
+		return func(folder string) {
+			p := filepath.Join(folder, filepath.FromSlash(name))
+			if err := os.RemoveAll(p); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, p); err != nil {
+				t.Skipf("no link on this system: %v", err)
+			}
+		}
+	}
+	for _, c := range []struct {
+		name string
+		swap func(string)
+	}{
+		{"a.txt", swap("a.txt", filepath.Join(outside, "secret"))},
+		{"sub/b.txt", swap("sub", filepath.Join(outside, "sub"))},
+	} {
+		folder, _ := treeFolder(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil)
+		ran := &runs{}
+		g := newGit(t, gittest.GitPath(t), ran, withWalked(c.swap))
+		_, err := g.TreeOf(t.Context(), r.dir, folder)
+		if !errors.Is(err, ErrValue) || !strings.Contains(err.Error(), c.name) || len(ran.verbs()) > 0 {
+			t.Errorf("TreeOf with %s swapped for a link after the walk: %v, ran %q, want ErrValue naming it with nothing run", c.name, err, ran.verbs())
+		}
+	}
+	folder, _ := treeFolder(t, map[string]string{"a.txt": "a\n", "sub/b.txt": "b\n"}, nil)
+	g := newGit(t, gittest.GitPath(t), &runs{}, withWalked(func(string) {}))
+	if _, err := g.TreeOf(t.Context(), r.dir, folder); err != nil {
+		t.Errorf("TreeOf of a folder nobody changed: %v, want a tree", err)
+	}
 }

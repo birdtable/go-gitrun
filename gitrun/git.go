@@ -37,6 +37,9 @@ type Git struct {
 	home  []string
 	wait  time.Duration
 	onRun func(Ran)
+	// walked is a test's, run by TreeOf between its walk and its reads of the files: nil but
+	// under testing.Testing().
+	walked func(folder string)
 
 	// mu guards the band: the path and file whose version was read, and what it read.
 	mu       sync.Mutex
@@ -62,6 +65,9 @@ type options struct {
 	// testWait is a test's deadline for a stand-in git, past the 10 seconds a caller may give: only
 	// a _test.go file of this package sets it, and New reads it only under testing.Testing().
 	testWait time.Duration
+	// testWalked is a test's change to the folder between TreeOf's walk and its reads: only a
+	// _test.go file of this package sets it, and New reads it only under testing.Testing().
+	testWalked func(folder string)
 }
 
 // WithCheck has f called before every run with the path New was given, and the path f answers is
@@ -147,6 +153,9 @@ func New(path string, opts ...Option) (*Git, error) {
 	}
 	if o.testWait > 0 && testing.Testing() {
 		g.wait = o.testWait
+	}
+	if testing.Testing() {
+		g.walked = o.testWalked
 	}
 	if o.homeSet {
 		if err := checkPath(o.home); err != nil {

@@ -1,0 +1,3 @@
+kind: Security
+body: 'gitrun: `TreeOf` hashes a copy of each regular file, read through a handle that opens no link (`O_NOFOLLOW`, or `FILE_FLAG_OPEN_REPARSE_POINT` on Windows) and held by `os.SameFile` to the file its walk saw. A file that is not that regular file when it''s read, as when a writer to the folder swapped it, or a folder above it, for a link after the walk, is an `ErrValue` naming it, and starts nothing. Before, git hash-object opened each file by its path and followed a link there, so the target''s bytes could be stored as a 100644 blob.'
+time: 2026-12-13T18:01:00.000000+00:00
