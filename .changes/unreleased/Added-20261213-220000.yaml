@@ -1,7 +1,0 @@
-kind: Added
-body: |-
-  gitrun: `RemoteRefsOf(ctx, url, t, q)` answers what `RemoteRefs` answers for q, of the remote at a URL, over the caller's own transport alone. `Transport` names the transports the run may take, `Transports`, and the `-c` pairs it runs with, `Config`. `AllTags()` is a `RefQuery` for every tag, for `RemoteRefs` and `RemoteRefsOf` alike.
-    - `Config` may set only the keys a transport reads, and they follow gitrun's resets, so a credential helper or ssh command the caller names runs, and no other. The run is never a login: the account's credential helpers are never read.
-    - It reads no configuration but `Config`: an empty home of its own (so no global configuration and no .netrc), no system configuration, and an empty folder of its own as the run folder, under GIT_CEILING_DIRECTORIES, so no repository is found. A `url.<base>.insteadOf` of the account's or of a repository never sends the URL elsewhere. A Git made without `WithHome` may run it.
-    - The URL is checked before anything runs: its scheme, or ssh for an scp-like `host:path`, must be one `Transports` names. `ext::` and every remote helper's `<transport>::`, a leading `-`, a control character, a password, a host or user starting with `-` and a one-letter `host:path` are each `ErrValue`.
-time: 2026-12-13T22:00:00.000000+00:00
