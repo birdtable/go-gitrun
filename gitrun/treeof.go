@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/birdtable/go-files/confine"
 )
 
 // TreeOf answers the full name of the tree of every file under folder, written into root's
@@ -21,16 +24,20 @@ import (
 //
 // Every file is in the tree, whatever an ignore rule or an attribute says: each is hashed as its
 // bytes are, by git hash-object -w --no-filters, so no end-of-line conversion, clean filter or LFS
-// program runs. The tree is written by git update-index --index-info and git write-tree into a
-// temporary index of TreeOf's own, below os.TempDir(), removed afterwards with the copies of the
-// links' targets beside it, so root's index, work tree, HEAD and refs are as they were. update-index
+// program runs. git hashes a copy TreeOf makes below os.TempDir() of each regular file, read
+// through a handle that opens no link, and of each link's target. A file that is not, when TreeOf
+// reads it, the regular file its walk saw, as when it or a folder above it was swapped for a link,
+// is an ErrValue. The tree is written by git update-index --index-info and git write-tree into a
+// temporary index of TreeOf's own beside the copies, removed afterwards with them, so root's
+// index, work tree, HEAD and refs are as they were. update-index
 // and write-tree fire post-index-change, so they run as gitrun's own Writes verbs with an empty
 // hooks folder and the hook read; as every index write, they are a *NotReady, FilterConfig, when
 // the repository's own configuration defines a clean, smudge or process filter.
 //
 // A name git reads as .git on any system, by its NTFS or its HFS+ rules, anywhere under folder, is
 // ErrGitPath, and so is a link named as git reads .gitmodules, .gitattributes or .gitignore: .GIT,
-// git~1, ".git. " and .g<U+200C>it among them, on Linux, macOS and Windows alike. TreeOf reads the
+// git~1, ".git. " and .g<U+200C>it among them, on Linux, macOS and Windows alike, and each piece
+// of a name after a backslash too, a\.git among them, as git's fsck reads them. TreeOf reads the
 // names itself, by git's rules (dotGit, dotGitLink), because git's own check, core.protectHFS, is
 // on by default only on macOS. A folder that is not an absolute, clean path of a folder, not itself
 // a link, is an ErrValue, as is anything under it that is neither a folder, a regular file nor a
@@ -50,16 +57,23 @@ func (g *Git) TreeOf(ctx context.Context, root, folder string) (_ string, err er
 	if err != nil {
 		return "", err
 	}
-	s, err := g.open(ctx, root, true)
-	if err != nil {
-		return "", err
+	if g.walked != nil {
+		g.walked(folder)
 	}
 	tmp, err := os.MkdirTemp("", "gitrun-tree-")
 	if err != nil {
 		return "", fmt.Errorf("gitrun: a folder for the tree's index: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(tmp)) }()
-	ids, err := s.treeBlobs(ctx, tmp, files)
+	srcs, err := treeCopies(tmp, folder, files)
+	if err != nil {
+		return "", err
+	}
+	s, err := g.open(ctx, root, true)
+	if err != nil {
+		return "", err
+	}
+	ids, err := s.treeBlobs(ctx, srcs)
 	if err != nil {
 		return "", err
 	}
@@ -85,38 +99,92 @@ func (g *Git) TreeOf(ctx context.Context, root, folder string) (_ string, err er
 	return id.text, nil
 }
 
-// treeBlobs writes the bytes of each of files into the object store by git hash-object, a link's
-// target from a copy of it in tmp, and answers their names in files' order.
-func (s *session) treeBlobs(ctx context.Context, tmp string, files []treeFile) ([]Value, error) {
-	if len(files) == 0 {
+// treeCopies writes into tmp a copy of the bytes of each of files, a link's target as the walk read
+// it, and answers the copies' paths in files' order. A regular file is opened by its name below
+// folder through go-files' confine.Open, which follows no link at any part of the name and never
+// waits on a FIFO, and its handle is held to the file the walk saw: one that is a link now, under a
+// folder that is one now, no regular file, or another file than the walk's, as when another file
+// was renamed over it, is an ErrValue.
+func treeCopies(tmp, folder string, files []treeFile) (_ []string, err error) {
+	from, err := os.OpenRoot(folder)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the folder: %w", errValue, err)
+	}
+	defer func() { err = errors.Join(err, from.Close()) }()
+	to, err := os.OpenRoot(tmp)
+	if err != nil {
+		return nil, fmt.Errorf("gitrun: the copies' folder: %w", err)
+	}
+	defer func() { err = errors.Join(err, to.Close()) }()
+	srcs := make([]string, len(files))
+	for i, f := range files {
+		name := "blob" + strconv.Itoa(i)
+		srcs[i] = filepath.Join(tmp, name)
+		if f.mode == "120000" {
+			if err := to.WriteFile(name, []byte(f.link), 0o600); err != nil {
+				return nil, fmt.Errorf("gitrun: a copy of a link's target: %w", err)
+			}
+			continue
+		}
+		if err := copySeen(to, name, from, f); err != nil {
+			return nil, err
+		}
+	}
+	return srcs, nil
+}
+
+// copySeen copies the bytes of f, a regular file of the walk's, from its name in from to name in to,
+// through a handle held to the file the walk saw.
+func copySeen(to *os.Root, name string, from *os.Root, f treeFile) (err error) {
+	in, err := confine.Open(from, filepath.FromSlash(f.path), os.O_RDONLY, 0)
+	if err != nil {
+		return fmt.Errorf("%w: %q, which the folder held: %w", errValue, clip(f.path), err)
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
+	fi, err := in.Stat()
+	if err != nil {
+		return fmt.Errorf("%w: %q: %w", errValue, clip(f.path), err)
+	}
+	if !fi.Mode().IsRegular() || !os.SameFile(fi, f.seen) {
+		return fmt.Errorf("%w: %q is not the regular file the folder held when TreeOf read it", errValue, clip(f.path))
+	}
+	out, err := to.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return fmt.Errorf("gitrun: a copy of a file: %w", err)
+	}
+	_, err = io.Copy(out, in)
+	if err = errors.Join(err, out.Close()); err != nil {
+		return fmt.Errorf("gitrun: a copy of %q: %w", clip(f.path), err)
+	}
+	return nil
+}
+
+// treeBlobs writes the bytes of each file of srcs, TreeOf's copies, into the object store by git
+// hash-object, and answers their names in srcs' order.
+func (s *session) treeBlobs(ctx context.Context, srcs []string) ([]Value, error) {
+	if len(srcs) == 0 {
 		return nil, nil
 	}
 	var names strings.Builder
-	for i, f := range files {
-		src := f.src
-		if f.mode == "120000" {
-			src = filepath.Join(tmp, "link"+strconv.Itoa(i))
-			if err := os.WriteFile(src, []byte(f.link), 0o600); err != nil {
-				return nil, fmt.Errorf("gitrun: a copy of a link's target: %w", err)
-			}
-		}
+	for _, src := range srcs {
 		names.WriteString(cQuote(src) + "\n")
 	}
 	raw, err := s.withHooks(ctx, verbTreeBlobs(), Input{Stdin: []byte(names.String())})
 	if err != nil {
 		return nil, answer("git hash-object failed", err)
 	}
-	ids, err := parseWork(raw, len(files))
+	ids, err := parseWork(raw, len(srcs))
 	if err != nil {
 		return nil, &Failed{What: "git hash-object printed what it does not print", Err: err}
 	}
 	return ids, nil
 }
 
-// treeFile is one file of TreeOf's: its path below the folder, with /, its mode, and the path that
-// holds its bytes, or for a link its target.
+// treeFile is one file of TreeOf's: its path below the folder, with /, its mode, and for a regular
+// file what the walk saw of it, or for a link its target.
 type treeFile struct {
-	path, mode, src, link string
+	path, mode, link string
+	seen             fs.FileInfo
 }
 
 // treeFiles is every regular file and link under folder, TreeOf's: ErrGitPath for a name dotGit
@@ -157,14 +225,14 @@ func treeEntry(folder, p string, d fs.DirEntry) (treeFile, error) {
 		return treeFile{}, fmt.Errorf("%w: the folder: %w", errValue, err)
 	}
 	rel = filepath.ToSlash(rel)
-	if dotGit(d.Name()) {
+	if anyPiece(d.Name(), dotGit) {
 		return treeFile{}, fmt.Errorf("%w: %q", errGitPath, clip(rel))
 	}
 	switch t := d.Type(); {
 	case t.IsDir():
 		return treeFile{}, nil
 	case t&fs.ModeSymlink != 0:
-		if dotGitLink(d.Name()) {
+		if anyPiece(d.Name(), dotGitLink) {
 			return treeFile{}, fmt.Errorf("%w: %q is a link", errGitPath, clip(rel))
 		}
 		target, err := os.Readlink(p)
@@ -177,9 +245,27 @@ func treeEntry(folder, p string, d fs.DirEntry) (treeFile, error) {
 		if err != nil {
 			return treeFile{}, fmt.Errorf("%w: %q: %w", errValue, clip(rel), err)
 		}
-		return treeFile{path: rel, mode: blobMode(fi), src: p}, nil
+		// On Windows a FileInfo of a listing may read the file's identity by its path only when
+		// it is first compared; comparing it here reads it during the walk.
+		os.SameFile(fi, fi)
+		return treeFile{path: rel, mode: blobMode(fi), seen: fi}, nil
 	}
 	return treeFile{}, fmt.Errorf("%w: %q is a %v, which a tree does not hold", errValue, clip(rel), d.Type())
+}
+
+// anyPiece is whether is holds for name or for any piece of it split at a backslash, as git's
+// fsck_tree reads a tree entry's name, since NTFS reads a backslash as a separator: a\.git is
+// .git below a there.
+func anyPiece(name string, is func(string) bool) bool {
+	if is(name) {
+		return true
+	}
+	for piece := range strings.SplitSeq(name, `\`) {
+		if is(piece) {
+			return true
+		}
+	}
+	return false
 }
 
 // dotGit is whether git reads name, one component of a path, as .git on some system: by its own
