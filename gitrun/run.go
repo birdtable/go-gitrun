@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -407,7 +408,8 @@ const noTransport = "-"
 // the null device. A Transports verb also has GIT_ASKPASS and SSH_ASKPASS, which git reads over
 // core.askPass, the null device, and gitenv's GIT_TERMINAL_PROMPT=0, so a prompt runs nothing; and
 // GIT_PROXY_COMMAND empty, which git reads first and then takes no core.gitProxy (a -c would lose).
-// A Bare verb's GIT_DIR is dir, the folder the run starts in.
+// A Bare verb's GIT_DIR is dir, the folder the run starts in, and a noRepo verb's
+// GIT_CEILING_DIRECTORIES the folder that holds dir.
 func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	allow := noTransport
 	if len(v.Transports) > 0 {
@@ -434,6 +436,9 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	}
 	if v.Bare {
 		add = append(add, "GIT_DIR="+dir)
+	}
+	if v.noRepo {
+		add = append(add, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	}
 	env := gitenv.Env(proc.SystemEnv(), append(add, in.Env...)...)
 	if (v.NoAccount || isInit(v)) && !v.NoHome && in.Home == (Value{}) {

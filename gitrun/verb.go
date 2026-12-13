@@ -115,6 +115,10 @@ type Verb struct {
 	// untracked is gitrun's own verb that lists the untracked files (verbUntracked), whose argv
 	// pins core.untrackedCache off (untrackedPins); a caller's Verb never has it.
 	untracked bool
+	// noRepo is gitrun's own verb that runs in no repository (RemoteRefsOf): its run's
+	// GIT_CEILING_DIRECTORIES is the parent of its folder, an empty one made for it, so git looks
+	// for a repository there alone and finds none. A caller's Verb never has it.
+	noRepo bool
 	// quiet is gitrun's own verb whose exit 0 with anything on stderr is a failure, errSpoke, not
 	// its output (verbUntracked): git warns there of a folder it could not open and leaves it out.
 	// A caller's Verb never has it.

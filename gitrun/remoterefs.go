@@ -24,13 +24,14 @@ type refForm int
 
 const (
 	formAll refForm = iota + 1
+	formTags
 	formTag
 	formHead
 	formRef
 )
 
-// RefQuery is what RemoteRefs asks a remote for, one closed form of ls-remote each: AllRefs,
-// HeadSymref, TagRef or Ref. The zero RefQuery asks for nothing, and is an ErrValue.
+// RefQuery is what RemoteRefs and RemoteRefsOf ask a remote for, one closed form of ls-remote
+// each: AllRefs, AllTags, HeadSymref, TagRef or Ref. The zero RefQuery asks for nothing, and is an ErrValue.
 type RefQuery struct {
 	form refForm
 	name string
@@ -39,6 +40,11 @@ type RefQuery struct {
 // AllRefs asks for every ref the remote advertises, HEAD and each annotated tag's peeled line
 // (refs/tags/<name>^{}) among them, in the remote's order.
 func AllRefs() RefQuery { return RefQuery{form: formAll} }
+
+// AllTags asks for every ref under refs/tags/ the remote advertises, each annotated tag's peeled
+// line (refs/tags/<name>^{}) among them, in the remote's order: ls-remote --tags with no pattern,
+// so the remote is asked for that prefix alone, and any other name is left out.
+func AllTags() RefQuery { return RefQuery{form: formTags} }
 
 // HeadSymref asks for the remote's HEAD, with the branch it points at as its Symref.
 func HeadSymref() RefQuery { return RefQuery{form: formHead} }
@@ -69,7 +75,7 @@ func (g *Git) RemoteRefs(ctx context.Context, root, remote string, q RefQuery) (
 	if err != nil {
 		return nil, err
 	}
-	v, vals, want, err := q.verb()
+	v, vals, want, err := q.verb(lsRemote)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +86,13 @@ func (g *Git) RemoteRefs(ctx context.Context, root, remote string, q RefQuery) (
 		return nil, err
 	}
 	out, err := g.login(ctx, root, v, append([]Value{r}, vals...)...)
+	return remoteAnswer(out, err, q, want)
+}
+
+// remoteAnswer is the refs an ls-remote of q printed in out, its run's error err: --exit-code's 2,
+// for the one ref want names, is an empty list; out is parsed and, for want, matched whole, and for
+// AllTags held to refs/tags/.
+func remoteAnswer(out []byte, err error, q RefQuery, want string) ([]RemoteRef, error) {
 	if ex, ok := errors.AsType[*Exited](err); ok && ex.Code == 2 && want != "" {
 		return nil, nil
 	}
@@ -90,26 +103,31 @@ func (g *Git) RemoteRefs(ctx context.Context, root, remote string, q RefQuery) (
 	if err != nil {
 		return nil, &Failed{What: "git ls-remote printed what it does not print", Err: err}
 	}
-	if want != "" {
+	switch {
+	case want != "":
 		refs = slices.DeleteFunc(refs, func(r RemoteRef) bool { return r.Name != want })
+	case q.form == formTags:
+		refs = slices.DeleteFunc(refs, func(r RemoteRef) bool { return !strings.HasPrefix(r.Name, "refs/tags/") })
 	}
 	return refs, nil
 }
 
-// verb is q's verb, the values of its slots after the remote's, and the one ref name it answers,
-// or "" for every ref.
-func (q RefQuery) verb() (Verb, []Value, string, error) {
+// verb is q's verb, made by ls from its name, its options and what follows the remote, the values
+// of its slots after the remote's, and the one ref name it answers, or "" for every ref.
+func (q RefQuery) verb(ls func(name string, opts []string, tail ...Arg) Verb) (Verb, []Value, string, error) {
 	switch q.form {
 	case formAll:
-		return verbRemoteRefs(), nil, "", nil
+		return ls("ls-remote-all", nil), nil, "", nil
+	case formTags:
+		return ls("ls-remote-tags", []string{"--tags"}), nil, "", nil
 	case formHead:
-		return verbRemoteHead(), nil, "", nil
+		return ls("ls-remote-head", []string{"--symref"}, Word("HEAD")), nil, "", nil
 	case formTag:
 		v, err := TagName().Value(q.name)
 		if err != nil {
 			return Verb{}, nil, "", err
 		}
-		return verbRemoteTag(), []Value{v}, "refs/tags/" + q.name, nil
+		return ls("ls-remote-tag", []string{"--exit-code", "--tags"}, Joined("refs/tags/", TagName())), []Value{v}, "refs/tags/" + q.name, nil
 	case formRef:
 		rest, ok := strings.CutPrefix(q.name, "refs/")
 		if !ok {
@@ -119,7 +137,7 @@ func (q RefQuery) verb() (Verb, []Value, string, error) {
 		if err != nil {
 			return Verb{}, nil, "", err
 		}
-		return verbRemoteRef(), []Value{v}, q.name, nil
+		return ls("ls-remote-ref", []string{"--exit-code"}, Joined("refs/", Rev())), []Value{v}, q.name, nil
 	}
 	return Verb{}, nil, "", fmt.Errorf("%w: the zero RefQuery asks for nothing", errValue)
 }
@@ -141,16 +159,6 @@ func lsRemote(name string, opts []string, tail ...Arg) Verb {
 }
 
 func verbRemoteRefs() Verb { return lsRemote("ls-remote-all", nil) }
-
-func verbRemoteHead() Verb { return lsRemote("ls-remote-head", []string{"--symref"}, Word("HEAD")) }
-
-func verbRemoteTag() Verb {
-	return lsRemote("ls-remote-tag", []string{"--exit-code", "--tags"}, Joined("refs/tags/", TagName()))
-}
-
-func verbRemoteRef() Verb {
-	return lsRemote("ls-remote-ref", []string{"--exit-code"}, Joined("refs/", Rev()))
-}
 
 // parseRemoteRefs reads ls-remote's lines: an object name, a tab and a ref's name, or, under
 // --symref, ref: and the name it points at, a tab and the symbolic ref's name, which sets that
