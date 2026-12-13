@@ -23,12 +23,14 @@ import (
 // verb does not print, is a *Failed naming what was being done, which unwraps to the run's error;
 // a WithCheck error is answered as the check gave it.
 
-// session is one call of a read method: the path the check answered, the root, and whether Ready
-// has passed in it, and on which band.
+// session is one call of a read method: the path the check answered, the root, whether the root is
+// a bare repository's git dir that every run reads as a Bare verb (TagsOf), and whether Ready has
+// passed in it, and on which band.
 type session struct {
 	g      *Git
 	path   string
 	dir    string
+	bare   bool
 	ready  bool
 	noLazy bool
 }
@@ -57,7 +59,7 @@ func (s *session) beReady(ctx context.Context) error {
 	if s.ready {
 		return nil
 	}
-	b, err := s.g.ready(ctx, s.path, s.dir, false)
+	b, err := s.g.ready(ctx, s.path, s.dir, s.bare)
 	if err != nil {
 		return err
 	}
@@ -66,8 +68,10 @@ func (s *session) beReady(ctx context.Context) error {
 }
 
 // run runs v, one of gitrun's own verbs, in the session's root: held, fitted and filled as Run
-// holds a caller's, and an Objects verb only once Ready has passed.
+// holds a caller's, an Objects verb only once Ready has passed, and as a Bare verb in a bare
+// session.
 func (s *session) run(ctx context.Context, v Verb, in Input, vals ...Value) ([]byte, error) {
+	v.Bare = v.Bare || s.bare
 	if err := held(v); err != nil {
 		return nil, err
 	}
@@ -555,6 +559,11 @@ func (g *Git) Tags(ctx context.Context, root string) ([]Tag, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.tags(ctx)
+}
+
+// tags is Tags' answer in the session's root.
+func (s *session) tags(ctx context.Context) ([]Tag, error) {
 	out, err := s.run(ctx, verbTags(), Input{})
 	if err != nil {
 		return nil, s.lacking(ctx, "git for-each-ref failed", err)

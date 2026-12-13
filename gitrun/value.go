@@ -19,6 +19,7 @@ const (
 	kindTreePath
 	kindFolder
 	kindRemote
+	kindURL
 )
 
 // custom is a caller's kind: its name, for an error, its check, and how a value is written at its
@@ -127,6 +128,9 @@ func (k Kind) check(s string) error {
 			return fmt.Errorf("%w: %q is no remote's name", errValue, clip(s))
 		}
 		return nil
+	case k.builtin == kindURL:
+		_, err := urlScheme(s)
+		return err
 	case k.builtin == kindTreePath:
 		if err := checkTreePath(s); err != nil {
 			return fmt.Errorf("%w: %w", errValue, err)

@@ -21,6 +21,15 @@ import (
 // and branch the full name of the branch HEAD points at.
 func refsRemote(t *testing.T) (repo, head, tag, branch string) {
 	t.Helper()
+	url, head, tag, branch := refsURL(t)
+	repo = gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, repo, fmt.Sprintf("[remote \"origin\"]\n\turl = %s\n", url))
+	return repo, head, tag, branch
+}
+
+// refsURL is the file:// url of refsRemote's remote, and its head, tag and branch.
+func refsURL(t *testing.T) (url, head, tag, branch string) {
+	t.Helper()
 	rem := remote(t)
 	hostGit(t, rem, "tag", "-a", "-m", "t", "v1")
 	hostGit(t, rem, "tag", "v10")
@@ -29,9 +38,7 @@ func refsRemote(t *testing.T) (repo, head, tag, branch string) {
 	hostGit(t, rem, "update-ref", "refs/heads/x/"+branch, "HEAD")
 	head = strings.TrimSpace(hostGit(t, rem, "rev-parse", "HEAD"))
 	tag = strings.TrimSpace(hostGit(t, rem, "rev-parse", "refs/tags/v1"))
-	repo = gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
-	appendConfig(t, repo, fmt.Sprintf("[remote \"origin\"]\n\turl = file:///%s\n", strings.TrimPrefix(slash(rem), "/")))
-	return repo, head, tag, branch
+	return "file:///" + strings.TrimPrefix(slash(rem), "/"), head, tag, branch
 }
 
 // TestRemoteRefsAnswersTheRefsItAsksForAlone: a real git's RemoteRefs of a remote reached by a
