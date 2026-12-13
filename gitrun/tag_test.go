@@ -69,8 +69,9 @@ func sameSet(a, b []string) bool {
 // configuration maps every remote tag to a branch (remote.origin.fetch), follows every tag
 // (remote.origin.tagOpt --tags), and prunes (fetch.prune, fetch.pruneTags, remote.origin.prune),
 // with a local tag the remote has not, writes refs/tags/v1 alone: no branch the refspec maps, no
-// other tag, the local tag kept, and no FETCH_HEAD. Planted failure: the fetch without --refmap=,
-// --no-prune, --no-prune-tags or --no-write-fetch-head.
+// other tag, the local tag kept, and no FETCH_HEAD; the fetch's argv holds each of --no-tags,
+// --refmap=, --no-prune, --no-prune-tags and --no-write-fetch-head. Planted failure: the fetch
+// without any one of them.
 //
 // What it costs when this fails: a fetch of one tag writes branches, tags or FETCH_HEAD the
 // repository's configuration names, or deletes the caller's tags.
@@ -91,6 +92,17 @@ func TestFetchTagWritesNoRefTheConfigurationMaps(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(repo, ".git", "FETCH_HEAD")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("FETCH_HEAD after FetchTag: %v, want none", err)
+	}
+	// git 2.56 prunes nothing for a fetch of one exact refspec, prune keys set or not, so no ref
+	// shows the pins: the run's argv does.
+	i := slices.IndexFunc(r.list(), func(x Ran) bool { return x.Verb == "fetch-tag" })
+	if i < 0 {
+		t.Fatalf("FetchTag ran %q, want a fetch-tag", r.verbs())
+	}
+	for _, opt := range []string{"--no-tags", "--refmap=", "--no-prune", "--no-prune-tags", "--no-write-fetch-head"} {
+		if argv := r.list()[i].Argv; !slices.Contains(argv, opt) {
+			t.Errorf("the fetch's argv %q lacks %s", argv, opt)
+		}
 	}
 }
 
