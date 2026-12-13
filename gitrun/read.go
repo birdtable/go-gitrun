@@ -220,6 +220,11 @@ func (g *Git) Who(ctx context.Context, root string) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
+	return s.who(ctx)
+}
+
+// who is Who's answer, read in s.
+func (s *session) who(ctx context.Context) (Identity, error) {
 	out, err := s.run(ctx, verbWho(), Input{})
 	if silent(err) {
 		return Identity{}, &NotReady{Reason: NoIdentity, Missing: "user.name and user.email"}

@@ -437,3 +437,17 @@ func verbCommitTree(parent bool) Verb {
 		ident:   true,
 	}
 }
+
+// verbTreeBlobs writes a blob of each file named on stdin, its bytes as they are, and prints its
+// name: TreeOf's. --no-filters reads no attribute for a path, so no end-of-line conversion and no
+// clean program the repository names runs. hash-object fires no hook event, so it is noHook.
+func verbTreeBlobs() Verb {
+	return Verb{Name: "tree-blobs", Args: words("hash-object", "-w", "--no-filters", "--stdin-paths"), Max: maxListing, Stdin: true, Objects: true, Writes: true, noHook: true}
+}
+
+// verbIndexInfo writes the entries on stdin, each a mode, an object name and a path, into the
+// index GIT_INDEX_FILE names: TreeOf's own temporary one. It reads no file of the work tree. It
+// fires post-index-change, so it takes the hook read.
+func verbIndexInfo() Verb {
+	return Verb{Name: "tree-index", Args: words("update-index", "--index-info"), Max: maxStdout, Stdin: true, Objects: true, Writes: true, Index: true}
+}

@@ -27,7 +27,7 @@ import (
 //   - the subcommand is a Word, one of init, fetch, clone, ls-remote, config, version, rev-parse,
 //     rev-list, merge-base, ls-tree, ls-files, cat-file, for-each-ref, hash-object, read-tree,
 //     update-index, write-tree, commit-tree, update-ref, tag, status, worktree, merge, diff-tree,
-//     blame, merge-tree, stash, diff and archive: git's own commands, which no alias and no git-<name> program on a search path can stand in
+//     blame, merge-tree, stash, diff, archive and mktag: git's own commands, which no alias and no git-<name> program on a search path can stand in
 //     for;
 //   - without Writes, the subcommand is one that writes nothing and runs no program: version,
 //     rev-parse, rev-list (without --output or --show-signature), merge-base, ls-tree, ls-files
@@ -215,6 +215,9 @@ type Input struct {
 	// login is the account's helper keys, each a key and its value, which Run reads for a Login
 	// verb (homeHelpers) and argv passes after the resets.
 	login [][2]string
+	// who is the author and committer an ident verb's identPins name: gitrun
+	// <gitrun@invalid> for the zero Identity, and CommitTreeAs's checked one otherwise.
+	who Identity
 	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
 	out io.Writer
 }
@@ -225,7 +228,7 @@ func subcommands() []string {
 		"init", "fetch", "clone", "ls-remote", "config", "version", "rev-parse", "rev-list", "merge-base",
 		"ls-tree", "ls-files", "cat-file", "for-each-ref", "hash-object", "read-tree", "update-index",
 		"write-tree", "commit-tree", "update-ref", "tag", "status", "worktree", "merge", "diff-tree", "blame",
-		"merge-tree", "stash", "diff", "archive",
+		"merge-tree", "stash", "diff", "archive", "mktag",
 	}
 }
 
@@ -268,10 +271,10 @@ func hookRows() map[string][]string {
 
 // hookUnrowed is the subcommands with no row of hookRows, where a Writes verb whose configuration
 // names a hook is refused on every git from 2.54: the reads, which a caller's Verb runs without
-// Writes; diff-tree and blame, gitrun's closed verbs; merge-tree and archive, gitrun's own noHook
+// Writes; diff-tree and blame, gitrun's closed verbs; merge-tree, archive and mktag, gitrun's own noHook
 // verbs, which no hook read precedes; and worktree, merge and stash out of the forms hookRows has.
 func hookUnrowed() []string {
-	return append(reads(), "diff-tree", "blame", "merge-tree", "archive", "worktree", "merge", "stash")
+	return append(reads(), "diff-tree", "blame", "merge-tree", "archive", "mktag", "worktree", "merge", "stash")
 }
 
 // hookRow is v's row of hookRows, and whether it has one: by its subcommand, and for worktree,
@@ -402,7 +405,7 @@ func form(v Verb, i int) string {
 	clone := dashes(n-3) && rest[n-1] == path
 	switch {
 	case ownWrite(v):
-	case sub == "merge-tree", sub == "stash", sub == "diff", sub == "archive":
+	case sub == "merge-tree", sub == "stash", sub == "diff", sub == "archive", sub == "mktag":
 		if !ownWrite(v) {
 			return sub + " runs only as gitrun's own Writes verb, after the read that refuses a program the repository defines for it"
 		}
@@ -485,9 +488,10 @@ func closed() [][]Arg {
 // a filter of the repository's configuration and git status in a submodule that only Snapshot's
 // read before the run refuses, diff's, which runs a filter of the repository's configuration
 // that only WorkDiffers' read before the run refuses, and archive's, which runs a smudge filter
-// that only Archive's read before the run refuses.
+// that only Archive's read before the run refuses, and mktag's, which writes a tag object no ref names
+// that only MakeTag makes, of an object whose type MakeTag reads before the run.
 func ownWrites() [][]Arg {
-	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args, verbWorkDiffers().Args, verbArchive(1).Args}
+	return [][]Arg{verbMergeTree().Args, verbRemoveWorktree().Args, verbSnapshot().Args, verbWorkDiffers().Args, verbArchive(1).Args, verbMakeTag().Args}
 }
 
 // ownWrite is whether v is one of ownWrites as gitrun makes it: its own mark, which no caller's

@@ -2,6 +2,7 @@ package gitrun
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -69,4 +70,43 @@ func clean(v string) string {
 		}
 		return r
 	}, sequence.ReplaceAllString(v, "")))
+}
+
+// checkWho is nil for an Identity whose halves are both set and hold no <, >, newline or NUL, which
+// git would read as the end of a name or an address, or of the object's header line; an ErrValue
+// naming the half otherwise.
+func checkWho(who Identity) error {
+	for _, half := range []struct{ name, text string }{{"name", who.Name}, {"email", who.Email}} {
+		if half.text == "" {
+			return fmt.Errorf("%w: the identity's %s is empty", errValue, half.name)
+		}
+		if strings.ContainsAny(half.text, "<>\n\x00") {
+			return fmt.Errorf("%w: the identity's %s %q holds <, >, a newline or a NUL", errValue, half.name, clip(half.text))
+		}
+	}
+	return nil
+}
+
+// as is who, checked, or for the zero Identity the one the configuration names (who), checked too:
+// a *NotReady, NoIdentity, naming what is missing, or an ErrValue.
+func (s *session) as(ctx context.Context, who Identity) (Identity, error) {
+	if who == (Identity{}) {
+		var err error
+		if who, err = s.who(ctx); err != nil {
+			return Identity{}, err
+		}
+	}
+	if err := checkWho(who); err != nil {
+		return Identity{}, err
+	}
+	return who, nil
+}
+
+// checkGiven is checkWho's answer for a who given, and nil for the zero Identity, which stands for
+// the one the configuration names, checked when it is read (as).
+func checkGiven(who Identity) error {
+	if who == (Identity{}) {
+		return nil
+	}
+	return checkWho(who)
 }

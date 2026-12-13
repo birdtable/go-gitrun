@@ -352,6 +352,11 @@ func parseCommits(out []byte, ids []Value) ([]Message, error) {
 // line of its name, "commit" and its size, then its object's bytes and a newline. It answers each
 // object's bytes.
 func catCommits(out []byte, ids []string) ([][]byte, error) {
+	return catObjects(out, ids, "commit")
+}
+
+// catObjects is catCommits for objects of the type typ: a line that names another type is an error.
+func catObjects(out []byte, ids []string, typ string) ([][]byte, error) {
 	objs := make([][]byte, 0, len(ids))
 	for _, id := range ids {
 		end := bytes.IndexByte(out, '\n')
@@ -359,18 +364,18 @@ func catCommits(out []byte, ids []string) ([][]byte, error) {
 			return nil, errors.New("an object is not headed by a line")
 		}
 		f := strings.Split(string(out[:end]), " ")
-		if len(f) != 3 || f[0] != id || f[1] != "commit" {
-			return nil, fmt.Errorf("%q does not head the commit %s", clip(string(out[:end])), id)
+		if len(f) != 3 || f[0] != id || f[1] != typ {
+			return nil, fmt.Errorf("%q does not head the %s %s", clip(string(out[:end])), typ, id)
 		}
 		size, err := parseSize(f[2])
 		if err != nil || size >= int64(len(out)-end-1) || out[end+1+int(size)] != '\n' {
-			return nil, fmt.Errorf("the commit %s is not of the size its line gives", id)
+			return nil, fmt.Errorf("the %s %s is not of the size its line gives", typ, id)
 		}
 		objs = append(objs, out[end+1:end+1+int(size)])
 		out = out[end+2+int(size):]
 	}
 	if len(out) > 0 {
-		return nil, errors.New("more than the commits asked for was printed")
+		return nil, fmt.Errorf("more than the %ss asked for was printed", typ)
 	}
 	return objs, nil
 }

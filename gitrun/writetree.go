@@ -153,21 +153,27 @@ func inGitFolder(tmp, folder string) bool {
 // ErrValue and start nothing. commit-tree fires no hook, so it runs as gitrun's own Writes verb
 // with an empty hooks folder and no hook read.
 func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string) (string, error) {
-	if err := dashed(tree, parent); err != nil {
-		return "", err
-	}
-	if len(message) > maxMessage || strings.IndexByte(message, 0) >= 0 {
-		return "", fmt.Errorf("%w: a message is at most %d bytes and holds no NUL", errValue, maxMessage)
-	}
-	rt, err := rev(tree)
+	return g.commitTree(ctx, root, tree, parent, message, nil)
+}
+
+// CommitTreeAs is CommitTree with who its author and committer, both, in place of gitrun
+// <gitrun@invalid>. A zero who is the repository's user.name and user.email, from any scope of its
+// configuration, and the account's under WithHome, as Who reads them: neither set, or one half set
+// empty, is a *NotReady, NoIdentity, naming what is missing, and never gitrun <gitrun@invalid>. As
+// CommitTree's, no GIT_AUTHOR_ or GIT_COMMITTER_ variable of the process reaches git, and the
+// repository's author.* and committer.* yield to who.
+//
+// A who with one half empty, or a half holding <, >, a newline or a NUL, is an ErrValue and starts
+// nothing; so is one read from the configuration that holds < or >. The rest is CommitTree's.
+func (g *Git) CommitTreeAs(ctx context.Context, root, tree, parent, message string, who Identity) (string, error) {
+	return g.commitTree(ctx, root, tree, parent, message, &who)
+}
+
+// commitTree is CommitTree's, with who, when not nil, CommitTreeAs's.
+func (g *Git) commitTree(ctx context.Context, root, tree, parent, message string, who *Identity) (string, error) {
+	rt, rp, err := commitArgs(tree, parent, message, who)
 	if err != nil {
 		return "", err
-	}
-	var rp Value
-	if parent != "" {
-		if rp, err = rev(parent); err != nil {
-			return "", err
-		}
 	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
@@ -185,7 +191,13 @@ func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string
 		}
 		vals = []Value{p, t}
 	}
-	out, err := s.withHooks(ctx, verbCommitTree(parent != ""), Input{Stdin: []byte(message)}, vals...)
+	in := Input{Stdin: []byte(message)}
+	if who != nil {
+		if in.who, err = s.as(ctx, *who); err != nil {
+			return "", err
+		}
+	}
+	out, err := s.withHooks(ctx, verbCommitTree(parent != ""), in, vals...)
 	if err != nil {
 		return "", s.lacking(ctx, "git commit-tree failed", err)
 	}
@@ -194,4 +206,36 @@ func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string
 		return "", &Failed{What: "git commit-tree printed what it does not print", Err: err}
 	}
 	return id.text, nil
+}
+
+// commitArgs is commitTree's tree and parent as revisions, rp the zero Value for no parent, once
+// each of tree, parent, message and who has passed its check; a check that fails starts nothing.
+func commitArgs(tree, parent, message string, who *Identity) (rt, rp Value, err error) {
+	if err := dashed(tree, parent); err != nil {
+		return rt, rp, err
+	}
+	if err := checkMessage(message); err != nil {
+		return rt, rp, err
+	}
+	if rt, err = rev(tree); err != nil {
+		return rt, rp, err
+	}
+	if parent != "" {
+		if rp, err = rev(parent); err != nil {
+			return rt, rp, err
+		}
+	}
+	if who != nil {
+		err = checkGiven(*who)
+	}
+	return rt, rp, err
+}
+
+// checkMessage is nil for a message of at most maxMessage bytes that holds no NUL, an ErrValue
+// otherwise.
+func checkMessage(message string) error {
+	if len(message) > maxMessage || strings.IndexByte(message, 0) >= 0 {
+		return fmt.Errorf("%w: a message is at most %d bytes and holds no NUL", errValue, maxMessage)
+	}
+	return nil
 }

@@ -20,7 +20,7 @@ Run git from Go on repositories you don't trust, without letting them run code o
 - What you pass in stays a value. A branch name like `--output=/etc/passwd` is refused before git starts, never read as an option.
 - Every run has a deadline and a cap on its output, and runs in its own process tree, killed whole when it ends.
 - git is the program at the path you give. `gitrun.Find` looks one up when you ask, on `PATH` and then in this system's usual places, and takes only a git that no other account can change.
-- Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `BlobTo`, `Tags`, `Names`, `Patch`, `PatchPaths`, `Blame`, `Untracked` and more. Each gives you everything it read or an error, never half.
+- Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `BlobTo`, `Tags`, `TagMessage`, `Names`, `Patch`, `PatchPaths`, `Blame`, `Untracked` and more. Each gives you everything it read or an error, never half.
 - `gitenv` cleans the environment for your own `os/exec` calls. It uses the standard library only.
 - `gittest` gives your tests real repositories, and a remote with its clone, that never read your own git config or keys.
 
@@ -121,6 +121,7 @@ A few names say less than they do:
 - `gittest.Git(dir)` is an environment for a test's git, with `dir` as its home, not a git.
 - `Ready` tells you whether reading objects is safe here (no lazy fetch), not whether the repository is healthy.
 - `Snapshot` makes a commit of your work tree, as `git stash create` does, and moves no ref.
+- `TreeOf` writes the tree of any folder, not only a work tree, into a repository's objects, each file as its bytes are, and changes no index or ref there.
 
 `gitrun` runs git through [go-proc](https://github.com/birdtable/go-proc) and reads files through
 [go-files](https://github.com/birdtable/go-files). The test helpers use [go-testkit](https://github.com/birdtable/go-testkit).

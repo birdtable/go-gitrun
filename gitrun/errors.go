@@ -46,6 +46,13 @@ var (
 	ErrNoRev = errors.New("gitrun: the repository holds no commit by that name")
 	// ErrNoBase is two commits that have not exactly one merge base, which *NoBase matches.
 	ErrNoBase = errors.New("gitrun: the commits have not exactly one merge base")
+	// ErrNotAnnotated is a tag TagMessage is asked for that is lightweight: its ref names a commit,
+	// a tree or a blob, and no tag object, so it has no message.
+	ErrNotAnnotated = errors.New("gitrun: the tag is lightweight, with no message")
+	// ErrGitPath is a folder TreeOf is asked for that holds a name git reads as .git on some system,
+	// or a link named as git reads .gitmodules, .gitattributes or .gitignore: a nested repository,
+	// or a link git would follow, is no tree.
+	ErrGitPath = errors.New("gitrun: the folder holds a name git reads as .git, or a link it refuses")
 )
 
 // The values the variables above were built with, which every refusal wraps.
@@ -54,6 +61,7 @@ var (
 	errSlots, errUnknownVerb                    = ErrSlots, ErrUnknownVerb
 	errPastCap, errDeadline, errEscaped         = ErrPastCap, ErrDeadline, ErrEscaped
 	errHidden, errNoRev, errNoBase              = ErrHidden, ErrNoRev, ErrNoBase
+	errNotAnnotated, errGitPath                 = ErrNotAnnotated, ErrGitPath
 )
 
 // errSpoke is a quiet verb's exit 0 with something on stderr (Verb's quiet), wrapped with its
@@ -193,6 +201,11 @@ const (
 	// same file as a tracked spelling, kept under another case by a folder that folds case, is that
 	// tracked file, and is not one.
 	IgnoreCase
+	// BundleConfig is a repository whose configuration, of any scope, sets fetch.bundleURI, for
+	// FetchTag: git fetch then fetches the bundles it names before the remote, and writes a ref
+	// under refs/bundles/ for each ref a bundle holds, refs FetchTag does not write, and no option
+	// of fetch turns that off. Found is the key.
+	BundleConfig
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
@@ -241,6 +254,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the tree's configuration sets core.ignoreCase=true and %q differs only in case from a tracked path or a folder above one, so git's clean check would take it as tracked and would remove it with the tree", e.Found)
 	case HiddenEntry:
 		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
+	case BundleConfig:
+		return fmt.Sprintf("the configuration sets %q, so git fetch would fetch the bundles it names first and write a ref under refs/bundles/ for each ref they hold, which no option of fetch turns off", e.Found)
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -281,6 +296,8 @@ func (e *NotReady) Fix() string {
 		return "git config --show-origin --get core.worktree, and unset it, or run in the folder it names"
 	case IgnoreCase:
 		return "git config core.ignoreCase false in the tree, the value git sets itself on a file system that keeps case apart, or rename the file"
+	case BundleConfig:
+		return `git config --show-scope --show-origin --get-all fetch.bundleURI, and unset it in the file it names`
 	case HiddenEntry:
 		return "git ls-files -v in the tree, then git update-index --no-assume-unchanged or --no-skip-worktree for each entry with a lower-case or S tag, and git config --unset core.ignoreStat"
 	}
