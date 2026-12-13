@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `MakeTag(ctx, root, name, object, message, who)` makes the unsigned annotated tag refs/tags/<name> of object and answers the tag object''s id. The tag is written by `mktag` and its ref by `update-ref refs/tags/<name> <id> <zero id>`, so no hook, editor or tag.gpgSign takes part, and a tag already there is refused atomically as an error matching `fs.ErrExist`, with the tag where it was; nothing is pushed. The name is checked by `TagName`, the object must exist (a `*Missing` otherwise) and its type is the tag''s type line. The tagger is `who`, as `CommitTreeAs` reads it. A NUL in the message is `ErrValue`, and a message without a final newline gets one.'
-time: 2026-12-13T01:40:30.481912+01:00

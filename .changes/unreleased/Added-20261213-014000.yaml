@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `CommitTreeAs(ctx, root, tree, parent, message, who)` writes the commit `CommitTree` writes, with author and committer both `who`. A zero `Identity` is user.name and user.email from configuration at any scope; GIT_AUTHOR_* and GIT_COMMITTER_* are not read, and a half missing there is a `*NotReady`, `NoIdentity`, naming the key, never gitrun. A half that is empty or holds `<`, `>`, a newline or a NUL is `ErrValue`. `CommitTree` is unchanged: its author and committer stay gitrun <gitrun@invalid>.'
-time: 2026-12-13T01:40:00.081251+01:00
