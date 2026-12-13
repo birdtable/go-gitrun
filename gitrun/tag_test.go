@@ -305,9 +305,10 @@ func TestTagMessageThatCannotBeReadWhole(t *testing.T) {
 		r.ref("refs/tags/"+name, r.object("tag", fmt.Sprintf("object %s\ntype commit\ntag %s\ntagger %s\n%s\n%s", head, name, stamp, header, msg)))
 	}
 	tag("latin", "encoding ISO-8859-1\n", "caf\xe9\n")
-	tag("nul", "", "before\x00after\n")
+	// Not "nul": a device name on Windows, so no ref file can be named it there.
+	tag("zero", "", "before\x00after\n")
 	tag("utf", "encoding UTF-8\n", "café\n")
-	for _, name := range []string{"latin", "nul"} {
+	for _, name := range []string{"latin", "zero"} {
 		if got, err := r.g.TagMessage(t.Context(), r.dir, name); got != "" || !errors.Is(err, ErrHidden) || !strings.Contains(err.Error(), name) {
 			t.Errorf("TagMessage(%q): %q, %v, want ErrHidden naming it", name, got, err)
 		}
