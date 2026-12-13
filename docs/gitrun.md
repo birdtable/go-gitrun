@@ -878,12 +878,15 @@ TreeOf is a tree of a folder outside any repository, written into root's object 
 would commit the folder's files. Each file is hashed by `hash-object -w --no-filters
 --stdin-paths`, which reads no attribute, so no end-of-line conversion and no clean or LFS filter
 applies. git never opens a file of the folder: each regular file is copied into a folder of
-TreeOf's own below os.TempDir(), from a handle opened with `O_NOFOLLOW` (on Windows
-`FILE_FLAG_OPEN_REPARSE_POINT`) and held by `os.SameFile` to the file the walk saw, and each
-link's target is written there, and git hashes the copies. So a writer to the folder who swaps a
-file, or a folder above it, for a link between the walk and the read gets an ErrValue, never the
-link target's bytes in a 100644 blob. The index is a temporary one beside the copies, removed
-afterwards with them, written by
+TreeOf's own below os.TempDir(), from a handle go-files' `confine.Open` opens in the folder,
+which follows no link at any part of the name and never waits on a FIFO, held by `os.SameFile` to
+the file the walk saw, and each link's target is written there, and git hashes the copies. So a
+writer to the folder who swaps a file, or a folder above it, for a link, or renames another file
+over it, between the walk and the read gets an ErrValue, never the other file's bytes in a 100644
+blob. What TreeOf cannot tell is a file a writer hard-linked into the folder before the walk: it is
+the folder's own file then, so a writer who can link a file it may not read into the folder has
+that file's bytes stored. Hash only a folder whose writers you trust as far as its contents.
+The index is a temporary one beside the copies, removed afterwards with them, written by
 `update-index --index-info` and read by write-tree, so root's index never changes, and no ignore
 rule applies, since only the folder's walk chooses the files. TreeOf refuses as ErrGitPath, before
 git runs, every name git's checkout refuses as `.git` under core.protectNTFS or core.protectHFS
@@ -1071,7 +1074,8 @@ its error.
 | TreeOf of a folder whose .gitignore ignores everything and whose .gitattributes asks for CRLF and a filter, into a root whose .gitattributes asks for LF, holds every file as its bytes are | TestTreeOfHoldsEveryFileAsItsBytesAre | hash-object without --no-filters | `TreeOf's tree: [... "a.txt=814f4a42..." ...], want [... "a.txt=4e349b59..." ...]` |
 | TreeOf of a folder holding .git or .GIT at any depth, or a link named .gitmodules, is ErrGitPath and runs nothing; .gitmodules as a file and .gitx are a tree; a folder not absolute, a file, `..` or none ErrValue, with nothing run | TestTreeOfRefusesWhatGitReadsAsDotGit | the walk's dotGitLink check left out | `TreeOf with a link named .gitmodules: <nil>, want ErrGitPath` |
 | TreeOf of a folder holding a file named `a\.git`, or a link named `a\.gitmodules`, is ErrGitPath and runs nothing; a file `a\b` is a tree; on Linux and macOS, whose names may hold a backslash | TestTreeOfRefusesAPieceAfterABackslashGitReadsAsDotGit | anyPiece checks the whole name alone | `TreeOf of map[a.txt:a] and links map[a\.gitmodules:a.txt]: <nil>, ran ["version" "tree-blobs" ... "write-tree"], want ErrGitPath with nothing run` |
-| TreeOf of a folder whose a.txt is swapped for a link to a file outside after the walk, or whose sub is swapped for a link to a folder outside holding the same b.txt, is ErrValue naming the file and runs nothing; a folder nobody changes is a tree | TestTreeOfRefusesAFileSwappedDuringTheWalk | copySeen's os.SameFile left out | `TreeOf with sub/b.txt swapped for a link after the walk: <nil>, ran ["version" "tree-blobs" ... "write-tree"], want ErrValue naming it with nothing run` |
+| TreeOf of a folder whose a.txt has another regular file renamed over it after the walk is ErrValue naming the file and runs nothing; a folder nobody changes is a tree | TestTreeOfRefusesAFileSwappedDuringTheWalk | copySeen's os.SameFile left out | `TreeOf with a.txt, after the walk, another regular file renamed over it: <nil>, ran ["version" "tree-blobs" ... "write-tree"], want ErrValue naming it with nothing run` |
+| TreeOf of a folder whose a.txt is swapped for a link to a file outside after the walk, or whose sub is swapped for a link to a folder outside holding the same b.txt, is ErrValue naming the file and runs nothing | TestTreeOfRefusesAFileSwappedDuringTheWalk | copySeen's confine.Open made an os.Open of the joined path, and its os.SameFile left out (each alone refuses both links) | `TreeOf with sub/b.txt, after the walk, its folder a link to a folder outside: <nil>, ran ["version" "tree-blobs" ... "write-tree"], want ErrValue naming it with nothing run` |
 | Each name git's NTFS or HFS+ rules read as .git (`.GIT`, `git~1`, `.git. `, `.git:stream`, `.g<U+200C>it`, `.<U+FEFF>git` and the rest) is dotGit's, and each a link may not have (`.gitmodules `, `gitmod~1`, `gi7eba~1`, `gitatt~1`, `gi250a~3`, `.Git<U+200D>Ignore` and the rest) dotGitLink's, on every system; `.gitx`, `git~2`, `..git`, `gitmod~5` are neither | TestDotGitReadsEverySpellingGitDoes | dotGit without the NTFS and HFS+ ports; and, apart, U+FEFF not ignorable | `dotGit("git~1") = false, want true` and the rest; `dotGit(".﻿git") = false, want true`, `dotGitLink(".gitattributes﻿") = false, want true` |
 | MakeTag of a commit writes an unsigned annotated tag at refs/tags/<name> whose tagger is who and whose message TagMessage gives back with a final newline; a tag of a tree is typed tree; a second MakeTag of the name is fs.ErrExist and the tag does not move, by update-ref's zero old id even when MakeTag's own read is left out | TestMakeTagWritesATagTagMessageReads | no final newline added; and, apart, noTag never finding the tag | `TagMessage(MakeTag(...)): "v1.0.0\n\nThe notes.", <nil>, want the message with a final newline`; `MakeTag over v1.0.0: git update-ref failed: ... reference already exists, want fs.ErrExist` |
 | MakeTag with a NUL in the message is ErrValue; of a name TagName refuses ErrBadRev; of no object a `*Missing`; with no identity anywhere a `*NotReady`, NoIdentity; with `<` in who ErrValue; and no tag is written | TestMakeTagRefusesWhatGitWouldNotTag | the NUL check left out | `MakeTag with a NUL: <nil>, want ErrValue`; `tags after the refusals: "nul\n", want none` |
