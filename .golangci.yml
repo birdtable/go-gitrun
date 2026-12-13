@@ -1024,6 +1024,11 @@ linters:
       - path: (^|/)gitrun/env_test\.go$
         linters: [paralleltest]
         text: "missing the call to method parallel"
+      # gitrun/remoterefsof_env_test.go plants HOME, XDG_CONFIG_HOME, the git config variables and
+      # TMPDIR with t.Setenv, each naming a helper and an insteadOf, to see RemoteRefsOf read none.
+      - path: (^|/)gitrun/remoterefsof_env_test\.go$
+        linters: [paralleltest]
+        text: "missing the call to method parallel"
       # cli.config.3: gitrun.Find takes no arguments, so it reads PATH and, on Windows,
       # %ProgramFiles% itself, in find.go alone; find_windows.go is handed os.Getenv. Any other read of
       # the environment in gitrun stays refused. Stays for as long as Find does.

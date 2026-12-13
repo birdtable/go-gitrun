@@ -127,14 +127,14 @@ func (t Transport) lsRemote(name string, opts []string, tail ...Arg) Verb {
 func noRepository(run func(dir string, in Input) ([]byte, error)) (_ []byte, err error) {
 	root, err := os.MkdirTemp("", "gitrun-url-")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("the run's folder: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(root)) }()
 	var dirs [3]Value
 	for i, name := range []string{"run", "hooks", "home"} {
 		dir := filepath.Join(root, name)
 		if err := os.Mkdir(dir, 0o700); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("the run's %s folder: %w", name, err)
 		}
 		if dirs[i], err = Path().Value(dir); err != nil {
 			return nil, fmt.Errorf("the run's %s folder: %w", name, err)
