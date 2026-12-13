@@ -215,6 +215,9 @@ type Input struct {
 	// login is the account's helper keys, each a key and its value, which Run reads for a Login
 	// verb (homeHelpers) and argv passes after the resets.
 	login [][2]string
+	// who is the author and committer an ident verb's identPins name: gitrun
+	// <gitrun@invalid> for the zero Identity, and CommitTreeAs's checked one otherwise.
+	who Identity
 	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
 	out io.Writer
 }

@@ -153,6 +153,24 @@ func inGitFolder(tmp, folder string) bool {
 // ErrValue and start nothing. commit-tree fires no hook, so it runs as gitrun's own Writes verb
 // with an empty hooks folder and no hook read.
 func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string) (string, error) {
+	return g.commitTree(ctx, root, tree, parent, message, nil)
+}
+
+// CommitTreeAs is CommitTree with who its author and committer, both, in place of gitrun
+// <gitrun@invalid>. A zero who is the repository's user.name and user.email, from any scope of its
+// configuration, and the account's under WithHome, as Who reads them: neither set, or one half set
+// empty, is a *NotReady, NoIdentity, naming what is missing, and never gitrun <gitrun@invalid>. As
+// CommitTree's, no GIT_AUTHOR_ or GIT_COMMITTER_ variable of the process reaches git, and the
+// repository's author.* and committer.* yield to who.
+//
+// A who with one half empty, or a half holding <, >, a newline or a NUL, is an ErrValue and starts
+// nothing; so is one read from the configuration that holds < or >. The rest is CommitTree's.
+func (g *Git) CommitTreeAs(ctx context.Context, root, tree, parent, message string, who Identity) (string, error) {
+	return g.commitTree(ctx, root, tree, parent, message, &who)
+}
+
+// commitTree is CommitTree's, with who, when not nil, CommitTreeAs's.
+func (g *Git) commitTree(ctx context.Context, root, tree, parent, message string, who *Identity) (string, error) {
 	if err := dashed(tree, parent); err != nil {
 		return "", err
 	}
@@ -166,6 +184,11 @@ func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string
 	var rp Value
 	if parent != "" {
 		if rp, err = rev(parent); err != nil {
+			return "", err
+		}
+	}
+	if who != nil && *who != (Identity{}) {
+		if err := checkWho(*who); err != nil {
 			return "", err
 		}
 	}
@@ -185,7 +208,13 @@ func (g *Git) CommitTree(ctx context.Context, root, tree, parent, message string
 		}
 		vals = []Value{p, t}
 	}
-	out, err := s.withHooks(ctx, verbCommitTree(parent != ""), Input{Stdin: []byte(message)}, vals...)
+	in := Input{Stdin: []byte(message)}
+	if who != nil {
+		if in.who, err = s.as(ctx, *who); err != nil {
+			return "", err
+		}
+	}
+	out, err := s.withHooks(ctx, verbCommitTree(parent != ""), in, vals...)
 	if err != nil {
 		return "", s.lacking(ctx, "git commit-tree failed", err)
 	}

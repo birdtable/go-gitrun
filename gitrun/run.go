@@ -187,7 +187,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
 	if v.ident {
-		branch = identPins()
+		branch = identPins(in.who)
 	}
 	if v.untracked {
 		branch = untrackedPins()
@@ -213,14 +213,19 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	return slices.Concat(resets, login, rest[:i], prefix(noLazy), hooks, branch, rest[i:i+1], after, rest[i+1:])
 }
 
-// identPins is the -c pairs that make gitrun <gitrun@invalid> the author and committer of a commit
-// gitrun's own ident verb makes (argv): git takes author.* and committer.* over user.*, so the
-// verb's own user.name and user.email pairs alone would yield to a repository's author.email. No
-// GIT_AUTHOR_ or GIT_COMMITTER_ variable, which would win over both, reaches git (env).
-func identPins() []string {
+// identPins is the -c pairs that make who, or gitrun <gitrun@invalid> for the zero Identity, the
+// author and committer of a commit gitrun's own ident verb makes (argv): git takes author.* and
+// committer.* over user.*, so the verb's own user.name and user.email pairs alone would yield to a
+// repository's author.email. No GIT_AUTHOR_ or GIT_COMMITTER_ variable, which would win over both,
+// reaches git (env). A who other than the zero one is CommitTreeAs's, checked by checkWho: a -c
+// value is taken whole, to the end of its argument.
+func identPins(who Identity) []string {
+	if who == (Identity{}) {
+		who = Identity{Name: "gitrun", Email: "gitrun@invalid"}
+	}
 	var p []string
-	for _, who := range []string{"author", "committer"} {
-		p = append(p, "-c", who+".name=gitrun", "-c", who+".email=gitrun@invalid")
+	for _, role := range []string{"author", "committer"} {
+		p = append(p, "-c", role+".name="+who.Name, "-c", role+".email="+who.Email)
 	}
 	return p
 }
