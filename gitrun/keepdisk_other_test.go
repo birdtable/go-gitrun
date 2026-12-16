@@ -535,6 +535,14 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 			if _, err := g.HasFolder(t.Context(), repo, "HEAD", "d"); !errors.As(err, &nr) || nr.Reason != Promisor {
 				t.Fatalf("HasFolder in a repository with a promisor remote: %v; want a *NotReady, Promisor", err)
 			}
+			r := &runs{}
+			again := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
+			if _, err := again.HasFolder(t.Context(), repo, "HEAD", "d"); !errors.As(err, &nr) || nr.Reason != Promisor {
+				t.Errorf("HasFolder on a new Git on the store: %v; want a *NotReady, Promisor", err)
+			}
+			if started := read(r, 0); slices.Contains(started, "config-promisor") {
+				t.Errorf("HasFolder on a new Git on the store started %q; want config-promisor's one key read from the store", started)
+			}
 			noneInStore(t, folder, p.secret)
 		})
 	}
@@ -681,19 +689,30 @@ func TestKeptHexNameByEveryLookup(t *testing.T) {
 }
 
 // TestKeptHexNameAtGitDirRoot: a kept rev-parse --verify of a name of 64 hex digits in a SHA-1
-// repository rests on git's first lookup of it, the file of that name at the git dir's root: with
-// that file holding an object name, as update-ref writes it, it reads again once the file is
-// rewritten, in the process and across processes.
+// repository rests on git's first lookup of it, the file of that name at the common dir's root:
+// with that file holding an object name, as update-ref writes it, it reads again once the file is
+// rewritten, in the process and across processes, read in the repository and in a linked worktree,
+// whose git dir's file of that name git never reads.
 //
 // What it costs when this fails: a root ref named like a sha256 digest moves, and every process
 // answers the object it named before.
 func TestKeptHexNameAtGitDirRoot(t *testing.T) {
 	t.Parallel()
-	repo, home := keptClone(t)
 	name := strings.Repeat("a", 64)
-	hostGit(t, repo, "update-ref", name, "HEAD~1")
-	settle(t)
-	againAfter(t, home, repo, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", name, "HEAD") })
+	for _, linked := range []bool{false, true} {
+		repo, home := keptClone(t)
+		dir := repo
+		if linked {
+			dir = filepath.Join(t.TempDir(), "tree")
+			hostGit(t, repo, "worktree", "add", "-q", "--detach", "--", dir)
+		}
+		hostGit(t, repo, "update-ref", name, "HEAD~1")
+		t.Run(map[bool]string{false: "repository", true: "linked worktree"}[linked], func(t *testing.T) {
+			t.Parallel()
+			settle(t)
+			againAfter(t, home, dir, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", name, "HEAD") })
+		})
+	}
 }
 
 // TestKeptNotDescribeForm: a name in git describe's form, refs/tags/v1.2-3-g and an abbreviated
