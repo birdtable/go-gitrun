@@ -521,3 +521,42 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 		t.Errorf("read %d files of the store: %v", files, err)
 	}
 }
+
+// verifyCall is a keptCall of rev-parse --verify of name, its output and its error.
+func verifyCall(name string) keptCall {
+	return keptCall{"rev-parse --verify " + name, func(t *testing.T, g *Git, repo string) string {
+		t.Helper()
+		out, err := g.Run(t.Context(), repo, Verb{Name: "verify", Args: words("rev-parse", "--verify", name), Max: maxStdout, Objects: true}, Input{})
+		return fmt.Sprint(string(out), err)
+	}}
+}
+
+// TestKeptNotHeadOfNoName: in a folder sub of a repository's work tree whose .git holds objects/,
+// refs/ and a HEAD that names nothing, empty as a crash leaves it or of no ref and no object name,
+// which git passes over to answer from the repository above, nothing is kept: a branch and a tag
+// moved in the repository above read again, in the process and across processes.
+//
+// What it costs when this fails: after a crash in a nested repository, every process answers the
+// parent repository's refs and configuration as they were when the store was filled.
+func TestKeptNotHeadOfNoName(t *testing.T) {
+	t.Parallel()
+	for name, head := range map[string]string{"empty": "", "no name": "nothing\n"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			repo, home := keptClone(t)
+			hostGit(t, repo, "update-ref", "refs/tags/t", "HEAD~1")
+			sub := filepath.Join(repo, "sub")
+			for _, d := range []string{"objects", "refs"} {
+				if err := os.MkdirAll(filepath.Join(sub, ".git", d), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeFile(t, filepath.Join(sub, ".git", "HEAD"), head, 0o600)
+			settle(t)
+			againAfter(t, home, sub, append(keptCalls(), verifyCall("refs/tags/t")), func() {
+				hostGit(t, repo, "update-ref", "HEAD", "HEAD~1")
+				hostGit(t, repo, "update-ref", "refs/tags/t", "HEAD")
+			})
+		})
+	}
+}

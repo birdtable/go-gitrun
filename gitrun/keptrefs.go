@@ -313,27 +313,35 @@ func (r *refWalk) path(p string, depth int) bool {
 	return checkOID(text) == nil
 }
 
-// refsByFiles is whether the repository config at p, as git reads it for the repository's format
-// (with no include followed), keeps refs as files: a core.repositoryformatversion of 0 or 1, or
-// none, and an extensions.refStorage of "files", or none. A config not there is format 0. One that
-// cannot be read, is past maxRepoConfig, or names refStorage in a form this reading does not take
-// keeps nothing: a ref storage gitrun does not follow is never a kept answer.
+// refsByFiles is whether the repository config at p keeps refs as files (repoFormat).
 func refsByFiles(p string) bool {
+	_, files := repoFormat(p)
+	return files
+}
+
+// repoFormat is, for the repository config at p as git reads it for the repository's format (with
+// no include followed), the hex digits of the repository's object names, 64 for an
+// extensions.objectFormat of "sha256" under format version 1 and 40 for none, and whether it keeps
+// refs as files: a core.repositoryformatversion of 0 or 1, or none, and an extensions.refStorage of
+// "files", or none. A config not there is format 0. One that cannot be read, is past
+// maxRepoConfig, or names refStorage or objectFormat in a form this reading does not take is
+// (0, false): a ref storage or a hash gitrun does not follow is never a kept answer.
+func repoFormat(p string) (int, bool) {
 	b, err := os.ReadFile(p) //nolint:gosec // G304: the common dir's config, which baseSet found and holds in the set
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return true
+		return 40, true
 	case err != nil, len(b) > maxRepoConfig:
-		return false
+		return 0, false
 	}
 	text := strings.ToLower(string(b))
-	section, named := "", 0
+	section, named, hex, version := "", 0, 40, "0"
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
 			end := strings.IndexByte(line, ']')
 			if end < 0 {
-				return false
+				return 0, false
 			}
 			section = strings.TrimSpace(line[1:end])
 			line = strings.TrimSpace(line[end+1:])
@@ -343,16 +351,25 @@ func refsByFiles(p string) bool {
 		switch {
 		case section == "extensions" && key == "refstorage":
 			if val != "files" {
-				return false
+				return 0, false
+			}
+			named++
+		case section == "extensions" && key == "objectformat":
+			if hex = map[string]int{"sha1": 40, "sha256": 64}[val]; hex == 0 {
+				return 0, false
 			}
 			named++
 		case section == "core" && key == "repositoryformatversion":
 			if val != "0" && val != "1" {
-				return false
+				return 0, false
 			}
+			version = val
 		}
 	}
-	// Each refstorage the text holds must be one read above as "files": a quoted, continued or
-	// subsectioned spelling is not, and keeps nothing.
-	return strings.Count(text, "refstorage") == named
+	// Each refstorage and objectformat the text holds must be one read above: a quoted, continued
+	// or subsectioned spelling is not, and keeps nothing; nor does a hash format 0 does not take.
+	if strings.Count(text, "refstorage")+strings.Count(text, "objectformat") != named || hex != 40 && version != "1" {
+		return 0, false
+	}
+	return hex, true
 }

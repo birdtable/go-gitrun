@@ -299,11 +299,20 @@ func gitDirs(dir string) (dotGit, gitDir, common string, ok bool) {
 	return dotGit, gitDir, common, gitDir != dotGit || isRepo(gitDir, common)
 }
 
-// isRepo is whether a .git folder is a repository as git takes one: HEAD a regular file in it, and
-// objects and refs folders in its common dir. git passes any other .git folder by and looks in the
-// folders above, which gitrun does not follow, so such a folder keeps nothing.
+// isRepo is whether a .git folder is a repository as git takes one: HEAD a regular file in it that
+// holds "ref: refs/" and a name, or an object name of the repository's hash (repoFormat), and
+// objects and refs folders in its common dir. git passes any other .git folder by, an empty HEAD as
+// a crash leaves it among them, and looks in the folders above, which gitrun does not follow, so
+// such a folder keeps nothing.
 func isRepo(gitDir, common string) bool {
 	if fi, err := os.Lstat(filepath.Join(gitDir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	text, err := readSmall(filepath.Join(gitDir, "HEAD"))
+	target, symbolic := strings.CutPrefix(strings.TrimSuffix(text, "\n"), "ref:")
+	hex, _ := repoFormat(filepath.Join(common, "config"))
+	if err != nil || !(symbolic && strings.HasPrefix(strings.TrimLeft(target, " \t"), "refs/") ||
+		!symbolic && len(target) == hex && checkOID(target) == nil) {
 		return false
 	}
 	for _, name := range []string{"objects", "refs"} {
