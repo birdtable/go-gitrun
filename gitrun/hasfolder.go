@@ -7,11 +7,11 @@ import (
 	"strings"
 )
 
-// HasFolder answers, for each of folders, whether the tree rev names holds a folder at that path, a
-// path of a tree from its top whatever the root. A blob, a link and a submodule at the path are false,
-// as is no entry. Each folder is checked before anything runs: one checkTreePath refuses (empty, with
-// an empty, ".", ".." or ".git" part, so no leading or trailing slash, or holding a control character
-// or a backslash) is an ErrBadPath. No folder is an empty map, and nothing runs.
+// HasFolder answers, for each of folders, whether rev's tree holds a folder at that path, read from
+// the tree's top whatever the root; a blob, a link, a submodule and no entry are false. A name
+// matches byte for byte, as git's tree does: on a checkout that folds case or Unicode form, a folder
+// under another spelling reads false, so a caller that refuses on any spelling asks for each. A
+// folder checkTreePath refuses is an ErrBadPath, and no folder an empty map, before anything runs.
 //
 // The answer is one run of cat-file --batch-check, with no listing of the tree: the folders reach
 // git on its stdin, never its argv, each as <rev>:<folder>/, whose last slash git resolves only to an
