@@ -40,17 +40,20 @@ Read a repository with `gitrun`:
 ```go
 git, err := gitrun.Find() // or the path of the git you choose
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 g, err := gitrun.New(git)
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 ctx := context.Background()
 
 files, err := g.Files(ctx, repo, "HEAD") // Files leaves out submodules; Entries keeps them
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 for _, f := range files {
 	fmt.Println(f.Path, f.Size)
@@ -58,7 +61,8 @@ for _, f := range files {
 
 readme, err := g.Blob(ctx, repo, "HEAD", "README.md")
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 fmt.Printf("%s", readme)
 
