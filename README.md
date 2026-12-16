@@ -40,17 +40,20 @@ Read a repository with `gitrun`:
 ```go
 git, err := gitrun.Find() // or the path of the git you choose
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 g, err := gitrun.New(git)
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 ctx := context.Background()
 
 files, err := g.Files(ctx, repo, "HEAD") // Files leaves out submodules; Entries keeps them
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 for _, f := range files {
 	fmt.Println(f.Path, f.Size)
@@ -58,7 +61,8 @@ for _, f := range files {
 
 readme, err := g.Blob(ctx, repo, "HEAD", "README.md")
 if err != nil {
-	return err
+	fmt.Println(err)
+	return
 }
 fmt.Printf("%s", readme)
 
@@ -135,6 +139,9 @@ go-gitrun is tested on Linux, macOS and Windows. Give `New` the full path, such 
 
 - When a command you gave its own `Deadline` runs out of time, git gets 5 seconds on Linux and macOS
   to remove its locks before it's killed. On Windows it's killed at once.
+- On Linux and macOS a `Git` keeps the output of its own config reads until a file they read
+  changes, so a second `Status` starts one git, not six. On Windows, where a file's stat has no
+  change time, it reads them every time. See [docs/gitrun.md](docs/gitrun.md#the-kept-configuration-reads).
 - The ARM builds for Linux and Windows, and Intel macOS, are built and vetted in CI but not tested.
 
 ## Compared with

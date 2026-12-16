@@ -53,6 +53,9 @@ type Git struct {
 	// whole is the roots HasFolder read as naming no promisor remote, on a git 2.44 or later, by
 	// the root as given. It locks itself.
 	whole *cache[struct{}]
+	// configs is the configuration reads kept on their files' prints (runConfig). It locks
+	// itself.
+	configs *configs
 }
 
 // Option sets a Git up. New refuses one whose value is out of its range.
@@ -147,7 +150,7 @@ func New(path string, opts ...Option) (*Git, error) {
 			opt(&o)
 		}
 	}
-	g := &Git{path: path, check: o.check, wait: o.wait, onRun: o.onRun, trees: newCache[[]Entry](maxTrees), whole: newCache[struct{}](maxTrees)}
+	g := &Git{path: path, check: o.check, wait: o.wait, onRun: o.onRun, trees: newCache[[]Entry](maxTrees), whole: newCache[struct{}](maxTrees), configs: newConfigs()}
 	if o.checkSet && o.check == nil {
 		return nil, fmt.Errorf("%w: WithCheck was given no function", errValue)
 	}
