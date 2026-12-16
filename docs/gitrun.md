@@ -404,7 +404,8 @@ git 2.44 or later.
 A Git keeps the output of its own configuration reads, and of the work-tree reads Status makes
 before its run, against a print of every file the read can read (go-files fileprint): the reads
 config-programs, work-top, top-level, git-dir, config-promisor, config-hooks, config-includes,
-config-included, config-included-paths and config-helpers, never a Writes verb, and a caller's
+config-included, config-included-paths and config-helpers, each marked so by gitrun where it makes
+the read (a caller's Verb of the same name is a caller's), never a Writes verb, and a caller's
 only as [the kept reads across processes](#the-kept-reads-across-processes) say. A read whose
 git, folder, argv, whole environment and stdin match a kept one, with no file of its print moved,
 starts nothing and answers what git printed then; every check of gitrun's (the hook read, the
@@ -1315,6 +1316,7 @@ its error.
 | An entry of the keep store put again as bytes gitrun never puts is a miss with no error | TestKeptJunkIsAMiss | decodeResult's error ignored | `refs answered "" over a junk store; want "refs/heads/master 72780e29... \n"` |
 | Two Gits made with KeepIn of one folder, at once, each answer what git does | TestKeptConcurrentWriters | every run kept under one key | `HasFolder: git config failed: git config printed what it does not print: no NUL ends it` |
 | Only the read shapes above are kept | TestKeptShape | keptAtom takes :short | `keptShape(["for-each-ref" "--format=%(refname:short)" "refs/heads"]) = ["refs/heads"], true; want []` |
+| A caller's Verb named as one of gitrun's own reads is kept by no name: its rev-parse of a branch reads again once the branch moves, in the same Git and in a new one | TestKeptNotByName | keeps and onDisk take a verb by its name | `a new Git answered a caller's git-dir without starting git after the change` |
 | A reftable repository, an unknown format and an odd refStorage spelling keep nothing | TestRefsByFiles | the refstorage count check dropped | `refsByFiles("[extensions \"x\"]\n\trefStorage = files\n") = true; want false` |
 | A per-worktree ref, or refs/bisect, refs/worktree or refs/rewritten as a prefix, is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |
 | for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |

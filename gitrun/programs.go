@@ -225,7 +225,7 @@ func (g *Git) Programs(ctx context.Context, root string) ([]Setting, error) {
 // NUL-separated (-z), so a value holds no line that reads as another key. It is one of the config
 // verbs that run without Writes (closed).
 func verbPrograms() Verb {
-	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing}
+	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing, keep: true, disk: true}
 }
 
 // scopes is the scopes git's --show-scope prints for a key it read; command is gitrun's own pins.

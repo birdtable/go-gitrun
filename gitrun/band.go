@@ -356,7 +356,7 @@ func verbVersion() Verb {
 // verbHooks reads every hook.* key of the configuration, and every include.path and
 // includeIf.<condition>.path, NUL-separated as verbPromisor's are.
 func verbHooks() Verb {
-	return Verb{Name: "config-hooks", Args: words("config", "-z", "--get-regexp", `^(hook\.|include\.path$|includeif\..+\.path$)`), Max: maxStdout}
+	return Verb{Name: "config-hooks", Args: words("config", "-z", "--get-regexp", `^(hook\.|include\.path$|includeif\..+\.path$)`), Max: maxStdout, keep: true}
 }
 
 // verbPromisor reads whether the repository fetches a missing object from a promisor remote,
@@ -366,5 +366,7 @@ func verbPromisor() Verb {
 		Name: "config-promisor",
 		Args: words("config", "-z", "--get-regexp", `^(extensions\.partialclone|remote\..+\.(promisor|partialclonefilter))$`),
 		Max:  maxStdout,
+		keep: true,
+		disk: true,
 	}
 }

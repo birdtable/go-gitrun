@@ -337,3 +337,63 @@ func TestKeptByVersion(t *testing.T) {
 		}
 	}
 }
+
+// againAfter runs each call in dir on a Git made with KeepIn, applies change, and fails for each
+// call that then answers without starting git, on a new Git on the same store (kept across
+// processes) or on the first Git (kept in the process). Each Git reads the version first (Ready),
+// as a process does before its first read of objects, so even a call that reads none may be kept
+// on disk.
+func againAfter(t *testing.T, home, dir string, calls []keptCall, change func()) {
+	t.Helper()
+	folder := keepFolder(t)
+	r, fresh := &runs{}, &runs{}
+	ready := func(g *Git) *Git {
+		t.Helper()
+		if err := g.Ready(t.Context(), dir); err != nil {
+			t.Fatalf("Ready: %v", err)
+		}
+		return g
+	}
+	g := ready(newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder)))
+	for _, c := range calls {
+		c.run(t, g, dir)
+	}
+	change()
+	for _, h := range []struct {
+		name string
+		g    *Git
+		r    *runs
+	}{{"a new Git", ready(newGit(t, gittest.GitPath(t), fresh, WithHome(home), KeepIn(folder))), fresh}, {"the same Git", g, r}} {
+		for _, c := range calls {
+			n := len(h.r.list())
+			c.run(t, h.g, dir)
+			// HasFolder tells a missing name's cause by is-shallow, which it runs live: not the read kept.
+			if len(slices.DeleteFunc(read(h.r, n), func(v string) bool { return v == "is-shallow" })) == 0 {
+				t.Errorf("%s answered %s without starting git after the change", h.name, c.name)
+			}
+		}
+	}
+}
+
+// TestKeptNotByName: a caller's Verb that takes the name of one of gitrun's own kept reads is kept
+// only in keptShape's forms, never by the name: a rev-parse of a branch named "git-dir" reads again
+// once the branch moves, in the process and across processes.
+//
+// What it costs when this fails: a caller's read under a name gitrun keeps answers a branch where it
+// was, in every process, and the caller's environment is written into the store.
+func TestKeptNotByName(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	hostGit(t, repo, "update-ref", "refs/heads/main", "HEAD")
+	settle(t)
+	v := Verb{Name: "git-dir", Args: []Arg{Word("rev-parse"), Word("refs/heads/main")}, Max: 1024}
+	call := keptCall{"a caller's git-dir", func(t *testing.T, g *Git, repo string) string {
+		t.Helper()
+		out, err := g.Run(t.Context(), repo, v, Input{})
+		if err != nil {
+			t.Fatalf("rev-parse refs/heads/main: %v", err)
+		}
+		return string(out)
+	}}
+	againAfter(t, home, repo, []keptCall{call}, func() { hostGit(t, repo, "update-ref", "refs/heads/main", "HEAD~1") })
+}

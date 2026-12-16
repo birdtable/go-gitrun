@@ -24,16 +24,12 @@ const diskFormat = "gitrun-kept 1\x00"
 // maxKeptResult is the most of a kept run's stdout and stderr together: a larger run runs again.
 const maxKeptResult = 1 << 20
 
-// diskVerbs is the names of keptVerbs whose runs a Git made with KeepIn also keeps across
-// processes: the reads that answer the caller, or decide only what Ready decides. The hook, include
-// and helper reads stay in the process, as every check before a write reads live in a new one.
-func diskVerbs() []string {
-	return []string{"config-programs", "work-top", "top-level", "git-dir", "config-promisor"}
-}
-
-// onDisk is whether a run of v, with the refs of in, is kept across processes by g.
+// onDisk is whether a run of v, with the refs of in, is kept across processes by g: a caller's kept
+// read (keptShape), or gitrun's own read marked disk, those that answer the caller or decide only
+// what Ready decides. The hook, include and helper reads stay in the process, as every check before
+// a write reads live in a new one.
 func (g *Git) onDisk(v Verb, in Input) bool {
-	return g.disk != nil && keepsConfigs && !v.Writes && !v.stream && (in.kept || slices.Contains(diskVerbs(), v.Name))
+	return g.disk != nil && keepsConfigs && !v.Writes && !v.stream && (in.kept || v.disk)
 }
 
 // diskKey is the key a read of kind and key by the git at path is kept by on disk, or "" for a read

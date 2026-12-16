@@ -48,21 +48,14 @@ func newConfigs() *configs {
 	return &configs{runs: newCache[keptRun](maxConfigs), sets: newCache[keptSet](maxConfigs)}
 }
 
-// keptVerbs is the names of gitrun's own reads whose runs a Git keeps: each prints what the
-// configuration files of its folder, its run's environment and its stdin say, and nothing else.
-// Programs' list, the work-tree reads of Status and Untracked, the hook read and the include reads
-// of hooksOff, a Login verb's home helper read, and HasFolder's promisor read.
-func keptVerbs() []string {
-	return []string{
-		"config-programs", "work-top", "top-level", "git-dir", "config-promisor",
-		"config-hooks", "config-includes", "config-included", "config-included-paths", "config-helpers",
-	}
-}
-
 // keeps is whether a run of v may be kept: gitrun keeps configuration reads only on a system whose
-// file stats show a rewrite in place by its change time (keepsConfigs), and only v of keptVerbs.
+// file stats show a rewrite in place by its change time (keepsConfigs), and only its own reads
+// marked keep, each of which prints what the configuration files of its folder, its run's
+// environment and its stdin say, and nothing else: Programs' list, the work-tree reads of Status
+// and Untracked, the hook read and the include reads of hooksOff, a Login verb's home helper read,
+// and HasFolder's promisor read. The mark, not the name, says it: a caller's Verb may take any name.
 func keeps(v Verb) bool {
-	return keepsConfigs && !v.Writes && slices.Contains(keptVerbs(), v.Name)
+	return keepsConfigs && !v.Writes && v.keep
 }
 
 // runConfig runs c, a run of v, a configuration read, or answers the run kept for the same git,
@@ -72,7 +65,7 @@ func keeps(v Verb) bool {
 // settled; and git exited 0, or 1 with nothing on stderr (no key matched). Anything else is answered
 // as it ran and not kept.
 //
-// A Git made with KeepIn also answers, for a run of diskVerbs or a caller's kept read
+// A Git made with KeepIn also answers, for a run of its own marked disk or a caller's kept read
 // (Input.kept), a run another process kept in its store while no file of its set has moved, and
 // puts each run it keeps there too. A caller's kept read's set holds the files its refs rest on
 // (refsOf), found again after the run, which must find the same.

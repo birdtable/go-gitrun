@@ -105,6 +105,10 @@ type Verb struct {
 	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites), or its
 	// own stream read (verbBlobTo); a caller's Verb never has it.
 	own bool
+	// keep is gitrun's own configuration read whose runs a Git keeps (keeps), and disk one of them
+	// a Git made with KeepIn keeps across processes too (onDisk). A caller's Verb never has either,
+	// whatever its name: a caller's read is kept only in keptShape's forms.
+	keep, disk bool
 	// literal is gitrun's own verb whose path slots each carry gitrun's fixed pathspec magic,
 	// literal among it, so git reads each path as a name alone (verbPatchPaths). A caller's Verb
 	// never has it.
