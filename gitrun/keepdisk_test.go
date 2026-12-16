@@ -372,11 +372,14 @@ func TestKeptDecode(t *testing.T) {
 			t.Errorf("decodeResult(%q) took it", bad)
 		}
 	}
-	paths := []string{"/a", "/b"}
+	// The paths are absolute on the system the test runs on, as readSet makes them: "/a" is not on Windows.
+	dir := t.TempDir()
+	a, b2 := filepath.Join(dir, "a"), filepath.Join(dir, "b")
+	paths := []string{a, b2}
 	if got, err := decodePaths(encodePaths(paths)); err != nil || !slices.Equal(got, paths) {
 		t.Errorf("decodePaths(encodePaths) = %q, %v", got, err)
 	}
-	for _, bad := range [][]string{{"/b", "/a"}, {"/a", "/a"}, {"a"}, {"/a/../b"}} {
+	for _, bad := range [][]string{{b2, a}, {a, a}, {"a"}, {a + string(filepath.Separator) + ".." + string(filepath.Separator) + "b"}} {
 		if _, err := decodePaths(encodePaths(bad)); err == nil {
 			t.Errorf("decodePaths took %q", bad)
 		}
