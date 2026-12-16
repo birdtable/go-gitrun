@@ -271,6 +271,8 @@ func baseSet(path, dir string, env []string) ([]string, bool) {
 	}
 	if gitDir != dotGit {
 		set = append(set, dotGit)
+	} else {
+		set = append(set, filepath.Join(common, "objects"), filepath.Join(common, "refs"))
 	}
 	set = append(set, filepath.Join(gitDir, "HEAD"), filepath.Join(gitDir, "config.worktree"),
 		filepath.Join(gitDir, "commondir"), filepath.Join(common, "config"))
@@ -303,7 +305,7 @@ func gitDirs(dir string) (dotGit, gitDir, common string, ok bool) {
 // holds "ref: refs/" and a name, or an object name of the repository's hash (repoFormat), and
 // objects and refs folders in its common dir. git passes any other .git folder by, an empty HEAD as
 // a crash leaves it among them, and looks in the folders above, which gitrun does not follow, so
-// such a folder keeps nothing.
+// such a folder keeps nothing. baseSet holds each of these paths in the print.
 func isRepo(gitDir, common string) bool {
 	if fi, err := os.Lstat(filepath.Join(gitDir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
 		return false

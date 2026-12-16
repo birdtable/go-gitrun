@@ -560,3 +560,29 @@ func TestKeptNotHeadOfNoName(t *testing.T) {
 		})
 	}
 }
+
+// TestKeptAgainOnceRefsGo: a read kept in a nested repository sub reads again once sub/.git/refs is
+// removed, which makes git answer from the repository above: rev-parse --git-common-dir and
+// Programs, after the repository above's config changes, on a new Git on the same store and on the
+// first.
+//
+// What it costs when this fails: after a removal that stopped halfway, every process answers the
+// nested repository's configuration while git reads the parent's.
+func TestKeptAgainOnceRefsGo(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	sub := filepath.Join(repo, "sub")
+	hostGit(t, repo, "init", "-q", sub)
+	settle(t)
+	calls := []keptCall{keptCalls()[2], {"Programs", func(t *testing.T, g *Git, repo string) string {
+		t.Helper()
+		got, err := g.Programs(t.Context(), repo)
+		return fmt.Sprint(got, err)
+	}}}
+	againAfter(t, home, sub, calls, func() {
+		if err := os.RemoveAll(filepath.Join(sub, ".git", "refs")); err != nil {
+			t.Fatal(err)
+		}
+		hostGit(t, repo, "config", "core.editor", "vi")
+	})
+}
