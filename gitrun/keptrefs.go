@@ -140,7 +140,7 @@ func keptFormat(f string) bool {
 			i++
 		case strings.HasPrefix(f[i:], "%%"):
 			i += 2
-		case i+2 < len(f) && isHex(f[i+1]) && isHex(f[i+2]):
+		case i+2 < len(f) && hexDigit(f[i+1]) && hexDigit(f[i+2]):
 			i += 3
 		case strings.HasPrefix(f[i:], "%("):
 			end := strings.IndexByte(f[i:], ')')
@@ -155,7 +155,7 @@ func keptFormat(f string) bool {
 	return true
 }
 
-func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+func hexDigit(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
 // keptAtom is whether a for-each-ref atom reads the ref and its objects alone: refname and symref,
 // bare or with lstrip= or rstrip= (never :short, which looks at every other ref), and objectname,

@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/birdtable/go-files/fileprint"
 )
 
 // band is what a git's version allows a verb that reads objects.
@@ -309,38 +307,10 @@ func (g *Git) version(ctx context.Context, path, dir string) (version, error) {
 	if known {
 		return v, nil
 	}
-	if v, err = g.keptVersion(ctx, path, dir); err == nil {
+	if v, err = g.readVersion(ctx, path, dir); err == nil {
 		g.mu.Lock()
 		g.bandPath, g.bandFile, g.found = path, file, v
 		g.mu.Unlock()
-	}
-	return v, err
-}
-
-// keptVersion is readVersion's answer, which a Git made with KeepIn keeps in its store on a print of
-// the git's file, taken across the read, and answers from there while that file has not moved. The
-// file is the path as given: a git that runs another (a shim) is read again when the shim's file
-// moves, as the band's own stat is.
-func (g *Git) keptVersion(ctx context.Context, path, dir string) (version, error) {
-	if g.disk == nil || !keepsConfigs {
-		return g.readVersion(ctx, path, dir)
-	}
-	key := diskKey("version", path)
-	if b, ok := g.disk.Get(key); ok && len(b) <= maxStdout {
-		if v, err := parseVersion(b); err == nil {
-			return v, nil
-		}
-	}
-	look := fileprint.Begin(path)
-	out, err := g.own(ctx, path, dir, verbVersion())
-	print := look.Take()
-	if err != nil {
-		return version{}, &Failed{What: "git version could not be read", Err: err}
-	}
-	v, err := parsedVersion(out)
-	if err == nil && print.Settled() {
-		// A Put that fails keeps nothing, as runConfig's.
-		_ = g.disk.Put(key, out, print)
 	}
 	return v, err
 }
@@ -351,11 +321,6 @@ func (g *Git) readVersion(ctx context.Context, path, dir string) (version, error
 	if err != nil {
 		return version{}, &Failed{What: "git version could not be read", Err: err}
 	}
-	return parsedVersion(out)
-}
-
-// parsedVersion is parseVersion's answer to git version's out, a *Failed where it reads none.
-func parsedVersion(out []byte) (version, error) {
 	v, err := parseVersion(out)
 	if err != nil {
 		return version{}, &Failed{What: "git version printed what it does not print", Err: err}
