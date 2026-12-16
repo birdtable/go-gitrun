@@ -455,13 +455,13 @@ func TestKeptNotByName(t *testing.T) {
 // planted alone, in the account's and the repository's configuration, a secret in its value or its
 // subsection: an smtp password, a remote's url, pushurl and proxy, a url.<base>.insteadOf and
 // pushInsteadOf, an http proxy, extraHeader, cookieFile and sslCert, core.askPass, a credential
-// helper and username, and a remote named by an address with a user; then Ready, for-each-ref,
-// rev-list --count, rev-parse --git-common-dir, HasFolder, Programs and a write-tree, which reads
-// the configuration for filters, given a token in its Env as a caller's write would be, leave no
+// helper and username, a remote named by an address with a user, and a remote's url with a token
+// in its query; then Ready, for-each-ref, rev-list --count, rev-parse --git-common-dir, HasFolder,
+// Programs and a write-tree, which reads the configuration for filters, given a token in its Env as a caller's write would be, leave no
 // file in the folder with the secret. A remote named by an address with a user and marked a
-// promisor leaves its name in no file either, while HasFolder refuses it as a promisor. Each key
-// alone, as a listing is kept whole or not at all. Planted failures: sendemail.[<identity>.]smtpPass
-// added to diskKeys; promisorForm putting git's keys on disk as printed.
+// promisor, or one whose name holds a token in its query, leaves its name in no file either, while
+// HasFolder refuses it as a promisor. Planted failures: config-programs put on disk whole (disk:
+// true on verbPrograms); promisorForm putting git's keys on disk as printed.
 //
 // What it costs when this fails: a token or a password from the configuration sits in a second
 // copy, in a cache folder a CI cache step uploads.
@@ -487,6 +487,7 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 		{"credential username", "credential.https://example.invalid/.username", "%s"},
 		{"credential helper of an address with a user", "credential." + addr("%s") + ".helper", "store"},
 		{"remote named by an address with a user", "remote." + addr("%s") + "r.url", "https://example.invalid/r.git"},
+		{"remote url's query token", "remote.up.url", "https://example.invalid/x.git?private_token=%s"},
 	}
 	for _, k := range keys {
 		t.Run(k.name, func(t *testing.T) {
@@ -518,19 +519,57 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 			noneInStore(t, folder, "G-"+strings.ReplaceAll(k.name, " ", "-"), "L-"+strings.ReplaceAll(k.name, " ", "-"), "E-TOKEN-4b19")
 		})
 	}
-	t.Run("promisor remote named by an address with a user", func(t *testing.T) {
-		t.Parallel()
-		repo, home := keptClone(t)
-		hostGit(t, repo, "config", "remote."+addr("P-TOKEN-6d2e")+"r.promisor", "true")
-		settle(t)
-		folder := keepFolder(t)
-		g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
-		var nr *NotReady
-		if _, err := g.HasFolder(t.Context(), repo, "HEAD", "d"); !errors.As(err, &nr) || nr.Reason != Promisor {
-			t.Fatalf("HasFolder in a repository with a promisor remote: %v; want a *NotReady, Promisor", err)
-		}
-		noneInStore(t, folder, "P-TOKEN-6d2e")
-	})
+	for _, p := range []struct{ name, remote, secret string }{
+		{"promisor remote named by an address with a user", addr("P-TOKEN-6d2e") + "r", "P-TOKEN-6d2e"},
+		{"promisor remote with a query token", "https://example.invalid/r?private_token=Q-TOKEN-2a7c", "Q-TOKEN-2a7c"},
+	} {
+		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
+			repo, home := keptClone(t)
+			hostGit(t, repo, "config", "remote."+p.remote+".promisor", "true")
+			hostGit(t, repo, "config", "remote."+p.remote+".url", p.remote)
+			settle(t)
+			folder := keepFolder(t)
+			g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
+			var nr *NotReady
+			if _, err := g.HasFolder(t.Context(), repo, "HEAD", "d"); !errors.As(err, &nr) || nr.Reason != Promisor {
+				t.Fatalf("HasFolder in a repository with a promisor remote: %v; want a *NotReady, Promisor", err)
+			}
+			noneInStore(t, folder, p.secret)
+		})
+	}
+}
+
+// TestProgramsNotKeptOnDisk: config-programs is kept in its process alone, never in the store: a
+// new Git made with KeepIn of a folder a first one filled, Programs among its reads, starts
+// config-programs again for Programs, and no file of the folder holds config-programs' key (its
+// --show-scope). Planted failure: disk: true on verbPrograms.
+//
+// What it costs when this fails: a command line from the configuration, with whatever password or
+// pin its arguments carry, sits in a cache folder a CI cache step uploads.
+func TestProgramsNotKeptOnDisk(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	settle(t)
+	folder := keepFolder(t)
+	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
+	if err := g.Ready(t.Context(), repo); err != nil {
+		t.Fatalf("Ready: %v", err)
+	}
+	for _, c := range keptCalls() {
+		c.run(t, g, repo)
+	}
+	if _, err := g.Programs(t.Context(), repo); err != nil {
+		t.Fatalf("Programs: %v", err)
+	}
+	r := &runs{}
+	if _, err := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder)).Programs(t.Context(), repo); err != nil {
+		t.Fatalf("Programs on a new Git on the store: %v", err)
+	}
+	if started := read(r, 0); !slices.Contains(started, "config-programs") {
+		t.Errorf("Programs on a new Git on the store started %q; want config-programs, never kept on disk", started)
+	}
+	noneInStore(t, folder, "--show-scope")
 }
 
 // noneInStore fails t where a file of folder holds any of secrets, or folder holds no file.
@@ -677,3 +716,7 @@ func TestKeptNotDescribeForm(t *testing.T) {
 	}}}
 	againAfter(t, home, repo, calls, func() { hostGit(t, repo, "-c", "fetch.unpackLimit=1", "fetch", "-q", other, sha) })
 }
+
+// userAt ends an address's user and password; a test's address is written with it, so no line of
+// the test reads as an email address.
+const userAt = "@"

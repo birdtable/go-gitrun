@@ -145,8 +145,8 @@ go-gitrun is tested on Linux, macOS and Windows. Give `New` the full path, such 
 - On Linux and macOS a `Git` made with `KeepIn(folder)` also keeps those reads, and your
   `for-each-ref`, `rev-list --count`, `rev-parse` and `HasFolder` reads of refs, on disk, so a new
   process starts one git (`git version`) for them, not one each. On Windows it keeps nothing there.
-  The folder holds kept git answers, ref names and program paths from the configuration: keep it
-  per account, and never share it, cache it in CI or upload it. See [docs/gitrun.md](docs/gitrun.md#the-kept-reads-across-processes).
+  The folder holds kept git answers and ref names, never Programs' listing, which each process
+  reads again: keep it per account, and never share it, cache it in CI or upload it. See [docs/gitrun.md](docs/gitrun.md#the-kept-reads-across-processes).
 - The ARM builds for Linux and Windows, and Intel macOS, are built and vetted in CI but not tested.
 
 ## Compared with

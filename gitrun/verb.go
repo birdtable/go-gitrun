@@ -110,7 +110,7 @@ type Verb struct {
 	// whatever its name: a caller's read is kept only in keptShape's forms.
 	keep, disk bool
 	// form is what a run of gitrun's own disk read puts on disk of its stdout, where not the whole of
-	// it, and false for none (programsForm, promisorForm); a caller's Verb never has one.
+	// it, and false for none (promisorForm); a caller's Verb never has one.
 	form func(stdout []byte) ([]byte, bool)
 	// literal is gitrun's own verb whose path slots each carry gitrun's fixed pathspec magic,
 	// literal among it, so git reads each path as a name alone (verbPatchPaths). A caller's Verb

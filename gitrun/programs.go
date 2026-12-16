@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -145,33 +144,6 @@ func programKeys() []programKey {
 	}
 }
 
-// diskKeys is the disk list: each key of the table whose value names a program or a path, never a
-// credential, by its fixed parts as the table writes a key, with no section.* and no section.<x>.
-// It is docs/gitrun.md's disk list, which a test holds equal to it. A config-programs listing with
-// a row of the table off it is not put on disk (programsForm).
-func diskKeys() []string {
-	return []string{
-		"core.sshCommand", "core.gitProxy", "core.alternateRefsCommand", "core.fsmonitor", "core.hooksPath",
-		"core.editor", "core.pager", "remote.<name>.uploadpack", "remote.<name>.receivepack", "remote.<name>.vcs",
-		"remote.<name>.proxy", "remote.<name>.url", "remote.<name>.pushurl", "url.<base>.insteadOf",
-		"url.<base>.pushInsteadOf", "http.[<url>.]proxy", "http.[<url>.]sslCert", "http.[<url>.]sslKey",
-		"http.[<url>.]sslCAInfo", "http.[<url>.]sslCAPath", "http.[<url>.]pinnedPubkey", "http.[<url>.]proxySSLCert",
-		"http.[<url>.]proxySSLKey", "http.[<url>.]proxySSLCAInfo", "gc.recentObjectsHook", "filter.<driver>.clean",
-		"filter.<driver>.smudge", "filter.<driver>.process", "merge.<driver>.driver", "hook.[<name>.]command",
-		"sequence.editor", "gpg.[<format>.]program", "diff.<driver>.textconv", "trailer.<key>.cmd",
-		"trailer.<key>.command", "man.viewer", "man.<tool>.cmd", "man.<tool>.path", "help.browser", "web.browser",
-		"browser.<tool>.cmd", "browser.<tool>.path", "init.templateDir", "uploadpack.packObjectsHook",
-		"sendemail.[<identity>.]sendmailCmd", "sendemail.[<identity>.]smtpServer", "imap.tunnel", "diff.external",
-		"diff.<driver>.command", "difftool.<tool>.cmd", "mergetool.<tool>.cmd", "interactive.diffFilter",
-		"guitool.<name>.cmd",
-	}
-}
-
-// onDiskList is whether key, as git prints it, is one the disk list names.
-func onDiskList(key string) bool {
-	return slices.ContainsFunc(diskKeys(), func(k string) bool { return programKey{key: k}.matches(key) })
-}
-
 // matches is whether key, as git prints it, is one the row names.
 func (p programKey) matches(key string) bool {
 	section, rest, _ := strings.Cut(p.key, ".")
@@ -251,9 +223,10 @@ func (g *Git) Programs(ctx context.Context, root string) ([]Setting, error) {
 
 // verbPrograms lists every key of the configuration with the scope git read it from,
 // NUL-separated (-z), so a value holds no line that reads as another key. It is one of the config
-// verbs that run without Writes (closed).
+// verbs that run without Writes (closed). It is kept in its process alone, never on disk: a listed
+// program key can hold a whole command line, a password or a pin among its arguments.
 func verbPrograms() Verb {
-	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing, keep: true, disk: true, form: programsForm}
+	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing, keep: true}
 }
 
 // scopes is the scopes git's --show-scope prints for a key it read; command is gitrun's own pins.
@@ -301,56 +274,6 @@ func parsePrograms(out []byte) ([]Setting, bool, error) {
 		})
 	}
 	return set, local, nil
-}
-
-// programsForm is what a config-programs run that a Git made with KeepIn keeps is put on disk as:
-// the rows its readers decide by, and no value of any other key. Each row of the key table outside
-// the command scope, its key and value as Programs answers them (toldKey, told); each
-// core.ignoreCase, its value true or false as ignoresCase reads it; and, where git listed a row of
-// the local scope and none of these is one, the local scope's core.repositoryformatversion with no
-// value, so the form reads as a repository's. A listing with a row of the table off the disk list
-// (diskKeys), or whose key as Programs answers it still holds an @, a local or worktree include key
-// (includeKey) or a fetch.bundleURI, whose readers refuse by the key, a listing parsePrograms
-// refuses, and one whose form does not read as it does, is not put on disk (false): the next
-// process runs it again.
-func programsForm(out []byte) ([]byte, bool) {
-	set, local, err := parsePrograms(out)
-	if err != nil || includeKey(out) != "" {
-		return nil, false
-	}
-	var b []byte
-	listed := false
-	add := func(scope, entry string) {
-		b = append(append(append(append(b, scope...), 0), entry...), 0)
-		listed = listed || scope == "local"
-	}
-	for rest := out; len(rest) > 0; {
-		scope, after, _ := bytes.Cut(rest, []byte{0})
-		entry, after, _ := bytes.Cut(after, []byte{0})
-		rest = after
-		key, value, valued := bytes.Cut(entry, []byte{'\n'})
-		row, ok := programUse(string(key))
-		switch {
-		case strings.EqualFold(string(key), "fetch.bundleURI"):
-			return nil, false
-		case strings.EqualFold(string(key), "core.ignoreCase"):
-			add(string(scope), "core.ignorecase\n"+strconv.FormatBool(ignoreValue(value, valued)))
-		case ok && string(scope) != "command":
-			k := toldKey(clean(toldKey(string(key))))
-			if !onDiskList(string(key)) || strings.Contains(k, "@") {
-				return nil, false
-			}
-			add(string(scope), k+"\n"+told(row, clean(told(row, string(value)))))
-		}
-	}
-	if local && !listed {
-		add("local", "core.repositoryformatversion")
-	}
-	got, gotLocal, err := parsePrograms(b)
-	if err != nil || gotLocal != local || !slices.Equal(got, set) || ignoresCase(b) != ignoresCase(out) {
-		return nil, false
-	}
-	return b, true
 }
 
 // toldKey is a key as Programs answers it: a url, http or credential key's subsection, an address,
