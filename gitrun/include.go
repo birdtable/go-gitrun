@@ -284,6 +284,7 @@ func verbIncludes() Verb {
 		Name: "config-includes",
 		Args: words("config", "-z", "--show-origin", "--type=path", "--get-regexp", `^(include\.path|includeif\..+\.path)$`),
 		Max:  maxStdout,
+		keep: true,
 	}
 }
 
@@ -296,6 +297,7 @@ func verbIncluded() Verb {
 		Args:  words("config", "-z", "--no-includes", "--file", "-", "--get-regexp", `^(hook\.|include\.path$|includeif\..+\.path$)`),
 		Max:   maxStdout,
 		Stdin: true,
+		keep:  true,
 	}
 }
 
@@ -307,5 +309,6 @@ func verbIncludedPaths() Verb {
 		Args:  words("config", "-z", "--no-includes", "--type=path", "--file", "-", "--get-regexp", `^(include\.path|includeif\..+\.path)$`),
 		Max:   maxStdout,
 		Stdin: true,
+		keep:  true,
 	}
 }

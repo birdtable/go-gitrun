@@ -48,21 +48,14 @@ func newConfigs() *configs {
 	return &configs{runs: newCache[keptRun](maxConfigs), sets: newCache[keptSet](maxConfigs)}
 }
 
-// keptVerbs is the names of gitrun's own reads whose runs a Git keeps: each prints what the
-// configuration files of its folder, its run's environment and its stdin say, and nothing else.
-// Programs' list, the work-tree reads of Status and Untracked, the hook read and the include reads
-// of hooksOff, and a Login verb's home helper read.
-func keptVerbs() []string {
-	return []string{
-		"config-programs", "work-top", "top-level", "git-dir",
-		"config-hooks", "config-includes", "config-included", "config-included-paths", "config-helpers",
-	}
-}
-
 // keeps is whether a run of v may be kept: gitrun keeps configuration reads only on a system whose
-// file stats show a rewrite in place by its change time (keepsConfigs), and only v of keptVerbs.
+// file stats show a rewrite in place by its change time (keepsConfigs), and only its own reads
+// marked keep, each of which prints what the configuration files of its folder, its run's
+// environment and its stdin say, and nothing else: Programs' list, the work-tree reads of Status
+// and Untracked, the hook read and the include reads of hooksOff, a Login verb's home helper read,
+// and HasFolder's promisor read. The mark, not the name, says it: a caller's Verb may take any name.
 func keeps(v Verb) bool {
-	return keepsConfigs && !v.Writes && slices.Contains(keptVerbs(), v.Name)
+	return keepsConfigs && !v.Writes && v.keep
 }
 
 // runConfig runs c, a run of v, a configuration read, or answers the run kept for the same git,
@@ -71,8 +64,13 @@ func keeps(v Verb) bool {
 // read set is known (readSet); its print, begun just before the run and taken just after, is
 // settled; and git exited 0, or 1 with nothing on stderr (no key matched). Anything else is answered
 // as it ran and not kept.
-func (g *Git) runConfig(ctx context.Context, c proc.Cmd, stdin []byte) (res proc.Result, ran bool, err error) {
-	key := runKey(c, stdin)
+//
+// A Git made with KeepIn also answers, for a run of its own marked disk or a caller's kept read
+// (Input.kept), a run another process kept in its store while no file of its set has moved, and
+// puts each run it keeps there too. A caller's kept read's set holds the files its refs rest on
+// (refsOf), found again after the run, which must find the same.
+func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res proc.Result, ran bool, err error) {
+	key := runKey(c, in.Stdin)
 	if k, ok := g.configs.runs.get(key); ok {
 		if _, moved := k.print.Moved(); !moved {
 			res = k.res
@@ -80,18 +78,49 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, stdin []byte) (res proc
 			return res, false, nil
 		}
 	}
-	set, known := g.readSet(ctx, c)
+	on := g.onDisk(v, in)
+	disk := g.diskKey(on, c.Path, "run", key)
+	if disk != "" {
+		if b, ok := g.disk.Get(disk); ok {
+			if kept, err := decodeResult(b); err == nil {
+				return kept, false, nil
+			}
+		}
+	}
+	set, known := g.readSet(ctx, c, on)
+	var refs []string
+	if known && in.kept {
+		refs, known = refsOf(c.Dir, in.refs)
+	}
 	if !known {
 		res, err = proc.Run(ctx, c)
 		return res, true, err //nolint:wrapcheck // start reads proc's error as proc gave it (result, proc.Ended), as from its own proc.Run
 	}
-	look := fileprint.Begin(set...)
+	look := fileprint.Begin(slices.Concat(set, refs)...)
 	res, err = proc.Run(ctx, c)
 	print := look.Take()
-	if err == nil && print.Settled() && (res.Code == 0 || res.Code == 1 && len(res.Stderr) == 0) {
-		g.configs.runs.put(key, keptRun{res: proc.Result{Code: res.Code, Stdout: bytes.Clone(res.Stdout), Stderr: bytes.Clone(res.Stderr)}, print: print})
+	again, same := refs, true
+	if in.kept {
+		again, same = refsOf(c.Dir, in.refs)
+	}
+	if err == nil && same && slices.Equal(again, refs) && print.Settled() && (res.Code == 0 || res.Code == 1 && len(res.Stderr) == 0) {
+		kept := proc.Result{Code: res.Code, Stdout: bytes.Clone(res.Stdout), Stderr: bytes.Clone(res.Stderr)}
+		g.configs.runs.put(key, keptRun{res: kept, print: print})
+		if put, ok := diskForm(v, kept); disk != "" && ok && len(put.Stdout)+len(put.Stderr) <= maxKeptResult {
+			_ = g.disk.Put(disk, encodeResult(put), print) //nolint:errcheck // a Put that fails keeps nothing: the read was answered, and the next process reads it again
+		}
 	}
 	return res, true, err //nolint:wrapcheck // start reads proc's error as proc gave it (result, proc.Ended), as from its own proc.Run
+}
+
+// refsOf is the files the refs a caller's kept read names rest on, in the repository at dir
+// (refSet), and false where gitrun cannot say them.
+func refsOf(dir string, names []string) ([]string, bool) {
+	_, gitDir, common, ok := gitDirs(dir)
+	if !ok {
+		return nil, false
+	}
+	return refSet(gitDir, common, names)
 }
 
 // runKey is what a kept run is kept by: the git, the folder, every argument, the whole environment
@@ -135,13 +164,13 @@ func runKey(c proc.Cmd, stdin []byte) string {
 //
 // The set is kept with a print of it too, taken across the include read, and is found again only
 // where that read's set and the set found after it are the set it was begun on, so a set kept is
-// one no file moved under.
-func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
+// one no file moved under. A Git made with KeepIn keeps it in its store too, on the same print, for a
+// run kept there (on), and reads it from there for that run alone: a set's key holds the run's
+// environment.
+func (g *Git) readSet(ctx context.Context, c proc.Cmd, on bool) ([]string, bool) {
 	key := setKey(c)
-	if s, ok := g.configs.sets.get(key); ok {
-		if _, moved := s.print.Moved(); !moved {
-			return s.paths, true
-		}
+	if paths, ok := g.keptSet(c.Path, key, on); ok {
+		return paths, true
 	}
 	paths, ok := baseSet(c.Path, c.Dir, c.Env)
 	if !ok {
@@ -166,12 +195,32 @@ func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 		if slices.Equal(got, paths) {
 			if print.Settled() {
 				g.configs.sets.put(key, keptSet{paths: got, print: print})
+				if k := g.diskKey(on, c.Path, "set", key); k != "" && len(got) <= maxKeptPaths {
+					_ = g.disk.Put(k, encodePaths(got), print) //nolint:errcheck // a Put that fails keeps nothing, as runConfig's
+				}
 			}
 			return got, true
 		}
 		paths = got
 	}
 	return nil, false
+}
+
+// keptSet is the read set kept at key, in this Git or, for a run kept there (on), in its store, while no file
+// of it moved.
+func (g *Git) keptSet(path, key string, on bool) ([]string, bool) {
+	if s, ok := g.configs.sets.get(key); ok {
+		if _, moved := s.print.Moved(); !moved {
+			return s.paths, true
+		}
+	}
+	k := g.diskKey(on, path, "set", key)
+	if k == "" {
+		return nil, false
+	}
+	b, ok := g.disk.Get(k)
+	paths, err := decodePaths(b)
+	return paths, ok && err == nil
 }
 
 // setKey is what a read set is kept by: the git, the folder and the environment.
@@ -216,28 +265,65 @@ func baseSet(path, dir string, env []string) ([]string, bool) {
 		}
 		set = append(set, filepath.Join(home, ".gitconfig"), filepath.Join(home, ".config", "git", "config"))
 	}
-	dotGit := filepath.Join(dir, ".git")
-	gitDir, ok := pointed(dotGit, dir)
+	dotGit, gitDir, common, ok := gitDirs(dir)
 	if !ok {
 		return nil, false
 	}
-	common := gitDir
-	switch text, err := readSmall(filepath.Join(gitDir, "commondir")); {
-	case errors.Is(err, os.ErrNotExist):
-	case err != nil:
-		return nil, false
-	default:
-		if common, ok = onePath(text, gitDir); !ok {
-			return nil, false
-		}
-	}
 	if gitDir != dotGit {
 		set = append(set, dotGit)
+	} else {
+		set = append(set, filepath.Join(common, "objects"), filepath.Join(common, "refs"))
 	}
 	set = append(set, filepath.Join(gitDir, "HEAD"), filepath.Join(gitDir, "config.worktree"),
 		filepath.Join(gitDir, "commondir"), filepath.Join(common, "config"))
 	slices.Sort(set)
 	return slices.Compact(set), true
+}
+
+// gitDirs is the .git of the work tree at dir, the git dir it is or names (pointed), and the
+// common dir that git dir's commondir file names, or the git dir where it has none; false where
+// gitrun cannot read either, or for a .git folder git takes for no repository (isRepo).
+func gitDirs(dir string) (dotGit, gitDir, common string, ok bool) {
+	dotGit = filepath.Join(dir, ".git")
+	if gitDir, ok = pointed(dotGit, dir); !ok {
+		return "", "", "", false
+	}
+	common = gitDir
+	switch text, err := readSmall(filepath.Join(gitDir, "commondir")); {
+	case errors.Is(err, os.ErrNotExist):
+	case err != nil:
+		return "", "", "", false
+	default:
+		if common, ok = onePath(text, gitDir); !ok {
+			return "", "", "", false
+		}
+	}
+	return dotGit, gitDir, common, gitDir != dotGit || isRepo(gitDir, common)
+}
+
+// isRepo is whether a .git folder is a repository as git takes one: HEAD a regular file in it whose
+// first 255 bytes hold "ref: refs/" and a name, or an object name of the repository's hash
+// (repoFormat), and objects and refs folders in its common dir. git passes any other .git folder
+// by, an empty HEAD as a crash leaves it among them, and looks in the folders above, which gitrun
+// does not follow, so such a folder keeps nothing. baseSet holds each of these paths in the print.
+func isRepo(gitDir, common string) bool {
+	if fi, err := os.Lstat(filepath.Join(gitDir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	text, err := readSmall(filepath.Join(gitDir, "HEAD"))
+	text = text[:min(len(text), 255)] // git reads HEAD's first 255 bytes alone
+	target, symbolic := strings.CutPrefix(strings.TrimSuffix(text, "\n"), "ref:")
+	hex, _ := repoFormat(filepath.Join(common, "config"))
+	named := symbolic && strings.HasPrefix(strings.TrimLeft(target, " \t"), "refs/")
+	if oid := !symbolic && len(target) == hex && checkOID(target) == nil; err != nil || !named && !oid {
+		return false
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if fi, err := os.Lstat(filepath.Join(common, name)); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // pointed is the git dir dotGit is or names: dotGit itself where it is a folder, the path a .git

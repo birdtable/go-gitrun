@@ -80,6 +80,9 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 		return nil, err
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	if g.disk != nil && !in.kept && i == 0 && len(in.Env) == 0 && in.Index == (Value{}) && in.Hooks == (Value{}) && in.Home == (Value{}) {
+		in.refs, in.kept = keptShape(v, rest)
+	}
 	if rest[i] == "init" {
 		if err := initReady(v, dir, rest[i+1:]); err != nil {
 			return nil, err
@@ -312,8 +315,8 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	}
 	var res proc.Result
 	ran := true
-	if keeps(v) {
-		res, ran, err = g.runConfig(ctx, c, in.Stdin)
+	if keeps(v) || g.onDisk(v, in) {
+		res, ran, err = g.runConfig(ctx, c, v, in)
 	} else {
 		res, err = proc.Run(ctx, c)
 	}
