@@ -74,7 +74,7 @@ func decodeResult(b []byte) (proc.Result, error) {
 // lengthFirst is the bytes a uvarint length at b's start says, copied, and what follows them.
 func lengthFirst(b []byte) (field, rest []byte, ok bool) {
 	size, n := binary.Uvarint(b)
-	if n <= 0 || size > maxKeptResult || size > uint64(len(b)-n) {
+	if n <= 0 || size > maxKeptResult || size > uint64(len(b[n:])) {
 		return nil, nil, false
 	}
 	return slices.Clone(b[n : n+int(size)]), b[n+int(size):], true

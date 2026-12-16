@@ -200,7 +200,7 @@ func New(path string, opts ...Option) (*Git, error) {
 			return nil, fmt.Errorf("the keep folder: %w", err)
 		}
 		// A Git has no Close: the store lets go of its folder once the Git is unreachable.
-		runtime.AddCleanup(g, func(s *keep.Store) { _ = s.Close() }, s)
+		runtime.AddCleanup(g, func(s *keep.Store) { _ = s.Close() }, s) //nolint:errcheck // a cleanup has no caller to tell: the folder is let go of with the Git, whether or not its handle closes clean
 		if keepsConfigs {
 			g.disk = s
 		}
