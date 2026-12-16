@@ -293,18 +293,20 @@ func TestNoReadIsKeptBelowTheTopOfAWorkTree(t *testing.T) {
 // TestParseIncludeSetReadsEachPathAsGitDoes: each include value is a path as git reads it: a
 // relative one after the folder of the file that names it, the repository's own origin after the
 // folder; `~/` from the home; `:(optional)` taken off; and `~user/`, `%(prefix)/`, an empty value,
-// an include from no file, or a `~/` with no home, refused.
+// an include from no file, or a `~/` with no home, refused. Its absolute paths start at volume,
+// which each system's test file sets: on Windows a path from the current drive's root is refused
+// (TestParseIncludeSetRefusesAPathFromTheDriveRoot).
 func TestParseIncludeSetReadsEachPathAsGitDoes(t *testing.T) {
 	t.Parallel()
-	root := filepath.Join(string(filepath.Separator), "r")
-	home := filepath.Join(string(filepath.Separator), "h")
+	root := volume + filepath.Join(string(filepath.Separator), "r")
+	home := volume + filepath.Join(string(filepath.Separator), "h")
 	entry := func(origin, key, val string) string { return origin + "\x00" + key + "\n" + val + "\x00" }
 	got, err := parseIncludeSet([]byte(
 		entry("file:.git/config", "include.path", "rel")+
-			entry("file:/etc/a", "includeif.onbranch:x.path", "/abs")+
-			entry("file:/etc/a", "include.path", "~/h1")+
-			entry("file:/etc/a", "include.path", ":(optional)opt")), root, home)
-	want := []string{"/abs", "/etc/opt", home + "/h1", root + string(filepath.Separator) + ".git/rel"}
+			entry("file:"+volume+"/etc/a", "includeif.onbranch:x.path", volume+"/abs")+
+			entry("file:"+volume+"/etc/a", "include.path", "~/h1")+
+			entry("file:"+volume+"/etc/a", "include.path", ":(optional)opt")), root, home)
+	want := []string{volume + "/abs", volume + "/etc/opt", home + "/h1", root + string(filepath.Separator) + ".git/rel"}
 	slices.Sort(want)
 	if err != nil || !slices.Equal(got, want) {
 		t.Errorf("parseIncludeSet: %q, %v; want %q", got, err, want)

@@ -15,6 +15,9 @@ import (
 // so reads are kept.
 const keptHere = true
 
+// volume starts the tests' absolute paths: none on Linux and macOS.
+const volume = ""
+
 // TestBaseSetOpensAPipeWithoutWaiting: a pipe at the git dir's commondir, where a file naming the
 // common dir would be, is opened with no wait for a writer and is no regular file, so baseSet
 // answers at once that it cannot say the read set, and nothing is kept.
