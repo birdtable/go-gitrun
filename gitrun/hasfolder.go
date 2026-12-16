@@ -8,21 +8,21 @@ import (
 )
 
 // HasFolder answers, for each of folders, whether rev's tree holds a folder at that path, read from
-// the tree's top whatever the root; a blob, a link, a submodule and no entry are false. A name
-// matches byte for byte, as git's tree does: on a checkout that folds case or Unicode form, a folder
-// under another spelling reads false, so a caller that refuses on any spelling asks for each. A
-// folder checkTreePath refuses is an ErrBadPath, and no folder an empty map, before anything runs.
+// the tree's top whatever the root; a blob, a link, a submodule and no entry are false. The calling
+// app gives the root, rev and folders, and configures nothing else; a partial clone is refused. A
+// name matches byte for byte, as git's tree does: on a checkout that folds case or Unicode form, a
+// folder under another spelling reads false, so a caller that refuses on any spelling asks for each.
+// A folder checkTreePath refuses is an ErrBadPath, and no folder an empty map, before anything runs.
 //
 // The answer is one run of cat-file --batch-check, with no listing of the tree: the folders reach
 // git on its stdin, never its argv, each as <rev>:<folder>/, whose last slash git resolves only to an
 // entry of a folder's mode, and which it never reads as a revision of another form. A first line,
 // <rev>^{tree}, tells a rev that names no tree, a *Missing, from a folder that is not there.
 //
-// A repository that names a promisor remote is a *NotReady, Promisor, and the folders are not read:
-// a partial clone may lack a folder's tree, and git answers it as it answers no folder. That
-// configuration is read once per root on a Git, on a git 2.44 or later, and an answer of none is
-// kept for the Git's last 64 roots, so a promisor remote named after that read goes unseen there;
-// Ready reads it on an older git, at every call.
+// A repository that names a promisor remote is a *NotReady, Promisor, and no folder is read: a
+// partial clone may lack a folder's tree, which git answers as no folder. On git 2.44 or later that
+// configuration is read once per root on a Git, an answer of none kept for its last 64 roots, so a
+// promisor remote named later goes unseen there; on an older git, Ready reads it at every call.
 func (g *Git) HasFolder(ctx context.Context, root, revision string, folders ...string) (map[string]bool, error) {
 	r, err := rev(revision)
 	if err != nil {
