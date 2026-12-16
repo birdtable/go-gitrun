@@ -340,7 +340,7 @@ func repoFormat(p string) (int, bool) {
 		return 0, false
 	}
 	text := strings.ToLower(string(b))
-	section, named, hex, version := "", 0, 40, "0"
+	vals, section := map[string][]string{}, ""
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "[") {
@@ -348,32 +348,32 @@ func repoFormat(p string) (int, bool) {
 			if end < 0 {
 				return 0, false
 			}
-			section = strings.TrimSpace(line[1:end])
-			line = strings.TrimSpace(line[end+1:])
+			section, line = strings.TrimSpace(line[1:end]), strings.TrimSpace(line[end+1:])
 		}
 		key, val, _ := strings.Cut(line, "=")
-		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
-		switch {
-		case section == "extensions" && key == "refstorage":
-			if val != "files" {
-				return 0, false
-			}
-			named++
-		case section == "extensions" && key == "objectformat":
-			if hex = map[string]int{"sha1": 40, "sha256": 64}[val]; hex == 0 {
-				return 0, false
-			}
-			named++
-		case section == "core" && key == "repositoryformatversion":
-			if val != "0" && val != "1" {
-				return 0, false
-			}
-			version = val
-		}
+		k := section + "." + strings.TrimSpace(key)
+		vals[k] = append(vals[k], strings.TrimSpace(val))
 	}
-	// Each refstorage and objectformat the text holds must be one read above: a quoted, continued
-	// or subsectioned spelling is not, and keeps nothing; nor does a hash format 0 does not take.
-	if strings.Count(text, "refstorage")+strings.Count(text, "objectformat") != named || hex != 40 && version != "1" {
+	return formatOf(text, vals)
+}
+
+// formatOf is repoFormat's answer from the config text and the values each section.key of it
+// holds. Each refstorage and objectformat the text holds must be one read as a key: a quoted,
+// continued or subsectioned spelling is not, and keeps nothing; nor does a hash format 0 does not
+// take.
+func formatOf(text string, vals map[string][]string) (int, bool) {
+	refs, objects := vals["extensions.refstorage"], vals["extensions.objectformat"]
+	ok := strings.Count(text, "refstorage") == len(refs) && strings.Count(text, "objectformat") == len(objects) &&
+		!slices.ContainsFunc(refs, func(v string) bool { return v != "files" })
+	hex, version := 40, "0"
+	for _, v := range vals["core.repositoryformatversion"] {
+		ok, version = ok && (v == "0" || v == "1"), v
+	}
+	for _, v := range objects {
+		hex = map[string]int{"sha1": 40, "sha256": 64}[v]
+		ok = ok && hex != 0
+	}
+	if !ok || hex != 40 && version != "1" {
 		return 0, false
 	}
 	return hex, true

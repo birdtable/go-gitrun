@@ -313,8 +313,8 @@ func isRepo(gitDir, common string) bool {
 	text, err := readSmall(filepath.Join(gitDir, "HEAD"))
 	target, symbolic := strings.CutPrefix(strings.TrimSuffix(text, "\n"), "ref:")
 	hex, _ := repoFormat(filepath.Join(common, "config"))
-	if err != nil || !(symbolic && strings.HasPrefix(strings.TrimLeft(target, " \t"), "refs/") ||
-		!symbolic && len(target) == hex && checkOID(target) == nil) {
+	named := symbolic && strings.HasPrefix(strings.TrimLeft(target, " \t"), "refs/")
+	if oid := !symbolic && len(target) == hex && checkOID(target) == nil; err != nil || !named && !oid {
 		return false
 	}
 	for _, name := range []string{"objects", "refs"} {

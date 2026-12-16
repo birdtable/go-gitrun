@@ -507,7 +507,7 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 		}
 		b, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			return fmt.Errorf("reading the store's %s: %w", path, err)
 		}
 		files++
 		for _, s := range secrets {
