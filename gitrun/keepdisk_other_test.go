@@ -532,15 +532,18 @@ func verifyCall(name string) keptCall {
 }
 
 // TestKeptNotHeadOfNoName: in a folder sub of a repository's work tree whose .git holds objects/,
-// refs/ and a HEAD that names nothing, empty as a crash leaves it or of no ref and no object name,
-// which git passes over to answer from the repository above, nothing is kept: a branch and a tag
-// moved in the repository above read again, in the process and across processes.
+// refs/ and a HEAD that names nothing, empty as a crash leaves it, of no ref and no object name, or
+// whose refs/ starts past the 255 bytes of it git reads, which git passes over to answer from the
+// repository above, nothing is kept: a branch and a tag moved in the repository above read again,
+// in the process and across processes.
 //
 // What it costs when this fails: after a crash in a nested repository, every process answers the
 // parent repository's refs and configuration as they were when the store was filled.
 func TestKeptNotHeadOfNoName(t *testing.T) {
 	t.Parallel()
-	for name, head := range map[string]string{"empty": "", "no name": "nothing\n"} {
+	for name, head := range map[string]string{
+		"empty": "", "no name": "nothing\n", "refs/ past 255 bytes": "ref:" + strings.Repeat(" ", 247) + "refs/heads/main\n",
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			repo, home := keptClone(t)
