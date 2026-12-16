@@ -517,16 +517,16 @@ func TestKeptShape(t *testing.T) {
 // on prints that never move.
 func TestRefsByFiles(t *testing.T) {
 	rows := map[string]bool{
-		"[core]\n\trepositoryformatversion = 0\n":                                 true,
-		"[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files\n": true,
-		"[extensions] refstorage = files\n":                                       true,
+		"[core]\n\trepositoryformatversion = 0\n":                                        true,
+		"[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files\n":    true,
+		"[extensions] refstorage = files\n":                                              true,
 		"[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = reftable\n": false,
-		"[extensions]\n\tREFSTORAGE = Reftable\n":                                 false,
-		"[extensions]\n\trefStorage = \"files\"\n":                                false,
-		"[extensions \"x\"]\n\trefStorage = files\n":                              false,
-		"[extensions]\n\trefStorage = fi\\\nles\n":                                false,
-		"[core]\n\trepositoryformatversion = 2\n":                                 false,
-		"[core\n":                                                                 false,
+		"[extensions]\n\tREFSTORAGE = Reftable\n":                                        false,
+		"[extensions]\n\trefStorage = \"files\"\n":                                       false,
+		"[extensions \"x\"]\n\trefStorage = files\n":                                     false,
+		"[extensions]\n\trefStorage = fi\\\nles\n":                                       false,
+		"[core]\n\trepositoryformatversion = 2\n":                                        false,
+		"[core\n": false,
 	}
 	dir := t.TempDir()
 	for text, want := range rows {

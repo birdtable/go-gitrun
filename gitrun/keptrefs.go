@@ -155,7 +155,9 @@ func keptFormat(f string) bool {
 	return true
 }
 
-func hexDigit(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+func hexDigit(c byte) bool {
+	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
 
 // keptAtom is whether a for-each-ref atom reads the ref and its objects alone: refname and symref,
 // bare or with lstrip= or rstrip= (never :short, which looks at every other ref), and objectname,
