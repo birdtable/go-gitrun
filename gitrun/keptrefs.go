@@ -1,0 +1,338 @@
+package gitrun
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// maxSymrefs is how many symbolic refs refFiles follows from a name, as git's own resolve does
+// (SYMREF_MAXDEPTH); one more is no keep.
+const maxSymrefs = 5
+
+// maxRepoConfig is the most of a common dir's config refsByFiles reads; a larger one keeps nothing.
+const maxRepoConfig = 1 << 20
+
+// keptShape is the refs a caller's read of rest names, and whether a Git made with KeepIn keeps it
+// across processes. Only these reads, of these words alone, are kept; any other word, a short name
+// git would look up six ways, a range of another form, a pathspec or a -c pair runs live:
+//   - for-each-ref with at most one --format whose atoms read refs and objects alone
+//     (keptFormat), and one or more full ref names (refs/...);
+//   - rev-list --count, with --left-right or not, of revisions each HEAD, a full ref name or an
+//     object name, alone, with ^ before it, or as A..B or A...B;
+//   - rev-parse --show-toplevel, --git-common-dir, --git-dir or --absolute-git-dir alone, and
+//     rev-parse --symbolic-full-name or --verify of one revision as above.
+//
+// v reads no stdin, no index, no bare git dir, and neither writes nor reaches a remote. The refs
+// are the names as given; refFiles finds the files each rests on.
+func keptShape(v Verb, rest []string) ([]string, bool) {
+	if v.Writes || v.Stdin || v.Index || v.Bare || v.Login || len(v.Transports) > 0 || v.NoHome || len(rest) == 0 {
+		return nil, false
+	}
+	args := rest[1:]
+	switch rest[0] {
+	case "for-each-ref":
+		return keptForEachRef(args)
+	case "rev-list":
+		return keptRevList(args)
+	case "rev-parse":
+		return keptRevParse(args)
+	}
+	return nil, false
+}
+
+func keptForEachRef(args []string) ([]string, bool) {
+	refs := []string{}
+	format := false
+	for _, a := range args {
+		if f, ok := strings.CutPrefix(a, "--format="); ok {
+			if format || !keptFormat(f) {
+				return nil, false
+			}
+			format = true
+			continue
+		}
+		if !strings.HasPrefix(a, "refs/") || !fullRef(a) {
+			return nil, false
+		}
+		refs = append(refs, a)
+	}
+	return refs, len(refs) > 0
+}
+
+func keptRevList(args []string) ([]string, bool) {
+	refs := []string{}
+	count, sides := false, false
+	for _, a := range args {
+		switch {
+		case a == "--count" && !count:
+			count = true
+		case a == "--left-right" && !sides:
+			sides = true
+		case strings.HasPrefix(a, "-"):
+			return nil, false
+		default:
+			names, ok := revisionNames(a)
+			if !ok {
+				return nil, false
+			}
+			refs = append(refs, names...)
+		}
+	}
+	return refs, count && len(args) > 1
+}
+
+func keptRevParse(args []string) ([]string, bool) {
+	switch {
+	case len(args) == 1 && slices.Contains([]string{"--show-toplevel", "--git-common-dir", "--git-dir", "--absolute-git-dir"}, args[0]):
+		return []string{}, true
+	case len(args) == 2 && (args[0] == "--symbolic-full-name" || args[0] == "--verify") && keptName(args[1]):
+		return []string{args[1]}, true
+	}
+	return nil, false
+}
+
+// keptFolders is HasFolder's in, kept across processes where r is HEAD or a full ref name: the tree
+// and folders a commit holds never change, so what cat-file answers rests on the ref alone. A
+// short name, which git looks up six ways, and an object name, which may be fetched later, run
+// live.
+func keptFolders(r Value, in Input) Input {
+	if fullRef(r.text) {
+		in.kept, in.refs = true, []string{r.text}
+	}
+	return in
+}
+
+// revisionNames is the names a rev-list revision holds: one name, ^ and a name, or two names
+// around .. or ...; false for any other form.
+func revisionNames(a string) ([]string, bool) {
+	if name, ok := strings.CutPrefix(a, "^"); ok {
+		return []string{name}, keptName(name)
+	}
+	for _, sep := range []string{"...", ".."} {
+		if l, r, ok := strings.Cut(a, sep); ok {
+			return []string{l, r}, keptName(l) && keptName(r)
+		}
+	}
+	return []string{a}, keptName(a)
+}
+
+// keptName is a revision a kept read may name: HEAD, a full ref name, or an object name. A
+// rev-list of an object not there fails, and keeps nothing; HasFolder takes no object name
+// (keptFolders), since cat-file answers "missing" for one with exit 0, and an object fetched later
+// moves no file of the set.
+func keptName(s string) bool { return fullRef(s) || checkOID(s) == nil }
+
+// fullRef is HEAD or a name under refs/ that Rev takes.
+func fullRef(s string) bool {
+	return checkRev(s) == nil && (s == "HEAD" || strings.HasPrefix(s, "refs/") && s != "refs/")
+}
+
+// keptFormat is whether a for-each-ref format reads refs and objects alone: literal text, %% and
+// %xx, and atoms of keptAtom.
+func keptFormat(f string) bool {
+	for i := 0; i < len(f); {
+		switch {
+		case f[i] != '%':
+			i++
+		case strings.HasPrefix(f[i:], "%%"):
+			i += 2
+		case i+2 < len(f) && isHex(f[i+1]) && isHex(f[i+2]):
+			i += 3
+		case strings.HasPrefix(f[i:], "%("):
+			end := strings.IndexByte(f[i:], ')')
+			if end < 0 || !keptAtom(f[i+2:i+end]) {
+				return false
+			}
+			i += end + 1
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+// keptAtom is whether a for-each-ref atom reads the ref and its objects alone: refname and symref,
+// bare or with lstrip= or rstrip= (never :short, which looks at every other ref), and objectname,
+// objecttype, objectsize, tree, parent and numparent, bare, and * before objectname or objecttype.
+// Any other, worktreepath, upstream, push, HEAD, ahead-behind and if among them, runs live.
+func keptAtom(atom string) bool {
+	name, mod, hasMod := strings.Cut(atom, ":")
+	if deref, ok := strings.CutPrefix(name, "*"); ok {
+		return !hasMod && (deref == "objectname" || deref == "objecttype")
+	}
+	switch name {
+	case "refname", "symref":
+		if !hasMod {
+			return true
+		}
+		key, n, ok := strings.Cut(mod, "=")
+		_, err := strconv.Atoi(n)
+		return ok && err == nil && (key == "lstrip" || key == "rstrip")
+	case "objectname", "objecttype", "objectsize", "tree", "parent", "numparent":
+		return !hasMod
+	}
+	return false
+}
+
+// perWorktree is whether a ref lives in a worktree's git dir rather than the common dir: HEAD and
+// the names under refs/worktree/, refs/bisect/ and refs/rewritten/, as git's files backend keeps
+// them.
+func perWorktree(name string) bool {
+	return name == "HEAD" || strings.HasPrefix(name, "refs/worktree/") ||
+		strings.HasPrefix(name, "refs/bisect/") || strings.HasPrefix(name, "refs/rewritten/")
+}
+
+// refSet is every file a kept read of refs in the repository of gitDir and common rests on, and
+// whether gitrun can say it: the common dir's packed-refs, shallow, objects/info/alternates and
+// config, and reftable, each there or not, and each name's files (refFiles). Not known: a reftable
+// folder, a config that names another ref storage or a format version gitrun does not know
+// (refsByFiles), or a name refFiles cannot follow.
+func refSet(gitDir, common string, refs []string) ([]string, bool) {
+	set := []string{
+		filepath.Join(common, "packed-refs"), filepath.Join(common, "shallow"),
+		filepath.Join(common, "objects", "info", "alternates"), filepath.Join(common, "config"),
+		filepath.Join(common, "reftable"),
+	}
+	if _, err := os.Lstat(filepath.Join(common, "reftable")); !errors.Is(err, os.ErrNotExist) {
+		return nil, false
+	}
+	if !refsByFiles(filepath.Join(common, "config")) {
+		return nil, false
+	}
+	for _, name := range refs {
+		files, ok := refFiles(gitDir, common, name)
+		if !ok {
+			return nil, false
+		}
+		set = append(set, files...)
+	}
+	slices.Sort(set)
+	return slices.Compact(set), true
+}
+
+// maxRefFiles is the most files and folders refFiles takes for one read; a read of more runs
+// live.
+const maxRefFiles = 4096
+
+// refFiles is the loose files a name rests on: its own, in the git dir for a per-worktree name
+// and the common dir for the rest, there or not; for a folder, as a for-each-ref prefix names,
+// every folder and file under it, so a ref made, moved or removed there moves a folder's or a
+// file's print; and for each file, the file of each symbolic ref it leads to, up to maxSymrefs. An
+// object name rests on none. A link, a file of another kind, a file that holds neither an object
+// name nor "ref: " and a full name, or more than maxRefFiles in all, is no keep. A name not there
+// as a file is read from packed-refs, which refSet holds.
+func refFiles(gitDir, common, name string) ([]string, bool) {
+	r := refWalk{gitDir: gitDir, common: common}
+	if !r.name(name, 0) {
+		return nil, false
+	}
+	return r.files, true
+}
+
+// refWalk is refFiles' walk: the files found so far, in the repository of gitDir and common.
+type refWalk struct {
+	gitDir, common string
+	files          []string
+}
+
+// name takes the files name rests on, depth symbolic refs from the name a read gave.
+func (r *refWalk) name(name string, depth int) bool {
+	if checkOID(name) == nil {
+		return true
+	}
+	if depth > maxSymrefs || !fullRef(name) {
+		return false
+	}
+	base := r.common
+	if perWorktree(name) {
+		base = r.gitDir
+	}
+	return r.path(filepath.Join(base, filepath.FromSlash(name)), depth)
+}
+
+// path takes p, a ref's file or a folder of refs, and what it holds.
+func (r *refWalk) path(p string, depth int) bool {
+	if len(r.files) >= maxRefFiles {
+		return false
+	}
+	r.files = append(r.files, p)
+	fi, err := os.Lstat(p)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return true
+	case err != nil:
+		return false
+	case fi.IsDir():
+		names, err := os.ReadDir(p)
+		if err != nil {
+			return false
+		}
+		for _, e := range names {
+			if !r.path(filepath.Join(p, e.Name()), depth) {
+				return false
+			}
+		}
+		return true
+	case !fi.Mode().IsRegular():
+		return false
+	}
+	text, err := readSmall(p)
+	if err != nil {
+		return false
+	}
+	text = strings.TrimSuffix(text, "\n")
+	if target, symbolic := strings.CutPrefix(text, "ref: "); symbolic {
+		return r.name(target, depth+1)
+	}
+	return checkOID(text) == nil
+}
+
+// refsByFiles is whether the repository config at p, as git reads it for the repository's format
+// (with no include followed), keeps refs as files: a core.repositoryformatversion of 0 or 1, or
+// none, and an extensions.refStorage of "files", or none. A config not there is format 0. One that
+// cannot be read, is past maxRepoConfig, or names refStorage in a form this reading does not take
+// keeps nothing: a ref storage gitrun does not follow is never a kept answer.
+func refsByFiles(p string) bool {
+	b, err := os.ReadFile(p) //nolint:gosec // G304: the common dir's config, which baseSet found and holds in the set
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return true
+	case err != nil, len(b) > maxRepoConfig:
+		return false
+	}
+	text := strings.ToLower(string(b))
+	section, named := "", 0
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			end := strings.IndexByte(line, ']')
+			if end < 0 {
+				return false
+			}
+			section = strings.TrimSpace(line[1:end])
+			line = strings.TrimSpace(line[end+1:])
+		}
+		key, val, _ := strings.Cut(line, "=")
+		key, val = strings.TrimSpace(key), strings.TrimSpace(val)
+		switch {
+		case section == "extensions" && key == "refstorage":
+			if val != "files" {
+				return false
+			}
+			named++
+		case section == "core" && key == "repositoryformatversion":
+			if val != "0" && val != "1" {
+				return false
+			}
+		}
+	}
+	// Each refstorage the text holds must be one read above as "files": a quoted, continued or
+	// subsectioned spelling is not, and keeps nothing.
+	return strings.Count(text, "refstorage") == named
+}

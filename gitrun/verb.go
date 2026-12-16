@@ -224,6 +224,10 @@ type Input struct {
 	who Identity
 	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
 	out io.Writer
+	// kept is whether a Git made with KeepIn keeps this run across processes as a read of refs
+	// (keptShape, or HasFolder's own), and refs is the names it reads, whose files refSet finds.
+	kept bool
+	refs []string
 }
 
 // subcommands is the git commands a Verb may run.

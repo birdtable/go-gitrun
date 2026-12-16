@@ -56,6 +56,8 @@ type Git struct {
 	// configs is the configuration reads kept on their files' prints (runConfig). It locks
 	// itself.
 	configs *configs
+	// disk is where KeepIn's Git keeps reads across processes, nil without one (onDisk).
+	disk store
 }
 
 // Option sets a Git up. New refuses one whose value is out of its range.
@@ -74,6 +76,9 @@ type options struct {
 	// testWalked is a test's change to the folder between TreeOf's walk and its reads: only a
 	// _test.go file of this package sets it, and New reads it only under testing.Testing().
 	testWalked func(folder string)
+	// testStore is a test's store, in place of KeepIn's folder: only a _test.go file of this
+	// package sets it, and New reads it only under testing.Testing().
+	testStore store
 }
 
 // WithCheck has f called before every run with the path New was given, and the path f answers is
@@ -162,6 +167,9 @@ func New(path string, opts ...Option) (*Git, error) {
 	}
 	if testing.Testing() {
 		g.walked = o.testWalked
+		if o.testStore != nil && keepsConfigs {
+			g.disk = o.testStore
+		}
 	}
 	if o.homeSet {
 		if err := checkPath(o.home); err != nil {
