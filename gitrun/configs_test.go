@@ -46,9 +46,23 @@ func status(t *testing.T, g *Git, r *runs, root string) ([]string, error) {
 	return since(r, n), err
 }
 
+// TestNothingIsKeptOnWindows: keepsConfigs is false on Windows, whose stat gives no change time, and
+// true elsewhere. keptHere, the tests' own answer, is set by each system's test file
+// (configs_windows_test.go, configs_other_test.go), so the tests below take their want from the
+// system, not from the constant they test.
+//
+// What it costs when this fails: on Windows, a configuration rewritten at its size with its
+// modification time set back leaves a kept hook or filter read standing over it.
+func TestNothingIsKeptOnWindows(t *testing.T) {
+	t.Parallel()
+	if keepsConfigs != keptHere {
+		t.Errorf("keepsConfigs is %v, want %v: reads are kept only where a stat gives a change time", keepsConfigs, keptHere)
+	}
+}
+
 // TestASecondStatusStartsOnlyStatus: a second Status of a work tree whose configuration files
 // have not changed starts git status and nothing else; the first starts the reads. On Windows,
-// which keeps nothing (keepsConfigs), the second starts what the first did but the version read.
+// which keeps nothing, the second starts what the first did but the version read.
 //
 // What it costs when this fails: every Status starts six processes, as skein measured.
 func TestASecondStatusStartsOnlyStatus(t *testing.T) {
@@ -64,7 +78,7 @@ func TestASecondStatusStartsOnlyStatus(t *testing.T) {
 		t.Fatalf("the second Status: %v", err)
 	}
 	want := []string{"status"}
-	if !keepsConfigs {
+	if !keptHere {
 		want = slices.DeleteFunc(slices.Clone(first), func(v string) bool { return v == "version" })
 	}
 	if !slices.Equal(second, want) {
@@ -104,7 +118,7 @@ func TestASecondLoginFetchStartsOnlyTheFetch(t *testing.T) {
 		got[i] = since(r, n)
 	}
 	want := []string{"fetch"}
-	if !keepsConfigs {
+	if !keptHere {
 		want = slices.DeleteFunc(slices.Clone(got[0]), func(v string) bool { return v == "version" })
 	}
 	if !slices.Equal(got[1], want) {
@@ -191,7 +205,7 @@ func TestAnEditToAFileOfTheReadSetIsReadAgain(t *testing.T) {
 					t.Fatalf("Status %d: %v", i+1, err)
 				}
 			}
-			if keepsConfigs {
+			if keptHere {
 				want := []string{"status"}
 				if c.included {
 					want = []string{"version", "status"}

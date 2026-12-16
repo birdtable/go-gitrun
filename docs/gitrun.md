@@ -444,7 +444,9 @@ kept:
 A Git keeps at most 256 reads and 256 sets, the oldest dropped first. Ownership is not in a print:
 a repository whose owner changes keeps its reads, and the verb that runs makes git's own
 safe.directory check. A file system whose server's clock runs ahead of the host by more than
-Settle, as an NFS or SMB server's may, can settle a file changed just before the read.
+Settle, as an NFS or SMB server's may, can settle a file changed just before the read. A FAT or
+exFAT file system on Linux keeps no change time of its own and reports the modification
+time, so a writer that sets that time back leaves the print standing, as on Windows.
 
 A second Status of an unchanged work tree starts status alone, where it started six processes;
 a second fetch with Login starts the fetch alone, where it started three. Where the configuration
@@ -1250,6 +1252,7 @@ its error.
 | Find skips a git nobody may run (ErrProgram), and answers a link as found, never its target | TestFindSkipsAGitNobodyMayRunAndAnswersALinkAsFound | find answers trust.Path's link-free path | `find: ".../003/git", <nil>; want ".../004/bin/git" and no error` |
 | On Windows, Find reads Git\cmd\git.exe under %ProgramFiles%, names the variable unset when it is empty, and refuses a relative value (ErrProgram) | TestFindReadsGitUnderProgramFilesAndSkipsItUnset | places answers none | `find: "", gitrun: found no git to start: PATH: "...\\002\\git.exe": file does not exist; want "...\\003\\Git\\cmd\\git.exe" and no error` |
 | On Windows, Find takes no git.cmd from PATH | TestFindTakesNoGitCmdOnPath | onPath tries git.cmd after git.exe | `find with git.cmd alone on PATH: "...\\001\\git.cmd", <nil>; want an error and no path` |
+| Reads are kept only where a stat gives a change time: keepsConfigs is false on Windows and true elsewhere, and the tests take their want from each system's test file (keptHere), not from the constant | TestNothingIsKeptOnWindows | configs_other.go sets keepsConfigs false | `keepsConfigs is false, want true: reads are kept only where a stat gives a change time` |
 | A second Status of a work tree whose files have not changed starts status alone; the first starts the configuration reads; on Windows the second starts what the first did, but the version read | TestASecondStatusStartsOnlyStatus | keeps answers false | `the second Status started ["config-programs" "work-top" "top-level" "git-dir" "config-hooks" "status"], want ["status"] (the first started [...])` |
 | A second Login fetch from a repository whose files have not changed starts the fetch alone; on Windows it starts what the first did | TestASecondLoginFetchStartsOnlyTheFetch | keeps answers false | `the second fetch started ["config-helpers" "config-hooks" "fetch"], want ["fetch"] (the first started [...])` |
 | Once Status's reads are kept, an edit to the repository's config, its config.worktree, WithHome's .gitconfig, an include's file, one made after the read, one named by `~/` from the home, or an includeIf's file whose condition does not hold, has the next Status read the configuration again and answer what it now says: a clean filter of the repository's own is a `*NotReady`, FilterConfig | TestAnEditToAFileOfTheReadSetIsReadAgain | runConfig takes a kept read without its print's Moved; readSet leaves out the include files; baseSet leaves out the home's files; baseSet leaves out config.worktree | `Status after the edit started ["status"], want the configuration read again`; `Status after the edit added a filter to the repository's configuration: <nil>, want a *NotReady, FilterConfig` |

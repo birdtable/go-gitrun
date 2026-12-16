@@ -11,6 +11,10 @@ import (
 	"github.com/birdtable/go-proc/proc"
 )
 
+// keptHere is the tests' own answer to keepsConfigs: Linux's and macOS's stat give a change time,
+// so reads are kept.
+const keptHere = true
+
 // TestBaseSetOpensAPipeWithoutWaiting: a pipe at the git dir's commondir, where a file naming the
 // common dir would be, is opened with no wait for a writer and is no regular file, so baseSet
 // answers at once that it cannot say the read set, and nothing is kept.
