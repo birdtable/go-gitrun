@@ -27,7 +27,8 @@ const maxRepoConfig = 1 << 20
 //     rev-parse --symbolic-full-name or --verify of one revision as above.
 //
 // v reads no stdin, no index, no bare git dir, and neither writes nor reaches a remote. The refs
-// are the names as given; refFiles finds the files each rests on.
+// are for-each-ref's names as given, and each name every other read looks up as (lookedUp);
+// refFiles finds the files each rests on.
 func keptShape(v Verb, rest []string) ([]string, bool) {
 	if v.Writes || v.Stdin || v.Index || v.Bare || v.Login || len(v.Transports) > 0 || v.NoHome || len(rest) == 0 {
 		return nil, false
@@ -79,7 +80,7 @@ func keptRevList(args []string) ([]string, bool) {
 			if !ok {
 				return nil, false
 			}
-			refs = append(refs, names...)
+			refs = append(refs, lookedUp(names)...)
 		}
 	}
 	return refs, count && len(args) > 1
@@ -90,7 +91,7 @@ func keptRevParse(args []string) ([]string, bool) {
 	case len(args) == 1 && slices.Contains([]string{"--show-toplevel", "--git-common-dir", "--git-dir", "--absolute-git-dir"}, args[0]):
 		return []string{}, true
 	case len(args) == 2 && (args[0] == "--symbolic-full-name" || args[0] == "--verify") && keptName(args[1]):
-		return []string{args[1]}, true
+		return lookedUp(args[1:]), true
 	}
 	return nil, false
 }
@@ -101,9 +102,25 @@ func keptRevParse(args []string) ([]string, bool) {
 // live.
 func keptFolders(r Value, in Input) Input {
 	if fullRef(r.text) {
-		in.kept, in.refs = true, []string{r.text}
+		in.kept, in.refs = true, lookedUp([]string{r.text})
 	}
 	return in
+}
+
+// lookedUp is the names git looks each revision of names up as (gitrevisions): the name, and the
+// name under refs/, refs/tags/, refs/heads/, refs/remotes/, and refs/remotes/ with /HEAD after.
+// git finds refs/heads/x as refs/tags/refs/heads/x too, where there is no x, and warns of the
+// name on stderr where there are both, so a read rests on all six. An object name is itself alone.
+func lookedUp(names []string) []string {
+	var refs []string
+	for _, n := range names {
+		if checkOID(n) == nil {
+			refs = append(refs, n)
+			continue
+		}
+		refs = append(refs, n, "refs/"+n, "refs/tags/"+n, "refs/heads/"+n, "refs/remotes/"+n, "refs/remotes/"+n+"/HEAD")
+	}
+	return refs
 }
 
 // revisionNames is the names a rev-list revision holds: one name, ^ and a name, or two names
@@ -228,7 +245,8 @@ const maxRefFiles = 4096
 // file's print; and for each file, the file of each symbolic ref it leads to, up to maxSymrefs. An
 // object name rests on none. A link, a file of another kind, a file that holds neither an object
 // name nor "ref: " and a full name, or more than maxRefFiles in all, is no keep. A name not there
-// as a file is read from packed-refs, which refSet holds.
+// as a file is read from packed-refs, which refSet holds; the other names git looks a revision up
+// as are names of their own, each with its files (lookedUp).
 func refFiles(gitDir, common, name string) ([]string, bool) {
 	r := refWalk{gitDir: gitDir, common: common}
 	if !r.name(name, 0) {

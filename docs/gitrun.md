@@ -484,7 +484,9 @@ its read set and the files its refs rest on: the common dir's packed-refs, shall
 objects/info/alternates and config, its reftable there or not, and each name's loose file, in the
 git dir for HEAD and refs/worktree, refs/bisect and refs/rewritten (each folder itself, as a
 prefix names it, and every name under it) and the common dir for the rest, there or not; for a prefix, every folder and file under it; and the file of each symbolic ref one
-leads to, up to five. These are found again after the run, and the read is kept only where they
+leads to, up to five. A revision of rev-list or rev-parse, and HasFolder's, names all six refs git
+looks a full name up as: itself, and it under refs/, refs/tags/, refs/heads/, refs/remotes/, and
+refs/remotes/ with /HEAD after, so a tag refs/tags/refs/heads/x moves a read of refs/heads/x. These are found again after the run, and the read is kept only where they
 are the same. Nothing of a caller's is kept:
 
 - in a repository whose config names an extensions.refStorage other than files, or a
@@ -1318,6 +1320,7 @@ its error.
 | An entry of the keep store put again as bytes gitrun never puts is a miss with no error | TestKeptJunkIsAMiss | decodeResult's error ignored | `refs answered "" over a junk store; want "refs/heads/master 72780e29... \n"` |
 | Two Gits made with KeepIn of one folder, at once, each answer what git does | TestKeptConcurrentWriters | every run kept under one key | `HasFolder: git config failed: git config printed what it does not print: no NUL ends it` |
 | Only the read shapes above are kept | TestKeptShape | keptAtom takes :short | `keptShape(["for-each-ref" "--format=%(refname:short)" "refs/heads"]) = ["refs/heads"], true; want []` |
+| A read of a full name rests on every name git looks it up as: a rev-parse --verify of refs/heads/x that git answers from refs/tags/refs/heads/x, and a HasFolder of refs/heads/y answered missing, read again once that tag moves or is made, in the same Git and in a new one | TestKeptByEveryLookup | lookedUp answers the names alone | `a new Git answered rev-parse --verify refs/heads/x without starting git after the change` |
 | A caller's Verb named as one of gitrun's own reads is kept by no name: its rev-parse of a branch reads again once the branch moves, in the same Git and in a new one | TestKeptNotByName | keeps and onDisk take a verb by its name | `a new Git answered a caller's git-dir without starting git after the change` |
 | A reftable repository, an unknown format and an odd refStorage spelling keep nothing | TestRefsByFiles | the refstorage count check dropped | `refsByFiles("[extensions \"x\"]\n\trefStorage = files\n") = true; want false` |
 | A per-worktree ref, or refs/bisect, refs/worktree or refs/rewritten as a prefix, is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |

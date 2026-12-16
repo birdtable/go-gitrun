@@ -392,6 +392,40 @@ func TestKeptNotEmptyDotGit(t *testing.T) {
 	againAfter(t, home, sub, keptCalls(), func() { hostGit(t, repo, "update-ref", "HEAD", "HEAD~1") })
 }
 
+// TestKeptByEveryLookup: a kept read of a full name rests on every name git looks it up as, as
+// gitrevisions' rules try each for any name: with no refs/heads/x, a rev-parse --verify of it that
+// git answers from refs/tags/refs/heads/x, and a HasFolder of refs/heads/y that git answers as
+// missing, each read again once that other ref moves or is made.
+//
+// What it costs when this fails: a tag named like a branch moves, and every process answers the
+// object it named before.
+func TestKeptByEveryLookup(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	hostGit(t, repo, "update-ref", "refs/tags/refs/heads/x", "HEAD~1")
+	settle(t)
+	verify := Verb{Name: "verify", Args: words("rev-parse", "--verify", "refs/heads/x"), Max: maxStdout, Objects: true}
+	calls := []keptCall{
+		{"rev-parse --verify refs/heads/x", func(t *testing.T, g *Git, repo string) string {
+			t.Helper()
+			out, err := g.Run(t.Context(), repo, verify, Input{})
+			if err != nil {
+				t.Fatalf("rev-parse --verify refs/heads/x: %v", err)
+			}
+			return string(out)
+		}},
+		{"HasFolder of refs/heads/y", func(t *testing.T, g *Git, repo string) string {
+			t.Helper()
+			got, err := g.HasFolder(t.Context(), repo, "refs/heads/y", "d")
+			return fmt.Sprint(got, err)
+		}},
+	}
+	againAfter(t, home, repo, calls, func() {
+		hostGit(t, repo, "update-ref", "refs/tags/refs/heads/x", "HEAD")
+		hostGit(t, repo, "update-ref", "refs/tags/refs/heads/y", "HEAD")
+	})
+}
+
 // TestKeptNotByName: a caller's Verb that takes the name of one of gitrun's own kept reads is kept
 // only in keptShape's forms, never by the name: a rev-parse of a branch named "git-dir" reads again
 // once the branch moves, in the process and across processes.
