@@ -25,7 +25,7 @@ permissions:
 jobs:
   ci:
     if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
-    uses: birdtable/ci/.github/workflows/go-lib.yml@4fd87015dc8c24fac38f2cf29ba79f15dc496982 # main
+    uses: birdtable/ci/.github/workflows/go-lib.yml@112f58ab1b2b6891e0b871586e1e15520efa89bf # main
     with:
       modules: '[".", "tools/gate"]'
       lint-modules: '[".", "tools/gate"]'
@@ -37,10 +37,11 @@ jobs:
       fetch-depth: 0
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       vuln-goos: '["darwin", "linux", "windows"]'
-      checks-os: '["ubuntu-latest", "windows-latest"]'
+      # macos-latest measures ci-checks on macOS for release-tier, then leaves: the test job stays the run's one macOS job.
+      checks-os: '["ubuntu-latest", "windows-latest", "macos-latest"]'
       # Linux, macOS and Windows files each read by the lint, as the repository's own ci-lint-goos did.
       lint-goos: '["darwin", "linux", "windows"]'
-      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}]'
+      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest", "macos-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}]'
       proof-from-label: true
   verdict:
     if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
@@ -49,7 +50,7 @@ jobs:
     timeout-minutes: 5
     steps:
       # A commit of birdtable/ci's main, which Dependabot moves on.
-      - uses: birdtable/ci/actions/verdict@4fd87015dc8c24fac38f2cf29ba79f15dc496982 # main
+      - uses: birdtable/ci/actions/verdict@112f58ab1b2b6891e0b871586e1e15520efa89bf # main
         with:
           needs: ${{ toJSON(needs) }}
           proof: true

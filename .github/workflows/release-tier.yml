@@ -26,7 +26,7 @@ permissions:
   actions: read
 jobs:
   proof:
-    uses: birdtable/ci/.github/workflows/go-release-proof.yml@4fd87015dc8c24fac38f2cf29ba79f15dc496982 # main
+    uses: birdtable/ci/.github/workflows/go-release-proof.yml@112f58ab1b2b6891e0b871586e1e15520efa89bf # main
     with:
       tag-sha: ${{ inputs.sha }}
       workflow-paths: '[".github/workflows/test.yml"]'
@@ -34,5 +34,5 @@ jobs:
       modules: '[".", "tools/gate"]'
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       api: 'true'
-      extra-checks: '[{"task":"ci-checks-tag"}, {"task":"vuln"}, {"task":"ci-checks-cross", "systems":["windows-latest"]}, {"task":"ci-checks-rest-tag", "systems":["windows-latest"]}]'
+      extra-checks: '[{"task":"ci-checks-tag", "systems":["ubuntu-latest", "macos-latest"], "timeout":30}, {"task":"vuln"}, {"task":"ci-checks-cross", "systems":["windows-latest"]}, {"task":"ci-checks-rest-tag", "systems":["windows-latest"]}]'
       proof-sources: 'batch,push,nightly,merge_group,label'
