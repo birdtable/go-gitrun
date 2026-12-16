@@ -44,6 +44,17 @@ func (g *Git) diskKey(on bool, path, kind, key string) (k string) {
 	return k
 }
 
+// diskForm is the run of v kept as res that is put on disk, and false for none: res itself, but
+// for a told read, which puts programsForm's rows of its stdout, and only from a run with nothing
+// on stderr.
+func diskForm(v Verb, res proc.Result) (proc.Result, bool) {
+	if !v.told {
+		return res, true
+	}
+	form, ok := programsForm(res.Stdout)
+	return proc.Result{Code: res.Code, Stdout: form}, ok && len(res.Stderr) == 0
+}
+
 // encodeResult is what a kept run is put on disk as: its exit code, its stdout and its stderr,
 // each length-first.
 func encodeResult(res proc.Result) []byte {

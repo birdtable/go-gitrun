@@ -461,10 +461,15 @@ A Git made with KeepIn(folder) also keeps reads in a go-files keep store in that
 new process, as each `skein status` is, starts no git for a read another process made while no file
 of its print has moved. The store is go-files': it owns the folder's trust (the owner, the mode,
 links, a second name, a torn write) and answers an entry only while the print it was put with has
-not moved. gitrun keeps there:
+not moved. The folder holds kept git answers, ref names and program paths from the configuration:
+keep it per account, and never share it, cache it in CI or upload it. gitrun keeps there:
 
 - the configuration and work-tree reads config-programs, work-top, top-level, git-dir and
-  config-promisor, and their read sets, on the prints above;
+  config-promisor, and their read sets, on the prints above. config-programs is kept as Programs
+  answers it: the key table's rows alone, with no header or credential value and no address's user
+  or password, in a key or a value, and each core.ignoreCase as true or false. No value of another
+  key reaches the store, and a listing with a local or worktree include key, or a fetch.bundleURI,
+  is not kept there;
 - a caller's read of refs, of these words alone, with no -c pair, no Input value and no
   environment of its own, on a Verb that neither writes nor reads stdin, an index or a bare git
   dir, and reaches no remote:
@@ -1328,4 +1333,6 @@ its error.
 | for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |
 | A store filled through a launcher whose git read one version answers a new Git that reads the same, and nothing to one that reads another: each read starts again | TestKeptByVersion | diskKey without the version | `refs answered from a store git 2.98.0 filled, through git 2.99.0` |
 | decodeResult and decodePaths take what was put and nothing else | TestKeptDecode | decodeResult takes trailing bytes | `decodeResult("\x02\x03out\x00\x00") took it` |
+| A store filled by every kept read (Ready, for-each-ref, rev-list --count, rev-parse, HasFolder, Programs, and a write-tree's filter read) holds no byte of an http.extraHeader token, a URL's password, in a remote's url or a url.<base>.insteadOf key, or a credential helper's argument, from the account's or the repository's configuration; a new Git answers Programs from it as the first did | TestKeptHoldsNoConfigValue | diskForm puts every run as it ran | `the store's d716d912... holds the planted G-HDR-7f3a` (and each of the other six) |
+| config-programs's disk form holds no value of a key off the table, no header or credential value and no address's user or password; it reads as the listing does to parsePrograms, ignoresCase and includeKey; a listing whose one local row is off the table reads as a repository's; a local include or a fetch.bundleURI is not put | TestProgramsFormTellsOnlyTheTable | programsForm puts a row as git printed it; includeKey's check dropped; the local mark dropped | `every kind of value: the form holds S-HDR`; `a local include: programsForm put true, want false`; `a local row off the table alone: programsForm put false, want true` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |

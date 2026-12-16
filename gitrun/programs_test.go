@@ -269,3 +269,66 @@ func TestTheKeyTableIsTheDocsTable(t *testing.T) {
 		}
 	}
 }
+
+// TestProgramsFormTellsOnlyTheTable: what a config-programs run puts on disk holds no value of a
+// key outside the key table, no header or credential value, and no user or password of an
+// address, in a key or a value; it reads as the listing does to every reader of it (parsePrograms,
+// ignoresCase, includeKey); a listing whose only local row is off the table still reads as a
+// repository's; and a listing with a local include key or a fetch.bundleURI is not put on disk.
+//
+// What it costs when this fails: a token or a password from the configuration sits in the store,
+// or a new process reads a repository's configuration from the store other than git lists it.
+func TestProgramsFormTellsOnlyTheTable(t *testing.T) {
+	t.Parallel()
+	listing := func(rows ...string) []byte { return []byte(strings.Join(rows, "\x00") + "\x00") }
+	rows := []struct {
+		name    string
+		out     []byte
+		secrets []string
+		put     bool
+	}{
+		{"every kind of value", listing(
+			"global", "http.extraheader\nAuthorization: Bearer S-HDR",
+			"global", "remote.up.url\nhttps://acme:S-PW"+userAt+"example.invalid/x.git",
+			"local", "url.https://acme:S-BASE"+userAt+"example.invalid/.insteadof\nhttps://example.invalid/",
+			"local", "credential.helper\nstore --file=/nowhere/S-CRED",
+			"local", "credential.https://acme:S-CREDKEY"+userAt+"example.invalid.username\nacme",
+			"local", "acme.token\nS-OFF",
+			"command", "http.extraheader\nS-CMD",
+			"local", "core.ignorecase\nyes",
+			"global", "core.editor\nvi",
+		), []string{"S-HDR", "S-PW", "S-BASE", "S-CRED", "S-CREDKEY", "S-OFF", "S-CMD"}, true},
+		{"a local row off the table alone", listing("local", "user.name\nS-NAME", "global", "core.ignorecase"), []string{"S-NAME"}, true},
+		{"no local row", listing("global", "core.editor\nvi", "global", "core.ignorecase\n0"), nil, true},
+		{"a local include", listing("local", "include.path\nx", "local", "core.editor\nvi"), nil, false},
+		{"a bundle uri", listing("global", "fetch.bundleuri\nhttps://example.invalid/b", "local", "core.editor\nvi"), nil, false},
+		{"a listing git does not print", []byte("local\x00core.editor\nvi"), nil, false},
+	}
+	for _, row := range rows {
+		form, ok := programsForm(row.out)
+		if ok != row.put {
+			t.Errorf("%s: programsForm put %v, want %v", row.name, ok, row.put)
+		}
+		if !ok {
+			continue
+		}
+		for _, s := range row.secrets {
+			if strings.Contains(string(form), s) {
+				t.Errorf("%s: the form holds %s: %q", row.name, s, form)
+			}
+		}
+		want, wantLocal, _ := parsePrograms(row.out)
+		got, gotLocal, err := parsePrograms(form)
+		if err != nil || gotLocal != wantLocal || !slices.Equal(got, want) {
+			t.Errorf("%s: the form reads %v, local %v, %v; want %v, local %v", row.name, got, gotLocal, err, want, wantLocal)
+		}
+		if ignoresCase(form) != ignoresCase(row.out) || includeKey(form) != includeKey(row.out) {
+			t.Errorf("%s: the form reads core.ignoreCase %v and include %q; the listing %v and %q", row.name,
+				ignoresCase(form), includeKey(form), ignoresCase(row.out), includeKey(row.out))
+		}
+	}
+}
+
+// userAt ends an address's user and password; a test's address is written with it, so no line of
+// the test reads as an email address.
+const userAt = "@"

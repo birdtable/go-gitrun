@@ -105,8 +105,8 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res 
 	if err == nil && same && slices.Equal(again, refs) && print.Settled() && (res.Code == 0 || res.Code == 1 && len(res.Stderr) == 0) {
 		kept := proc.Result{Code: res.Code, Stdout: bytes.Clone(res.Stdout), Stderr: bytes.Clone(res.Stderr)}
 		g.configs.runs.put(key, keptRun{res: kept, print: print})
-		if disk != "" && len(kept.Stdout)+len(kept.Stderr) <= maxKeptResult {
-			_ = g.disk.Put(disk, encodeResult(kept), print) //nolint:errcheck // a Put that fails keeps nothing: the read was answered, and the next process reads it again
+		if put, ok := diskForm(v, kept); disk != "" && ok && len(put.Stdout)+len(put.Stderr) <= maxKeptResult {
+			_ = g.disk.Put(disk, encodeResult(put), print) //nolint:errcheck // a Put that fails keeps nothing: the read was answered, and the next process reads it again
 		}
 	}
 	return res, true, err //nolint:wrapcheck // start reads proc's error as proc gave it (result, proc.Ended), as from its own proc.Run

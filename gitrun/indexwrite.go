@@ -81,14 +81,18 @@ func ignoresCase(out []byte) bool {
 		entry, rest, _ := bytes.Cut(rest, []byte{0})
 		out = rest
 		key, value, valued := bytes.Cut(entry, []byte{'\n'})
-		if !strings.EqualFold(string(key), "core.ignorecase") {
-			continue
+		if strings.EqualFold(string(key), "core.ignorecase") {
+			on = ignoreValue(value, valued)
 		}
-		v := strings.ToLower(strings.TrimSpace(string(value)))
-		n, err := strconv.ParseInt(v, 0, 64)
-		on = !valued || !slices.Contains([]string{"false", "no", "off", ""}, v) && (err != nil || n != 0)
 	}
 	return on
+}
+
+// ignoreValue is whether one core.ignoreCase entry, its value and whether it has one, reads true.
+func ignoreValue(value []byte, valued bool) bool {
+	v := strings.ToLower(strings.TrimSpace(string(value)))
+	n, err := strconv.ParseInt(v, 0, 64)
+	return !valued || !slices.Contains([]string{"false", "no", "off", ""}, v) && (err != nil || n != 0)
 }
 
 // caseTwin is "" when the tree holds no twin: a name on disk that is not tracked at its own path

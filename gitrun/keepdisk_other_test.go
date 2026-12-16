@@ -5,6 +5,7 @@ package gitrun
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -447,4 +448,76 @@ func TestKeptNotByName(t *testing.T) {
 		return string(out)
 	}}
 	againAfter(t, home, repo, []keptCall{call}, func() { hostGit(t, repo, "update-ref", "refs/heads/main", "HEAD~1") })
+}
+
+// TestKeptHoldsNoConfigValue: a store filled by every kept read holds no byte of a value the
+// configuration carries for a login or a remote: with an http.extraHeader token, a URL with a
+// password (a remote's url, and a url.<base>.insteadOf whose base holds one) and a credential
+// helper's argument planted in the account's and the repository's configuration, Ready, for-each-ref,
+// rev-list --count, rev-parse --git-common-dir, HasFolder, Programs and a write-tree, which reads the
+// configuration for filters, leave no file in the folder with any of them. A new Git on the store
+// answers Programs as the first did and starts no config read for it, so the listing was kept.
+//
+// What it costs when this fails: a token or a password from the configuration sits in a second
+// copy, in a cache folder a CI cache step uploads.
+func TestKeptHoldsNoConfigValue(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	secrets := []string{"G-HDR-7f3a", "G-PW-91c2", "G-CRED-55e1", "L-HDR-0b8d", "L-PW-3e7a", "L-BASE-c4d9", "L-CRED-a62f"}
+	writeFile(t, filepath.Join(home, ".gitconfig"), "[include]\n\tpath = inc\n"+
+		"[http]\n\textraHeader = Authorization: Bearer G-HDR-7f3a\n"+
+		"[remote \"up\"]\n\turl = https://acme:G-PW-91c2"+userAt+"example.invalid/x.git\n"+
+		"[credential]\n\thelper = store --file=/nowhere/G-CRED-55e1\n", 0o600)
+	for _, kv := range [][2]string{
+		{"http.https://example.invalid/.extraHeader", "X-Token: L-HDR-0b8d"},
+		{"remote.origin.url", "https://acme:L-PW-3e7a" + userAt + "example.invalid/y.git"},
+		{"url.https://acme:L-BASE-c4d9" + userAt + "example.invalid/.insteadOf", "https://example.invalid/"},
+		{"credential.helper", "!f() { echo password=L-CRED-a62f; }; f"},
+	} {
+		hostGit(t, repo, "config", kv[0], kv[1])
+	}
+	settle(t)
+	folder := keepFolder(t)
+	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
+	if err := g.Ready(t.Context(), repo); err != nil {
+		t.Fatalf("Ready: %v", err)
+	}
+	for _, c := range keptCalls() {
+		c.run(t, g, repo)
+	}
+	want, err := g.Programs(t.Context(), repo)
+	if err != nil {
+		t.Fatalf("Programs: %v", err)
+	}
+	if _, err := g.Run(t.Context(), repo, writeTree(0), Input{Hooks: value(t, Path(), t.TempDir())}); err != nil {
+		t.Fatalf("write-tree: %v", err)
+	}
+	r := &runs{}
+	got, err := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder)).Programs(t.Context(), repo)
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Programs on a new Git on the store: %v, %v; want %v as the first answered", got, err, want)
+	}
+	if started := read(r, 0); len(started) != 0 {
+		t.Errorf("Programs on a new Git on the store started %q; want only git version, the listing kept", started)
+	}
+	files := 0
+	err = filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		files++
+		for _, s := range secrets {
+			if strings.Contains(string(b), s) {
+				t.Errorf("the store's %s holds the planted %s", filepath.Base(path), s)
+			}
+		}
+		return nil
+	})
+	if err != nil || files == 0 {
+		t.Errorf("read %d files of the store: %v", files, err)
+	}
 }
