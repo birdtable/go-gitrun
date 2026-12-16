@@ -480,8 +480,8 @@ Any other word runs live: a short name, which git looks up six ways; `:short`, `
 `HEAD`, `worktreepath`, `ahead-behind` or `if`; a sort; a pathspec. A caller's read's print holds
 its read set and the files its refs rest on: the common dir's packed-refs, shallow,
 objects/info/alternates and config, its reftable there or not, and each name's loose file, in the
-git dir for HEAD, refs/worktree/, refs/bisect/ and refs/rewritten/ and the common dir for the rest,
-there or not; for a prefix, every folder and file under it; and the file of each symbolic ref one
+git dir for HEAD and refs/worktree, refs/bisect and refs/rewritten (each folder itself, as a
+prefix names it, and every name under it) and the common dir for the rest, there or not; for a prefix, every folder and file under it; and the file of each symbolic ref one
 leads to, up to five. These are found again after the run, and the read is kept only where they
 are the same. Nothing of a caller's is kept:
 
@@ -1315,6 +1315,7 @@ its error.
 | Two Gits made with KeepIn of one folder, at once, each answer what git does | TestKeptConcurrentWriters | every run kept under one key | `HasFolder: git config failed: git config printed what it does not print: no NUL ends it` |
 | Only the read shapes above are kept | TestKeptShape | keptAtom takes :short | `keptShape(["for-each-ref" "--format=%(refname:short)" "refs/heads"]) = ["refs/heads"], true; want []` |
 | A reftable repository, an unknown format and an odd refStorage spelling keep nothing | TestRefsByFiles | the refstorage count check dropped | `refsByFiles("[extensions \"x\"]\n\trefStorage = files\n") = true; want false` |
-| A per-worktree ref is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |
+| A per-worktree ref, or refs/bisect, refs/worktree or refs/rewritten as a prefix, is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |
+| for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |
 | decodeResult and decodePaths take what was put and nothing else | TestKeptDecode | decodeResult takes trailing bytes | `decodeResult("\x02\x03out\x00\x00") took it` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |
