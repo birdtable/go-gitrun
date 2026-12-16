@@ -403,8 +403,10 @@ git 2.44 or later.
 
 A Git keeps the output of its own configuration reads, and of the work-tree reads Status makes
 before its run, against a print of every file the read can read (go-files fileprint): the reads
-config-programs, work-top, top-level, git-dir, config-hooks, config-includes, config-included,
-config-included-paths and config-helpers, never a Writes verb and never a caller's. A read whose
+config-programs, work-top, top-level, git-dir, config-promisor, config-hooks, config-includes,
+config-included, config-included-paths and config-helpers, each marked so by gitrun where it makes
+the read (a caller's Verb of the same name is a caller's), never a Writes verb, and a caller's
+only as [the kept reads across processes](#the-kept-reads-across-processes) say. A read whose
 git, folder, argv, whole environment and stdin match a kept one, with no file of its print moved,
 starts nothing and answers what git printed then; every check of gitrun's (the hook read, the
 filter read, Programs, the work-tree reads) judges those bytes as it judges a run's. WithOnRun is
@@ -431,8 +433,9 @@ kept:
 
 - on Windows, whose stat gives no change time, so a writer that keeps a file's size and sets its
   modification time back leaves its print as it was (configs_windows.go);
-- for a folder with no `.git` of its own, as below the top of a work tree, where git looks in the
-  folders above;
+- for a folder with no `.git` of its own, as below the top of a work tree, or whose `.git` folder
+  git takes for no repository (HEAD no regular file in it, objects or refs no folder in its common
+  dir), where git looks in the folders above;
 - under an environment that names GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_CONFIG,
   GIT_CONFIG_SYSTEM, any other GIT_CONFIG_* but GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM,
   XDG_CONFIG_HOME, GIT_CEILING_DIRECTORIES or a name twice, or that lacks GIT_CONFIG_NOSYSTEM=1:
@@ -451,6 +454,60 @@ time, so a writer that sets that time back leaves the print standing, as on Wind
 A second Status of an unchanged work tree starts status alone, where it started six processes;
 a second fetch with Login starts the fetch alone, where it started three. Where the configuration
 names a hook or an include, the hook read's `git version` still runs on each write.
+
+## The kept reads across processes
+
+A Git made with KeepIn(folder) also keeps reads in a go-files keep store in that folder, so a
+new process, as each `skein status` is, starts no git for a read another process made while no file
+of its print has moved. The store is go-files': it owns the folder's trust (the owner, the mode,
+links, a second name, a torn write) and answers an entry only while the print it was put with has
+not moved. The folder holds kept git answers, ref names and program paths from the configuration:
+keep it per account, and never share it, cache it in CI or upload it. gitrun keeps there:
+
+- the configuration and work-tree reads work-top, top-level, git-dir and config-promisor, and
+  their read sets, on the prints above. config-promisor is kept as one fixed key where git printed
+  any, never a key, a remote's name or an address. config-programs, the listing Programs and a
+  Writes verb's filter check read, is kept in its process alone and never written to the folder:
+  a new process reads it again, once. A run given its own environment (Input.Env), and its read
+  set, are kept in the process alone, as the store would hold its variables in the key;
+- a caller's read of refs, of these words alone, with no -c pair, no Input value and no
+  environment of its own, on a Verb that neither writes nor reads stdin, an index or a bare git
+  dir, and reaches no remote:
+  - `for-each-ref`, at most one `--format` whose atoms are `refname` and `symref` (bare or with
+    `lstrip=` or `rstrip=`), `objectname`, `objecttype`, `objectsize`, `tree`, `parent`,
+    `numparent`, `*objectname` and `*objecttype`, with literal text, `%%` and `%xx`, and one or
+    more full ref names (`refs/...`);
+  - `rev-list --count`, with `--left-right` or not, of revisions each HEAD, a full ref name or an
+    object name, alone, after `^`, or as `A..B` or `A...B`;
+  - `rev-parse` `--show-toplevel`, `--git-common-dir`, `--git-dir` or `--absolute-git-dir` alone,
+    or `--symbolic-full-name` or `--verify` of one such revision;
+- HasFolder's cat-file, where the revision is HEAD or a full ref name.
+
+Any other word runs live: a short name, which git looks up six ways; `:short`, `upstream`, `push`,
+`HEAD`, `worktreepath`, `ahead-behind` or `if`; a sort; a pathspec. A caller's read's print holds
+its read set and the files its refs rest on: the common dir's packed-refs, shallow,
+objects/info/alternates and config, its reftable there or not, and each name's loose file, in the
+git dir for HEAD and refs/worktree, refs/bisect and refs/rewritten (each folder itself, as a
+prefix names it, and every name under it) and the common dir for the rest, there or not; for a prefix, every folder and file under it; and the file of each symbolic ref one
+leads to, up to five. A revision of rev-list or rev-parse, and HasFolder's, names all six refs git
+looks a full name up as: itself, and it under refs/, refs/tags/, refs/heads/, refs/remotes/, and
+refs/remotes/ with /HEAD after, so a tag refs/tags/refs/heads/x moves a read of refs/heads/x; a name of hex digits
+rests on its own file at the common dir's root too, there or not, which git reads first, in a linked worktree too. These are found again after the run, and the read is kept only where they
+are the same. Nothing of a caller's is kept:
+
+- in a repository whose config names an extensions.refStorage other than files, or a
+  repositoryformatversion but 0 or 1, or names refStorage in a form gitrun's reading of the file
+  does not take; or that has a reftable folder;
+- where a ref's file is a link or of another kind, holds neither an object name nor `ref: ` and a
+  full name, or leads through more than five symbolic refs, or a prefix holds more than 4,096
+  files and folders;
+- for a run whose stdout and stderr together pass 1 MiB.
+
+`git version` is not kept across processes: a launcher, such as macOS's /usr/bin/git, stays the
+same file while the git it starts changes, so each process reads it once, as it did, and every entry is kept under the version
+read: a store filled through one git answers nothing to a process that reads another. An object
+fetched later moves no file of a print, so HasFolder of an object name, which cat-file answers as
+missing with exit 0, runs live. Nothing is kept on Windows, as above.
 
 ## The readers
 
@@ -1258,6 +1315,31 @@ its error.
 | Once Status's reads are kept, an edit to the repository's config, its config.worktree, WithHome's .gitconfig, an include's file, one made after the read, one named by `~/` from the home, or an includeIf's file whose condition does not hold, has the next Status read the configuration again and answer what it now says: a clean filter of the repository's own is a `*NotReady`, FilterConfig | TestAnEditToAFileOfTheReadSetIsReadAgain | runConfig takes a kept read without its print's Moved; readSet leaves out the include files; baseSet leaves out the home's files; baseSet leaves out config.worktree | `Status after the edit started ["status"], want the configuration read again`; `Status after the edit added a filter to the repository's configuration: <nil>, want a *NotReady, FilterConfig` |
 | A Status whose files were written inside fileprint.Settle keeps nothing, and starts no include read | TestAReadInsideTheSettleWindowIsNotKept | readSet starts the include read before its files are settled; every print taken as settled | `Status 1 inside the window started ["version" "config-include-set" "config-programs" ...], want no include read: it keeps nothing` |
 | A Status of a folder with no .git of its own, below the top of its work tree, keeps nothing | TestNoReadIsKeptBelowTheTopOfAWorkTree | baseSet takes `<folder>/.git` for the git dir where there is none | `Status 2 of a folder below the top started ["status"], want the configuration read` |
+| A folder in a work tree whose .git is an empty folder, which git passes by for the repository above, keeps nothing: a branch moved above reads again, in the same Git and in a new one made with KeepIn | TestKeptNotEmptyDotGit | isRepo answers true | `a new Git answered refs without starting git after the change` |
+| A folder in a work tree whose .git holds objects/, refs/ and a HEAD that names nothing, empty or of no ref and no object name of the repository's hash, which git passes by, keeps nothing: a branch and a tag moved above read again in both Gits | TestKeptNotHeadOfNoName | isRepo takes any regular HEAD | `a new Git answered rev-parse --verify refs/tags/t without starting git after the change` |
+| A HEAD of ref: and 247 blanks before refs/heads/main, whose refs/ starts past the 255 bytes git reads of HEAD, is a HEAD that names nothing: the folder keeps nothing | TestKeptNotHeadOfNoName (refs/ past 255 bytes) | isRepo judges all of HEAD | `a new Git answered rev-parse --verify refs/tags/t without starting git after the change` |
+| A read kept in a nested repository reads again once its .git loses refs/ or objects/, which makes git answer from the repository above: the paths isRepo read are in the print | TestKeptAgainOnceRefsGo | baseSet leaves objects/ and refs/ out of the print | `a new Git answered Programs without starting git after the change` |
+| A kept read of a name of hex digits rests on every name git looks it up as: git looks up a name that is no object name of the repository's hash as a ref, and warns of a ref named as one that is | TestKeptHexNameByEveryLookup | lookedUp takes a name of 40 or 64 hex digits for itself alone | `a new Git answered rev-parse --verify aaaa...aaaa without starting git after the change` |
+| A kept read of a name of hex digits rests on its own file at the common dir's root, there or not, git's first lookup of it, read in the repository and in a linked worktree | TestKeptHexNameAtGitDirRoot | refWalk takes a name of hex digits as resting on no file; refWalk takes it at the git dir's root, which git never reads in a linked worktree | `a new Git answered rev-parse --verify aaaa...aaaa without starting git after the change`; `--- FAIL: TestKeptHexNameAtGitDirRoot/linked_worktree ... a new Git answered rev-parse --verify aaaa...aaaa without starting git after the change` (and the same Git) |
+| No kept read takes a name in git describe's form, ending in -g and hex digits, which git takes for an object name where no ref has it: HasFolder and rev-parse --verify of refs/tags/v1.2-3-g<abbrev> read again once the object is fetched, in both Gits | TestKeptNotDescribeForm | describeForm answers false | `a new Git answered HasFolder of refs/tags/v1.2-3-gfdb805b5ca7c without starting git after the change` |
 | An include value is a path as git reads it: after the folder of the file that names it, `~/` from the home, `:(optional)` taken off; `~user/`, `%(prefix)/`, an empty value, one from no file, and `~/` with no home are not followed, and nothing is kept | TestParseIncludeSetReadsEachPathAsGitDoes | parseIncludeSet follows `~user/` as a relative path | `parseIncludeSet("file:/etc/a\|include.path\n~other/x\|"): ["/etc/~other/x"], <nil>; want it refused` |
 | An environment that names a git dir, a work tree, a common dir, a system file, an XDG folder, a GIT_CONFIG_* pair, a ceiling, or a name twice, or that lacks GIT_CONFIG_NOSYSTEM=1, has no read set | TestBaseSetKeepsNothingForAnEnvironmentItDoesNotFollow | baseSet reads envNotKept's names | `baseSet with GIT_DIR=<repo>: [...], known; want not known` |
 | A pipe at the git dir's commondir is opened with no wait for a writer and is no regular file: baseSet answers at once that it cannot say the set (Linux, macOS) | TestBaseSetOpensAPipeWithoutWaiting | readSmall opens with os.Open | `baseSet with a pipe at commondir did not answer in 10s: it waits on the pipe` |
+| A new Git made with KeepIn of the same folder starts no git for for-each-ref, rev-list --count, rev-parse --git-common-dir and HasFolder of an unchanged clone but git version, and answers what the first did; on Windows it starts each | TestKeptAcrossProcesses | runConfig's store Get never answers | `a new Git on the same store started ["version" "refs" "count" "common" "config-promisor" "object-types"] for an unchanged clone; want ["version"]` |
+| A moved ref, a fetch that moved a ref, a checkout, a config change and an included config's change each read again in a new Git | TestKeptReadsAgain | the refs' files left out of the print | `refs after a moved ref: answered from the store, with no git started` |
+| Every path of every kept print, rewritten, removed, touched or made, reads again; nothing moved reads nothing; packed-refs, shallow, alternates, reftable, HEAD, config and an include are in a print | TestKeptMissesPerPath | shallow left out of refSet | `no print holds repo/.git/shallow` |
+| A read of a ref moved inside Settle is not put in the store | TestKeptNothingUnsettled | runConfig's Settled check dropped | `Put("gitrun-kept 1\x002.56.0\x00run\x00...for-each-ref...") of a print not settled` |
+| An entry of the keep store put again as bytes gitrun never puts is a miss with no error | TestKeptJunkIsAMiss | decodeResult's error ignored | `refs answered "" over a junk store; want "refs/heads/master 72780e29... \n"` |
+| Two Gits made with KeepIn of one folder, at once, each answer what git does | TestKeptConcurrentWriters | every run kept under one key | `HasFolder: git config failed: git config printed what it does not print: no NUL ends it` |
+| Only the read shapes above are kept | TestKeptShape | keptAtom takes :short | `keptShape(["for-each-ref" "--format=%(refname:short)" "refs/heads"]) = ["refs/heads"], true; want []` |
+| A read of a full name rests on every name git looks it up as: a rev-parse --verify of refs/heads/x that git answers from refs/tags/refs/heads/x, and a HasFolder of refs/heads/y answered missing, read again once that tag moves or is made, in the same Git and in a new one | TestKeptByEveryLookup | lookedUp answers the names alone | `a new Git answered rev-parse --verify refs/heads/x without starting git after the change` |
+| A caller's Verb named as one of gitrun's own reads is kept by no name: its rev-parse of a branch reads again once the branch moves, in the same Git and in a new one | TestKeptNotByName | keeps and onDisk take a verb by its name | `a new Git answered a caller's git-dir without starting git after the change` |
+| A Login verb's helper read stays in its process under KeepIn: a new Git on a store that a caller's kept read and a whole-configuration Login ls-remote filled reads the account's helpers live, its version read first, and its NoAccount ls-remote sends nothing of the account beyond its helper | TestAHelperOnlyLsRemoteSendsNothingElseOfTheAccount | verbHelpers marked disk | `two helper-only ls-remotes on a new Git on the same store started the account's helper read 0 times, want once: [version config-hooks ls-remote ls-remote]` |
+| A reftable repository, an unknown format and an odd refStorage spelling keep nothing | TestRefsByFiles | the refstorage count check dropped | `refsByFiles("[extensions \"x\"]\n\trefStorage = files\n") = true; want false` |
+| A per-worktree ref, or refs/bisect, refs/worktree or refs/rewritten as a prefix, is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |
+| for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |
+| A store filled through a launcher whose git read one version answers a new Git that reads the same, and nothing to one that reads another: each read starts again | TestKeptByVersion | diskKey without the version | `refs answered from a store git 2.98.0 filled, through git 2.99.0` |
+| decodeResult and decodePaths take what was put and nothing else | TestKeptDecode | decodeResult takes trailing bytes | `decodeResult("\x02\x03out\x00\x00") took it` |
+| A store filled by every kept read (Ready, for-each-ref, rev-list --count, rev-parse, HasFolder, Programs, and a write-tree's filter read), with one credential-bearing key git documents planted at a time in the account's and the repository's configuration (an smtp password, a remote's url, pushurl and proxy, a url.<base>.insteadOf and pushInsteadOf base, an http proxy, extraHeader, cookieFile and sslCert, core.askPass, a credential helper and username, a remote named by an address with a user, a remote's url with a token in its query), holds no byte of its secret, or of a token in the write-tree's Env; a promisor remote named by an address with a user, or with a token in its query, leaves its name in no file, HasFolder refusing it, and a new Git on the store refusing it from config-promisor's one key without reading it again | TestKeptHoldsNoConfigValue | promisorForm puts nothing (`return nil, false`); config-programs put on disk whole (`disk: true` on verbPrograms); promisorForm putting git's keys as printed; onDisk keeps a run given an Env; readSet puts the set of a run not on disk | `--- FAIL: TestKeptHoldsNoConfigValue/remote_url's_query_token ... the store's e875bae1... holds the planted G-remote-url's-query-token` (and each of the other 18 keys); `--- FAIL: TestKeptHoldsNoConfigValue/promisor_remote_with_a_query_token ... the store's 1a5d77ab... holds the planted Q-TOKEN-2a7c` (and P-TOKEN-6d2e); `the store's 3c74ad6c... holds the planted E-TOKEN-4b19`; `the store's 3529f575... holds the planted E-TOKEN-4b19`; `HasFolder on a new Git on the store started ["config-promisor"]; want config-promisor's one key read from the store` |
+| config-programs is kept in its process alone: a new Git on a folder a first one filled, Programs among its reads, starts config-programs again, and no file of the folder holds its key | TestProgramsNotKeptOnDisk | `disk: true` on verbPrograms | `Programs on a new Git on the store started []; want config-programs, never kept on disk`; `the store's f629b11e... holds the planted --show-scope` |
+| New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |

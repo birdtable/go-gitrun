@@ -48,7 +48,7 @@ func (g *Git) HasFolder(ctx context.Context, root, revision string, folders ...s
 	for _, f := range folders {
 		in.WriteString(r.text + ":" + f + "/\n")
 	}
-	out, err := s.run(ctx, verbTypes(), Input{Stdin: []byte(in.String())})
+	out, err := s.run(ctx, verbTypes(), keptFolders(r, Input{Stdin: []byte(in.String())}))
 	if err != nil {
 		return nil, s.lacking(ctx, "git cat-file failed", err)
 	}

@@ -39,16 +39,19 @@ func (s *seen) take() counts {
 // a url.<base>.insteadOf whose base holds a user and password, http.cookieFile, core.askPass, and an
 // http.extraHeader in a file it includes. url is a remote on an http server that asks for a login;
 // s counts what reached it. password is whether the helper answers one: without it, git asks for
-// the password, which is where git would run an askPass program.
+// the password, which is where git would run an askPass program. dir is a repository every run of
+// the plant runs in, so a read one run keeps is kept by the key the next run looks it up by, and a
+// caller's read there is kept too. plantAccount waits until every file it made has settled, so a
+// read of them is kept.
 type plant struct {
-	url, home, helperLog, askMark string
-	password                      bool
-	s                             *seen
+	url, home, dir, helperLog, askMark string
+	password                           bool
+	s                                  *seen
 }
 
 func plantAccount(t *testing.T, password bool) *plant {
 	t.Helper()
-	p := &plant{home: t.TempDir(), password: password, s: &seen{}}
+	p := &plant{home: t.TempDir(), dir: gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil), password: password, s: &seen{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.s.mu.Lock()
 		defer p.s.mu.Unlock()
@@ -96,10 +99,11 @@ func plantAccount(t *testing.T, password bool) *plant {
 		"[http %q]\n\textraHeader = X-Url: planted\n[url %q]\n\tinsteadOf = %s\n[core]\n\taskPass = %s\n",
 		slash(helper), slash(inc), slash(cookies), base, strings.Replace(base, "://", "://planted:planted@", 1), base, slash(ask))
 	writeFile(t, filepath.Join(p.home, ".gitconfig"), cfg, 0o600)
+	settle(t)
 	return p
 }
 
-// lsRemote is a Login ls-remote of p's remote over http, with or without NoAccount, on g. It
+// lsRemote is a Login ls-remote of p's remote over http, with or without NoAccount, on g, in p.dir. It
 // answers the run's error, which is git's own: the remote holds no repository.
 func (p *plant) lsRemote(t *testing.T, g *Git, noAccount bool) error {
 	t.Helper()
@@ -116,7 +120,7 @@ func (p *plant) lsRemote(t *testing.T, g *Git, noAccount bool) error {
 			t.Fatal(err)
 		}
 	}
-	_, err := g.Run(t.Context(), t.TempDir(), v, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, text, p.url))
+	_, err := g.Run(t.Context(), p.dir, v, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, text, p.url))
 	return err
 }
 
@@ -156,6 +160,32 @@ func (p *plant) helperOnly(t *testing.T, what string, err error) {
 	}
 }
 
+// wholeAccount fails t where the last run, a Login ls-remote without NoAccount, which reads the
+// account's whole configuration on purpose, did not carry every planted key: the plants are then
+// not where git looks, and the helper-only checks after it hold for nothing.
+func (p *plant) wholeAccount(t *testing.T, err error) {
+	t.Helper()
+	whole := p.s.take()
+	if whole.header == 0 || whole.urlHeader == 0 || whole.included == 0 || whole.cookie == 0 || whole.rewritten == 0 {
+		t.Errorf("a Login ls-remote without NoAccount: header %d, url header %d, included %d, cookie %d, rewritten %d of %d requests (%v), want each above 0, so the plants are where git looks",
+			whole.header, whole.urlHeader, whole.included, whole.cookie, whole.rewritten, whole.asked, err)
+	}
+}
+
+// helpersReadOnce fails t where, on a system that keeps reads, the runs r recorded did not start
+// the account's helper read exactly once: each Login run of a Git after its first takes that read
+// as kept, so a helper-only run after a whole-configuration run is the one that takes kept reads;
+// and a new Git reads it live, as a helper read stays in its process (onDisk).
+func helpersReadOnce(t *testing.T, what string, r *runs) {
+	t.Helper()
+	if !keepsConfigs {
+		return
+	}
+	if n := strings.Count(strings.Join(r.verbs(), "\x00")+"\x00", verbHelpers().Name+"\x00"); n != 1 {
+		t.Errorf("%s started the account's helper read %d times, want once: %v", what, n, r.verbs())
+	}
+}
+
 // TestAHelperOnlyLsRemoteSendsNothingElseOfTheAccount: a real git's Login ls-remote with NoAccount,
 // over http to a server that asks for a login, under an account whose global configuration names a
 // credential helper beside http.extraHeader, http.<url>.extraHeader, a url.<base>.insteadOf whose
@@ -164,12 +194,16 @@ func (p *plant) helperOnly(t *testing.T, what string, err error) {
 //   - the run asks the account's helper, and its login reaches the server;
 //   - no request carries either header, the included header, the cookie or the rewritten user;
 //   - this holds on a Git that has kept no configuration read, and on one that has just run the
-//     same ls-remote without NoAccount and kept its reads, and that run (the whole configuration,
-//     read on purpose) carries every planted key, so the plants are where git looks;
+//     same ls-remote without NoAccount and kept its reads, the helper read among them, and that
+//     run (the whole configuration, read on purpose) carries every planted key, so the plants are
+//     where git looks;
+//   - it holds under KeepIn too: on the same Git, after a caller's kept read put this account's
+//     reads in its store and a whole-configuration run, and on a new Git on that store, as a new
+//     process makes, which reads the account's helpers live even after its version is read;
 //   - where the helper answers no password, git asks for one, and the account's askPass program
 //     does not answer it: the run ends with no login sent.
 //
-// On Windows no read is kept (keepsConfigs), so both helper-only runs are cold there.
+// On Windows no read is kept (keepsConfigs), so every helper-only run is cold there.
 //
 // No Transports run's git runs the account's core.askPass, Login without NoAccount among them:
 // GIT_ASKPASS, the null device on every such run (env), stands over core.askPass, and the run's
@@ -202,16 +236,47 @@ func TestAHelperOnlyLsRemoteSendsNothingElseOfTheAccount(t *testing.T) {
 	t.Run("after a whole-configuration run", func(t *testing.T) {
 		t.Parallel()
 		p := plantAccount(t, true)
-		g := newGit(t, git, &runs{}, WithHome(p.home))
-		err := p.lsRemote(t, g, false)
-		whole := p.s.take()
-		if whole.header == 0 || whole.urlHeader == 0 || whole.included == 0 || whole.cookie == 0 || whole.rewritten == 0 {
-			t.Errorf("a Login ls-remote without NoAccount: header %d, url header %d, included %d, cookie %d, rewritten %d of %d requests (%v), want each above 0, so the plants are where git looks",
-				whole.header, whole.urlHeader, whole.included, whole.cookie, whole.rewritten, whole.asked, err)
-		}
+		r := &runs{}
+		g := newGit(t, git, r, WithHome(p.home))
+		p.wholeAccount(t, p.lsRemote(t, g, false))
 		for i := range 2 {
 			err := p.lsRemote(t, g, true)
 			p.helperOnly(t, fmt.Sprintf("helper-only ls-remote %d after a whole-configuration run on the same Git", i+1), err)
 		}
+		helpersReadOnce(t, "three Login ls-remotes on the same Git", r)
+	})
+
+	t.Run("under KeepIn, on the same Git and a new one on its store", func(t *testing.T) {
+		t.Parallel()
+		p := plantAccount(t, true)
+		folder := keepFolder(t)
+		r := &runs{}
+		g, s := spied(t, r, p.home, folder)
+		// A caller's kept read first: it reads the version, so each read of the Login runs after it
+		// that may go to the store goes there, and it puts this account's reads in the store.
+		refs := Verb{Name: "refs", Args: words("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"), Max: maxListing, Objects: true}
+		if _, err := g.Run(t.Context(), p.dir, refs, Input{}); err != nil {
+			t.Fatalf("a caller's kept read: %v", err)
+		}
+		p.wholeAccount(t, p.lsRemote(t, g, false))
+		p.helperOnly(t, "a helper-only ls-remote after a whole-configuration run on the same Git, under KeepIn", p.lsRemote(t, g, true))
+		helpersReadOnce(t, "two Login ls-remotes on a Git under KeepIn", r)
+		s.mu.Lock()
+		put := len(s.put)
+		s.mu.Unlock()
+		if keepsConfigs && put == 0 {
+			t.Errorf("the store holds no read of this account's after a caller's kept read and two Login runs, so a new Git on it is no new process")
+		}
+		fresh := &runs{}
+		n := newGit(t, git, fresh, WithHome(p.home), KeepIn(folder))
+		// The new Git reads first too, as a new process of a status line does: once its version is
+		// read, the store answers each read of the Login runs after it that is kept there.
+		if _, err := n.Run(t.Context(), p.dir, refs, Input{}); err != nil {
+			t.Fatalf("a caller's kept read on a new Git: %v", err)
+		}
+		for i := range 2 {
+			p.helperOnly(t, fmt.Sprintf("helper-only ls-remote %d on a new Git on the same store", i+1), p.lsRemote(t, n, true))
+		}
+		helpersReadOnce(t, "two helper-only ls-remotes on a new Git on the same store", fresh)
 	})
 }

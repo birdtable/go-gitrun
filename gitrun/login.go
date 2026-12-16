@@ -48,7 +48,7 @@ func (g *Git) homeHelpers(ctx context.Context, path, dir string, v Verb) ([][2]s
 // scope alone and its includes not followed, NUL-separated (-z). It is off ownConfig, as
 // verbBranch is, and is started as it is.
 func verbHelpers() Verb {
-	return Verb{Name: "config-helpers", Args: words("config", "--global", "-z", "--get-regexp", `^credential\.(.+\.)?helper$`), Max: maxStdout}
+	return Verb{Name: "config-helpers", Args: words("config", "--global", "-z", "--get-regexp", `^credential\.(.+\.)?helper$`), Max: maxStdout, keep: true}
 }
 
 // loginPairs is in's helper pairs as -c arguments, and as the observer shows them: each key with

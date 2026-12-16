@@ -20,13 +20,13 @@ func verbShallow() Verb {
 
 // verbWorkTop reads whether the folder is in a work tree, and where in it.
 func verbWorkTop() Verb {
-	return Verb{Name: "work-top", Args: words("rev-parse", "--is-inside-work-tree", "--show-prefix"), Max: maxStdout}
+	return Verb{Name: "work-top", Args: words("rev-parse", "--is-inside-work-tree", "--show-prefix"), Max: maxStdout, keep: true, disk: true}
 }
 
 // verbTopLevel reads the top of the work tree git reports, a configured core.worktree's when one is
 // set; run only in a work tree, as rev-parse fails outside one.
 func verbTopLevel() Verb {
-	return Verb{Name: "top-level", Args: words("rev-parse", "--show-toplevel"), Max: maxStdout}
+	return Verb{Name: "top-level", Args: words("rev-parse", "--show-toplevel"), Max: maxStdout, keep: true, disk: true}
 }
 
 // verbResolve names the commit or the tree a revision is, written with ^{commit} or ^{tree} by its
@@ -404,7 +404,7 @@ func verbArchive(limit int) Verb {
 // verbGitDir prints the repository's own git dir, absolute: a linked work tree's own, not the
 // common one.
 func verbGitDir() Verb {
-	return Verb{Name: "git-dir", Args: words("rev-parse", "--absolute-git-dir"), Max: maxStdout}
+	return Verb{Name: "git-dir", Args: words("rev-parse", "--absolute-git-dir"), Max: maxStdout, keep: true, disk: true}
 }
 
 // verbWriteTree has git write-tree write the trees of an index, the repository's own or, under

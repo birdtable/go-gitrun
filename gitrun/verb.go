@@ -105,6 +105,13 @@ type Verb struct {
 	// own is gitrun's own Writes verb of a subcommand no caller's Verb runs (ownWrites), or its
 	// own stream read (verbBlobTo); a caller's Verb never has it.
 	own bool
+	// keep is gitrun's own configuration read whose runs a Git keeps (keeps), and disk one of them
+	// a Git made with KeepIn keeps across processes too (onDisk). A caller's Verb never has either,
+	// whatever its name: a caller's read is kept only in keptShape's forms.
+	keep, disk bool
+	// form is what a run of gitrun's own disk read puts on disk of its stdout, where not the whole of
+	// it, and false for none (promisorForm); a caller's Verb never has one.
+	form func(stdout []byte) ([]byte, bool)
 	// literal is gitrun's own verb whose path slots each carry gitrun's fixed pathspec magic,
 	// literal among it, so git reads each path as a name alone (verbPatchPaths). A caller's Verb
 	// never has it.
@@ -224,6 +231,10 @@ type Input struct {
 	who Identity
 	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
 	out io.Writer
+	// kept is whether a Git made with KeepIn keeps this run across processes as a read of refs
+	// (keptShape, or HasFolder's own), and refs is the names it reads, whose files refSet finds.
+	kept bool
+	refs []string
 }
 
 // subcommands is the git commands a Verb may run.
