@@ -602,6 +602,22 @@ func TestKeptHexNameByEveryLookup(t *testing.T) {
 	againAfter(t, home, repo, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", "refs/tags/"+name, "HEAD") })
 }
 
+// TestKeptHexNameAtGitDirRoot: a kept rev-parse --verify of a name of 64 hex digits in a SHA-1
+// repository rests on git's first lookup of it, the file of that name at the git dir's root: with
+// that file holding an object name, as update-ref writes it, it reads again once the file is
+// rewritten, in the process and across processes.
+//
+// What it costs when this fails: a root ref named like a sha256 digest moves, and every process
+// answers the object it named before.
+func TestKeptHexNameAtGitDirRoot(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	name := strings.Repeat("a", 64)
+	hostGit(t, repo, "update-ref", name, "HEAD~1")
+	settle(t)
+	againAfter(t, home, repo, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", name, "HEAD") })
+}
+
 // TestKeptNotDescribeForm: a name in git describe's form, refs/tags/v1.2-3-g and an abbreviated
 // object name, which git takes for that object where no such ref is, is never kept: HasFolder and
 // rev-parse --verify of it before the object is in the repository read again once it is fetched,

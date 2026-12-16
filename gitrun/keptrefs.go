@@ -247,8 +247,9 @@ const maxRefFiles = 4096
 // refFiles is the loose files a name rests on: its own, in the git dir for a per-worktree name
 // and the common dir for the rest, there or not; for a folder, as a for-each-ref prefix names,
 // every folder and file under it, so a ref made, moved or removed there moves a folder's or a
-// file's print; and for each file, the file of each symbolic ref it leads to, up to maxSymrefs. An
-// object name rests on none. A link, a file of another kind, a file that holds neither an object
+// file's print; and for each file, the file of each symbolic ref it leads to, up to maxSymrefs. A
+// name of hex digits rests on its own file at the git dir's root, there or not, which git reads first
+// for one that is no object name of the repository's hash. A link, a file of another kind, a file that holds neither an object
 // name nor "ref: " and a full name, or more than maxRefFiles in all, is no keep. A name not there
 // as a file is read from packed-refs, which refSet holds; the other names git looks a revision up
 // as are names of their own, each with its files (lookedUp).
@@ -269,7 +270,7 @@ type refWalk struct {
 // name takes the files name rests on, depth symbolic refs from the name a read gave.
 func (r *refWalk) name(name string, depth int) bool {
 	if checkOID(name) == nil {
-		return true
+		return r.path(filepath.Join(r.gitDir, name), depth)
 	}
 	if depth > maxSymrefs || !fullRef(name) {
 		return false
