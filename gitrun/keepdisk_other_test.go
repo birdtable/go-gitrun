@@ -451,57 +451,93 @@ func TestKeptNotByName(t *testing.T) {
 }
 
 // TestKeptHoldsNoConfigValue: a store filled by every kept read holds no byte of a value the
-// configuration carries for a login or a remote: with an http.extraHeader token, a URL with a
-// password (a remote's url, and a url.<base>.insteadOf whose base holds one) and a credential
-// helper's argument planted in the account's and the repository's configuration, Ready, for-each-ref,
-// rev-list --count, rev-parse --git-common-dir, HasFolder, Programs and a write-tree, which reads the
-// configuration for filters, given a token in its Env as a caller's write would be, leave no file in the folder with any of them. A new Git on the store
-// answers Programs as the first did and starts no config read for it, so the listing was kept.
+// configuration carries for a login or a remote. Each credential-bearing key git documents is
+// planted alone, in the account's and the repository's configuration, a secret in its value or its
+// subsection: an smtp password, a remote's url, pushurl and proxy, a url.<base>.insteadOf and
+// pushInsteadOf, an http proxy, extraHeader, cookieFile and sslCert, core.askPass, a credential
+// helper and username, and a remote named by an address with a user; then Ready, for-each-ref,
+// rev-list --count, rev-parse --git-common-dir, HasFolder, Programs and a write-tree, which reads
+// the configuration for filters, given a token in its Env as a caller's write would be, leave no
+// file in the folder with the secret. A remote named by an address with a user and marked a
+// promisor leaves its name in no file either, while HasFolder refuses it as a promisor. Each key
+// alone, as a listing is kept whole or not at all. Planted failures: sendemail.[<identity>.]smtpPass
+// added to diskKeys; promisorForm putting git's keys on disk as printed.
 //
 // What it costs when this fails: a token or a password from the configuration sits in a second
 // copy, in a cache folder a CI cache step uploads.
 func TestKeptHoldsNoConfigValue(t *testing.T) {
 	t.Parallel()
-	repo, home := keptClone(t)
-	secrets := []string{"G-HDR-7f3a", "G-PW-91c2", "G-CRED-55e1", "L-HDR-0b8d", "L-PW-3e7a", "L-BASE-c4d9", "L-CRED-a62f", "E-TOKEN-4b19"}
-	writeFile(t, filepath.Join(home, ".gitconfig"), "[include]\n\tpath = inc\n"+
-		"[http]\n\textraHeader = Authorization: Bearer G-HDR-7f3a\n"+
-		"[remote \"up\"]\n\turl = https://acme:G-PW-91c2"+userAt+"example.invalid/x.git\n"+
-		"[credential]\n\thelper = store --file=/nowhere/G-CRED-55e1\n", 0o600)
-	for _, kv := range [][2]string{
-		{"http.https://example.invalid/.extraHeader", "X-Token: L-HDR-0b8d"},
-		{"remote.origin.url", "https://acme:L-PW-3e7a" + userAt + "example.invalid/y.git"},
-		{"url.https://acme:L-BASE-c4d9" + userAt + "example.invalid/.insteadOf", "https://example.invalid/"},
-		{"credential.helper", "!f() { echo password=L-CRED-a62f; }; f"},
-	} {
-		hostGit(t, repo, "config", kv[0], kv[1])
+	addr := func(s string) string { return "https://acme:" + s + userAt + "example.invalid/" }
+	keys := []struct{ name, key, value string }{
+		{"smtp password", "sendemail.smtpPass", "%s"},
+		{"identity's smtp password", "sendemail.work.smtpPass", "%s"},
+		{"remote url", "remote.up.url", addr("%s") + "x.git"},
+		{"remote pushurl", "remote.up.pushurl", addr("%s") + "x.git"},
+		{"remote proxy", "remote.up.proxy", addr("%s")},
+		{"insteadOf base", "url." + addr("%s") + ".insteadOf", "https://example.invalid/"},
+		{"pushInsteadOf base", "url." + addr("%s") + ".pushInsteadOf", "https://example.invalid/"},
+		{"http proxy", "http.proxy", addr("%s")},
+		{"url's http proxy", "http.https://example.invalid/.proxy", addr("%s")},
+		{"header", "http.extraHeader", "Authorization: Bearer %s"},
+		{"url's header", "http.https://example.invalid/.extraHeader", "X-Token: %s"},
+		{"cookie file", "http.cookieFile", "/nowhere/%s"},
+		{"sslCert of an address with a user", "http." + addr("%s") + ".sslCert", "/nowhere/cert.pem"},
+		{"askPass", "core.askPass", "/nowhere/%s"},
+		{"credential helper", "credential.helper", "!f() { echo password=%s; }; f"},
+		{"credential username", "credential.https://example.invalid/.username", "%s"},
+		{"credential helper of an address with a user", "credential." + addr("%s") + ".helper", "store"},
+		{"remote named by an address with a user", "remote." + addr("%s") + "r.url", "https://example.invalid/r.git"},
 	}
-	settle(t)
-	folder := keepFolder(t)
-	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
-	if err := g.Ready(t.Context(), repo); err != nil {
-		t.Fatalf("Ready: %v", err)
+	for _, k := range keys {
+		t.Run(k.name, func(t *testing.T) {
+			t.Parallel()
+			repo, home := keptClone(t)
+			for _, at := range []struct{ where, secret string }{{"global", "G-" + k.name}, {"local", "L-" + k.name}} {
+				s := strings.ReplaceAll(at.secret, " ", "-")
+				args := []string{"config", strings.ReplaceAll(k.key, "%s", s), strings.ReplaceAll(k.value, "%s", s)}
+				if at.where == "global" {
+					args = slices.Insert(args, 1, "--file", filepath.Join(home, ".gitconfig"))
+				}
+				hostGit(t, repo, args...)
+			}
+			settle(t)
+			folder := keepFolder(t)
+			g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
+			if err := g.Ready(t.Context(), repo); err != nil {
+				t.Fatalf("Ready: %v", err)
+			}
+			for _, c := range keptCalls() {
+				c.run(t, g, repo)
+			}
+			if _, err := g.Programs(t.Context(), repo); err != nil {
+				t.Fatalf("Programs: %v", err)
+			}
+			if _, err := g.Run(t.Context(), repo, writeTree(0), Input{Hooks: value(t, Path(), t.TempDir()), Env: []string{"ACME_TOKEN=E-TOKEN-4b19"}}); err != nil {
+				t.Fatalf("write-tree: %v", err)
+			}
+			noneInStore(t, folder, "G-"+strings.ReplaceAll(k.name, " ", "-"), "L-"+strings.ReplaceAll(k.name, " ", "-"), "E-TOKEN-4b19")
+		})
 	}
-	for _, c := range keptCalls() {
-		c.run(t, g, repo)
-	}
-	want, err := g.Programs(t.Context(), repo)
-	if err != nil {
-		t.Fatalf("Programs: %v", err)
-	}
-	if _, err := g.Run(t.Context(), repo, writeTree(0), Input{Hooks: value(t, Path(), t.TempDir()), Env: []string{"ACME_TOKEN=E-TOKEN-4b19"}}); err != nil {
-		t.Fatalf("write-tree: %v", err)
-	}
-	r := &runs{}
-	got, err := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder)).Programs(t.Context(), repo)
-	if err != nil || !slices.Equal(got, want) {
-		t.Errorf("Programs on a new Git on the store: %v, %v; want %v as the first answered", got, err, want)
-	}
-	if started := read(r, 0); len(started) != 0 {
-		t.Errorf("Programs on a new Git on the store started %q; want only git version, the listing kept", started)
-	}
+	t.Run("promisor remote named by an address with a user", func(t *testing.T) {
+		t.Parallel()
+		repo, home := keptClone(t)
+		hostGit(t, repo, "config", "remote."+addr("P-TOKEN-6d2e")+"r.promisor", "true")
+		settle(t)
+		folder := keepFolder(t)
+		g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
+		var nr *NotReady
+		if _, err := g.HasFolder(t.Context(), repo, "HEAD", "d"); !errors.As(err, &nr) || nr.Reason != Promisor {
+			t.Fatalf("HasFolder in a repository with a promisor remote: %v; want a *NotReady, Promisor", err)
+		}
+		noneInStore(t, folder, "P-TOKEN-6d2e")
+	})
+}
+
+// noneInStore fails t where a file of folder holds any of secrets, or folder holds no file.
+func noneInStore(t *testing.T, folder string, secrets ...string) {
+	t.Helper()
 	files := 0
-	err = filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
+	err := filepath.WalkDir(folder, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}

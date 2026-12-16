@@ -270,11 +270,42 @@ func TestTheKeyTableIsTheDocsTable(t *testing.T) {
 	}
 }
 
+// TestTheDiskListIsTheDocsList: the disk list is docs/gitrun.md's "The disk list", key for key, so
+// a key added to one without the other fails; every key is of fixed parts alone, no section.* and
+// no section.<x> as a whole name; and a key of each is a row of the key table, so the list names no
+// key Programs does not answer. Planted failure: core.askPass added to diskKeys.
+func TestTheDiskListIsTheDocsList(t *testing.T) {
+	t.Parallel()
+	text, err := os.ReadFile(filepath.Join("..", "docs", "gitrun.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, _ := strings.Cut(string(text), "\nThe disk list, ")
+	list, _, _ = strings.Cut(strings.Join(strings.Fields(list), " "), " Off it, ")
+	var doc []string
+	for _, m := range regexp.MustCompile("`([^`]+)`").FindAllStringSubmatch(list, -1) {
+		doc = append(doc, m[1])
+	}
+	if !slices.Equal(doc, diskKeys()) {
+		t.Errorf("docs/gitrun.md's disk list is %q; diskKeys is %q", doc, diskKeys())
+	}
+	form := regexp.MustCompile(`^[a-z]+\.(<[a-z]+>\.|\[<[a-z]+>\.\])?[a-zA-Z]+$`)
+	sub := regexp.MustCompile(`\[?<[a-z]+>\.\]?`)
+	for _, k := range diskKeys() {
+		key := sub.ReplaceAllString(k, "s.")
+		if _, ok := programUse(key); !form.MatchString(k) || !ok || !onDiskList(key) {
+			t.Errorf("the disk list's %q is not of fixed parts alone, or its key %q is no row of the table", k, key)
+		}
+	}
+}
+
 // TestProgramsFormTellsOnlyTheTable: what a config-programs run puts on disk holds no value of a
-// key outside the key table, no header or credential value, and no user or password of an
-// address, in a key or a value; it reads as the listing does to every reader of it (parsePrograms,
-// ignoresCase, includeKey); a listing whose only local row is off the table still reads as a
-// repository's; and a listing with a local include key or a fetch.bundleURI is not put on disk.
+// key outside the key table and no user or password of an address, in a key or a value; a listing
+// with a row of the table off the disk list, a header, a credential key or an smtp password, or a
+// key that still holds an @, is not put on disk; what is put reads as the listing does to every
+// reader of it (parsePrograms, ignoresCase, includeKey); a listing whose only local row is off the
+// table still reads as a repository's; and a listing with a local include key or a fetch.bundleURI
+// is not put on disk.
 //
 // What it costs when this fails: a token or a password from the configuration sits in the store,
 // or a new process reads a repository's configuration from the store other than git lists it.
@@ -287,17 +318,19 @@ func TestProgramsFormTellsOnlyTheTable(t *testing.T) {
 		secrets []string
 		put     bool
 	}{
-		{"every kind of value", listing(
-			"global", "http.extraheader\nAuthorization: Bearer S-HDR",
+		{"every kind of value on the list", listing(
 			"global", "remote.up.url\nhttps://acme:S-PW"+userAt+"example.invalid/x.git",
 			"local", "url.https://acme:S-BASE"+userAt+"example.invalid/.insteadof\nhttps://example.invalid/",
-			"local", "credential.helper\nstore --file=/nowhere/S-CRED",
-			"local", "credential.https://acme:S-CREDKEY"+userAt+"example.invalid.username\nacme",
+			"global", "http.proxy\nhttp://acme:S-PROXY"+userAt+"example.invalid:3128",
 			"local", "acme.token\nS-OFF",
 			"command", "http.extraheader\nS-CMD",
 			"local", "core.ignorecase\nyes",
 			"global", "core.editor\nvi",
-		), []string{"S-HDR", "S-PW", "S-BASE", "S-CRED", "S-CREDKEY", "S-OFF", "S-CMD"}, true},
+		), []string{"S-PW", "S-BASE", "S-PROXY", "S-OFF", "S-CMD"}, true},
+		{"a header", listing("global", "http.extraheader\nAuthorization: Bearer S-HDR", "global", "core.editor\nvi"), nil, false},
+		{"a credential helper", listing("local", "credential.helper\nstore --file=/nowhere/S-CRED"), nil, false},
+		{"an smtp password", listing("global", "sendemail.work.smtppass\nS-SMTP", "global", "core.editor\nvi"), nil, false},
+		{"a remote named by an address with a user", listing("local", "remote.https://acme:S-NAME"+userAt+"example.invalid/r.url\nx"), nil, false},
 		{"a local row off the table alone", listing("local", "user.name\nS-NAME", "global", "core.ignorecase"), []string{"S-NAME"}, true},
 		{"no local row", listing("global", "core.editor\nvi", "global", "core.ignorecase\n0"), nil, true},
 		{"a local include", listing("local", "include.path\nx", "local", "core.editor\nvi"), nil, false},

@@ -145,6 +145,33 @@ func programKeys() []programKey {
 	}
 }
 
+// diskKeys is the disk list: each key of the table whose value names a program or a path, never a
+// credential, by its fixed parts as the table writes a key, with no section.* and no section.<x>.
+// It is docs/gitrun.md's disk list, which a test holds equal to it. A config-programs listing with
+// a row of the table off it is not put on disk (programsForm).
+func diskKeys() []string {
+	return []string{
+		"core.sshCommand", "core.gitProxy", "core.alternateRefsCommand", "core.fsmonitor", "core.hooksPath",
+		"core.editor", "core.pager", "remote.<name>.uploadpack", "remote.<name>.receivepack", "remote.<name>.vcs",
+		"remote.<name>.proxy", "remote.<name>.url", "remote.<name>.pushurl", "url.<base>.insteadOf",
+		"url.<base>.pushInsteadOf", "http.[<url>.]proxy", "http.[<url>.]sslCert", "http.[<url>.]sslKey",
+		"http.[<url>.]sslCAInfo", "http.[<url>.]sslCAPath", "http.[<url>.]pinnedPubkey", "http.[<url>.]proxySSLCert",
+		"http.[<url>.]proxySSLKey", "http.[<url>.]proxySSLCAInfo", "gc.recentObjectsHook", "filter.<driver>.clean",
+		"filter.<driver>.smudge", "filter.<driver>.process", "merge.<driver>.driver", "hook.[<name>.]command",
+		"sequence.editor", "gpg.[<format>.]program", "diff.<driver>.textconv", "trailer.<key>.cmd",
+		"trailer.<key>.command", "man.viewer", "man.<tool>.cmd", "man.<tool>.path", "help.browser", "web.browser",
+		"browser.<tool>.cmd", "browser.<tool>.path", "init.templateDir", "uploadpack.packObjectsHook",
+		"sendemail.[<identity>.]sendmailCmd", "sendemail.[<identity>.]smtpServer", "imap.tunnel", "diff.external",
+		"diff.<driver>.command", "difftool.<tool>.cmd", "mergetool.<tool>.cmd", "interactive.diffFilter",
+		"guitool.<name>.cmd",
+	}
+}
+
+// onDiskList is whether key, as git prints it, is one the disk list names.
+func onDiskList(key string) bool {
+	return slices.ContainsFunc(diskKeys(), func(k string) bool { return programKey{key: k}.matches(key) })
+}
+
 // matches is whether key, as git prints it, is one the row names.
 func (p programKey) matches(key string) bool {
 	section, rest, _ := strings.Cut(p.key, ".")
@@ -226,7 +253,7 @@ func (g *Git) Programs(ctx context.Context, root string) ([]Setting, error) {
 // NUL-separated (-z), so a value holds no line that reads as another key. It is one of the config
 // verbs that run without Writes (closed).
 func verbPrograms() Verb {
-	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing, keep: true, disk: true, told: true}
+	return Verb{Name: "config-programs", Args: words("config", "--list", "--show-scope", "-z"), Max: maxListing, keep: true, disk: true, form: programsForm}
 }
 
 // scopes is the scopes git's --show-scope prints for a key it read; command is gitrun's own pins.
@@ -281,7 +308,8 @@ func parsePrograms(out []byte) ([]Setting, bool, error) {
 // the command scope, its key and value as Programs answers them (toldKey, told); each
 // core.ignoreCase, its value true or false as ignoresCase reads it; and, where git listed a row of
 // the local scope and none of these is one, the local scope's core.repositoryformatversion with no
-// value, so the form reads as a repository's. A listing with a local or worktree include key
+// value, so the form reads as a repository's. A listing with a row of the table off the disk list
+// (diskKeys), or whose key as Programs answers it still holds an @, a local or worktree include key
 // (includeKey) or a fetch.bundleURI, whose readers refuse by the key, a listing parsePrograms
 // refuses, and one whose form does not read as it does, is not put on disk (false): the next
 // process runs it again.
@@ -308,7 +336,11 @@ func programsForm(out []byte) ([]byte, bool) {
 		case strings.EqualFold(string(key), "core.ignoreCase"):
 			add(string(scope), "core.ignorecase\n"+strconv.FormatBool(ignoreValue(value, valued)))
 		case ok && string(scope) != "command":
-			add(string(scope), toldKey(clean(toldKey(string(key))))+"\n"+told(row, clean(told(row, string(value)))))
+			k := toldKey(clean(toldKey(string(key))))
+			if !onDiskList(string(key)) || strings.Contains(k, "@") {
+				return nil, false
+			}
+			add(string(scope), k+"\n"+told(row, clean(told(row, string(value)))))
 		}
 	}
 	if local && !listed {

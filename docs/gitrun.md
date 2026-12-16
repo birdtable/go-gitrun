@@ -465,12 +465,15 @@ not moved. The folder holds kept git answers, ref names and program paths from t
 keep it per account, and never share it, cache it in CI or upload it. gitrun keeps there:
 
 - the configuration and work-tree reads config-programs, work-top, top-level, git-dir and
-  config-promisor, and their read sets, on the prints above. config-programs is kept as Programs
-  answers it: the key table's rows alone, with no header or credential value and no address's user
-  or password, in a key or a value, and each core.ignoreCase as true or false. No value of another
-  key reaches the store, and a listing with a local or worktree include key, or a fetch.bundleURI,
-  is not kept there; a run given its own environment (Input.Env), and its read set, are kept in
-  the process alone, as the store would hold its variables in the key;
+  config-promisor, and their read sets, on the prints above. config-programs is kept only where
+  every row of the key table it lists is on the disk list below, each key and value as Programs
+  answers it, so with no address's user or password, and each core.ignoreCase as true or false.
+  A listing with any other row of the table, a key that still holds an @ (a remote named by an
+  address with a user), a local or worktree include key, or a fetch.bundleURI, is not kept there,
+  and no value of a key off the table reaches the store. config-promisor is kept as one fixed key
+  where git printed any, never a key or a remote's name. A run given its own environment
+  (Input.Env), and its read set, are kept in the process alone, as the store would hold its
+  variables in the key;
 - a caller's read of refs, of these words alone, with no -c pair, no Input value and no
   environment of its own, on a Verb that neither writes nor reads stdin, an index or a bare git
   dir, and reaches no remote:
@@ -483,6 +486,26 @@ keep it per account, and never share it, cache it in CI or upload it. gitrun kee
   - `rev-parse` `--show-toplevel`, `--git-common-dir`, `--git-dir` or `--absolute-git-dir` alone,
     or `--symbolic-full-name` or `--verify` of one such revision;
 - HasFolder's cat-file, where the revision is HEAD or a full ref name.
+
+The disk list, each key of the table whose value names a program or a path and never a credential,
+by its fixed parts: `core.sshCommand`, `core.gitProxy`, `core.alternateRefsCommand`,
+`core.fsmonitor`, `core.hooksPath`, `core.editor`, `core.pager`, `remote.<name>.uploadpack`,
+`remote.<name>.receivepack`, `remote.<name>.vcs`, `remote.<name>.proxy`, `remote.<name>.url`,
+`remote.<name>.pushurl`, `url.<base>.insteadOf`, `url.<base>.pushInsteadOf`, `http.[<url>.]proxy`,
+`http.[<url>.]sslCert`, `http.[<url>.]sslKey`, `http.[<url>.]sslCAInfo`, `http.[<url>.]sslCAPath`,
+`http.[<url>.]pinnedPubkey`, `http.[<url>.]proxySSLCert`, `http.[<url>.]proxySSLKey`,
+`http.[<url>.]proxySSLCAInfo`, `gc.recentObjectsHook`, `filter.<driver>.clean`,
+`filter.<driver>.smudge`, `filter.<driver>.process`, `merge.<driver>.driver`,
+`hook.[<name>.]command`, `sequence.editor`, `gpg.[<format>.]program`, `diff.<driver>.textconv`,
+`trailer.<key>.cmd`, `trailer.<key>.command`, `man.viewer`, `man.<tool>.cmd`, `man.<tool>.path`,
+`help.browser`, `web.browser`, `browser.<tool>.cmd`, `browser.<tool>.path`, `init.templateDir`,
+`uploadpack.packObjectsHook`, `sendemail.[<identity>.]sendmailCmd`,
+`sendemail.[<identity>.]smtpServer`, `imap.tunnel`, `diff.external`, `diff.<driver>.command`,
+`difftool.<tool>.cmd`, `mergetool.<tool>.cmd`, `interactive.diffFilter`, and `guitool.<name>.cmd`.
+Off it, so that a listing with one is not kept: `core.askPass`, `credential.*`,
+`http.[<url>.]extraHeader`, `http.[<url>.]cookieFile`, `http.[<url>.]curloptResolve`,
+`protocol.[<name>.]allow`, `alias.*`, `pager.<cmd>`, every `sendemail` and `gpg` key but those
+above, `hook.[<name>.]event`, `diff.tool`, `merge.tool` and `submodule.<name>.update`.
 
 Any other word runs live: a short name, which git looks up six ways; `:short`, `upstream`, `push`,
 `HEAD`, `worktreepath`, `ahead-behind` or `if`; a sort; a pathspec. A caller's read's print holds
@@ -1147,6 +1170,7 @@ its error.
 | Programs refuses output git does not print, answering no list: a scope or an entry not ended by NUL, a scope git does not print, an entry with no key, a program key or its value not UTF-8 | TestProgramsRefusesOutputGitDoesNotPrint | parsePrograms takes any scope | `a scope git does not print: [{Scope:unknown Key:core.pager Value:less Use:read}], <nil>, want an error and no list` |
 | A row of the key table names its keys in any case of the section and the name, and no key of another form | TestEachKeyMatchesItsRowAlone | matches ignores whether a key has a subsection | `"remote.<name>.vcs" matches "remote.vcs": true, want false` |
 | The key table is "Every key whose value git runs", key for key and Use for Use; hooksOff refuses its UseHook rows, so the hook keys a Writes verb is refused on and the ones Programs answers as UseHook are one list | TestTheKeyTableIsTheDocsTable, TestAWritesVerbRunsOnlyWhereNoHookAConfigurationNamesCanRun | a row dropped from programKeys; `hook.[<name>.]event` made UseRead | `docs/gitrun.md names merge.<driver>.driver, checkout, which the key table lacks`; `the row "hook.[<name>.]event", read: docs/gitrun.md gives "hook" (true)` and `2.56.0, an event alone: <nil>, want NotReady HookConfig with the version found and a fix` |
+| The disk list is docs/gitrun.md's "The disk list", key for key, each key of fixed parts alone and of a row of the key table | TestTheDiskListIsTheDocsList | core.askPass added to diskKeys | `docs/gitrun.md's disk list is ["core.sshCommand" "core.gitProxy" ...]; diskKeys is ["core.sshCommand" "core.askPass" ...]` |
 | Merging reads the MERGE_HEAD file through no link and past no cap, and answers only commits it names by their own names | TestMergingReadsTheMergeHeadFile | Merging reads with os.ReadFile in place of readCapped; Merging skips the peel check | `Merging through a link: ["9cef..."], <nil>, want a *Failed`; `Merging of past the cap: <nil>, want a *Failed`; `Merging of a tag's object: <nil>, want a *Failed` |
 | WorkObjects runs no clean filter the attributes name, and hands git only a regular file reached through no link, with no leading double quote | TestWorkObjectsHashesTheWorkTreeAsItIs | verbWork drops `--no-filters`; regularFiles stats through links; regularFiles takes a leading `"` | `WorkObjects: the repository's program ran (".../prog ...")`; `WorkObjects:` with a link's target hashed; `WorkObjects: [], git hash-object failed: git exited 128: "fatal: line is badly quoted"` |
 | Status where the repository's own configuration sets a clean or process filter, in its local file, behind include.path, or in a linked worktree's config.worktree, is a `*NotReady`, FilterConfig, whose Found names the key and whose Fix is the fixed line; the program never runs and git status never starts | TestStatusRefusesAFilterTheRepositoryDefines | Status skips the refusal; Status reads the local scope alone | `local, clean: the repository's program ran (".../prog ...")`, and the same of the process, the include.path and the worktree; `a linked worktree's config.worktree: the repository's program ran (".../prog ...")` |
@@ -1341,6 +1365,6 @@ its error.
 | for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |
 | A store filled through a launcher whose git read one version answers a new Git that reads the same, and nothing to one that reads another: each read starts again | TestKeptByVersion | diskKey without the version | `refs answered from a store git 2.98.0 filled, through git 2.99.0` |
 | decodeResult and decodePaths take what was put and nothing else | TestKeptDecode | decodeResult takes trailing bytes | `decodeResult("\x02\x03out\x00\x00") took it` |
-| A store filled by every kept read (Ready, for-each-ref, rev-list --count, rev-parse, HasFolder, Programs, and a write-tree's filter read) holds no byte of an http.extraHeader token, a URL's password, in a remote's url or a url.<base>.insteadOf key, or a credential helper's argument, from the account's or the repository's configuration, or of a token in the write-tree's Env; a new Git answers Programs from it as the first did | TestKeptHoldsNoConfigValue | diskForm puts every run as it ran; onDisk keeps a run given an Env; readSet puts the set of a run not on disk | `the store's d716d912... holds the planted G-HDR-7f3a` (and each of the other six); `the store's e86c78c5... holds the planted E-TOKEN-4b19`; `the store's 3529f575... holds the planted E-TOKEN-4b19` |
-| config-programs's disk form holds no value of a key off the table, no header or credential value and no address's user or password; it reads as the listing does to parsePrograms, ignoresCase and includeKey; a listing whose one local row is off the table reads as a repository's; a local include or a fetch.bundleURI is not put | TestProgramsFormTellsOnlyTheTable | programsForm puts a row as git printed it; includeKey's check dropped; the local mark dropped | `every kind of value: the form holds S-HDR`; `a local include: programsForm put true, want false`; `a local row off the table alone: programsForm put false, want true` |
+| A store filled by every kept read (Ready, for-each-ref, rev-list --count, rev-parse, HasFolder, Programs, and a write-tree's filter read), with one credential-bearing key git documents planted at a time in the account's and the repository's configuration (an smtp password, a remote's url, pushurl and proxy, a url.<base>.insteadOf and pushInsteadOf base, an http proxy, extraHeader, cookieFile and sslCert, core.askPass, a credential helper and username, a remote named by an address with a user), holds no byte of its secret, or of a token in the write-tree's Env; a promisor remote named by an address with a user leaves its name in no file, HasFolder refusing it | TestKeptHoldsNoConfigValue | sendemail.[<identity>.]smtpPass added to diskKeys; promisorForm putting git's keys as printed; diskForm puts every run as it ran; onDisk keeps a run given an Env; readSet puts the set of a run not on disk | `--- FAIL: TestKeptHoldsNoConfigValue/smtp_password ... the store's 73b8ce4c... holds the planted G-smtp-password` (and L-, and the identity's); `--- FAIL: TestKeptHoldsNoConfigValue/promisor_remote_named_by_an_address_with_a_user ... the store's b7d45ca2... holds the planted P-TOKEN-6d2e`; `the store's 3c74ad6c... holds the planted E-TOKEN-4b19`; `the store's 3529f575... holds the planted E-TOKEN-4b19` |
+| config-programs's disk form holds no value of a key off the table and no address's user or password; a listing with a row of the table off the disk list (a header, a credential key, an smtp password) or a key still holding an @ is not put; what is put reads as the listing does to parsePrograms, ignoresCase and includeKey; a listing whose one local row is off the table reads as a repository's; a local include or a fetch.bundleURI is not put | TestProgramsFormTellsOnlyTheTable | programsForm puts a row's value as git printed it; the disk-list check dropped; includeKey's check dropped; the local mark dropped | `every kind of value on the list: the form holds S-PW`; `a header: programsForm put true, want false`; `a local include: programsForm put true, want false`; `a local row off the table: programsForm put false, want true` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |

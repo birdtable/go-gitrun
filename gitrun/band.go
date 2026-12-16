@@ -368,5 +368,15 @@ func verbPromisor() Verb {
 		Max:  maxStdout,
 		keep: true,
 		disk: true,
+		form: promisorForm,
 	}
+}
+
+// promisorForm is what a config-promisor run puts on disk: one fixed key where git printed any, its
+// readers counting keys alone, and never the keys git printed, which hold a remote's name.
+func promisorForm(out []byte) ([]byte, bool) {
+	if len(out) == 0 {
+		return out, true
+	}
+	return []byte("extensions.partialclone\x00"), true
 }
