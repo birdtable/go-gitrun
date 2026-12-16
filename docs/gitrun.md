@@ -492,7 +492,8 @@ git dir for HEAD and refs/worktree, refs/bisect and refs/rewritten (each folder 
 prefix names it, and every name under it) and the common dir for the rest, there or not; for a prefix, every folder and file under it; and the file of each symbolic ref one
 leads to, up to five. A revision of rev-list or rev-parse, and HasFolder's, names all six refs git
 looks a full name up as: itself, and it under refs/, refs/tags/, refs/heads/, refs/remotes/, and
-refs/remotes/ with /HEAD after, so a tag refs/tags/refs/heads/x moves a read of refs/heads/x. These are found again after the run, and the read is kept only where they
+refs/remotes/ with /HEAD after, so a tag refs/tags/refs/heads/x moves a read of refs/heads/x; a name of hex digits
+rests on its own file at the git dir's root too, there or not, which git reads first. These are found again after the run, and the read is kept only where they
 are the same. Nothing of a caller's is kept:
 
 - in a repository whose config names an extensions.refStorage other than files, or a
