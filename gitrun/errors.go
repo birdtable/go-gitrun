@@ -206,6 +206,9 @@ const (
 	// under refs/bundles/ for each ref a bundle holds, refs FetchTag does not write, and no option
 	// of fetch turns that off. Found is the key.
 	BundleConfig
+	// Promisor is a repository that names a promisor remote, for HasFolder: such a clone may lack a
+	// tree it names, and git answers a folder whose tree is not here as it answers no folder.
+	Promisor
 )
 
 // NotReady is what must be set before git can do what was asked. Found is the version of git found,
@@ -256,6 +259,8 @@ func (e *NotReady) Error() string {
 		return fmt.Sprintf("the tree's index marks %q assume-unchanged, or skip-worktree with its file in the tree, so git's clean check would not see a change to it and would remove the tree", e.Found)
 	case BundleConfig:
 		return fmt.Sprintf("the configuration sets %q, so git fetch would fetch the bundles it names first and write a ref under refs/bundles/ for each ref they hold, which no option of fetch turns off", e.Found)
+	case Promisor:
+		return "the repository names a promisor remote, so it may lack a tree, and a folder whose tree it lacks would read as no folder"
 	}
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
@@ -298,6 +303,8 @@ func (e *NotReady) Fix() string {
 		return "git config core.ignoreCase false in the tree, the value git sets itself on a file system that keeps case apart, or rename the file"
 	case BundleConfig:
 		return `git config --show-scope --show-origin --get-all fetch.bundleURI, and unset it in the file it names`
+	case Promisor:
+		return "read a clone made with no --filter"
 	case HiddenEntry:
 		return "git ls-files -v in the tree, then git update-index --no-assume-unchanged or --no-skip-worktree for each entry with a lower-case or S tag, and git config --unset core.ignoreStat"
 	}

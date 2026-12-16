@@ -340,39 +340,29 @@ tasks:
     internal: true
     deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
 
-  # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks.
+  # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks, which
+  # set up Go and fetch .golangci.yml's new-from-rev before the task: each is its member of ci and no more.
   ci-checks:
-    desc: 'the checks job on Linux: warm the caches, then task ci'
+    desc: "the checks job on Linux: task ci"
     cmds:
-      - task: ci-warm
-        vars: {JOB: ci}
+      - task: ci
 
   ci-checks-cross:
-    desc: 'the first half of the checks job on Windows: warm the caches, then task ci-cross'
+    desc: "the first half of the checks job on Windows: task ci-cross"
     cmds:
-      - task: ci-warm
-        vars: {JOB: ci-cross}
+      - task: ci-cross
 
   ci-checks-rest:
-    desc: 'the second half of the checks job on Windows: warm the caches, then task ci-rest'
+    desc: "the second half of the checks job on Windows: task ci-rest"
     cmds:
-      - task: ci-warm
-        vars: {JOB: ci-rest}
+      - task: ci-rest
 
   ci-checks-tag:
     desc: "the release tier's checks on Linux: ci without api, which a shallow clone cannot run"
     cmds:
-      - task: ci-warm
-        vars: {JOB: ci, RUN: ci-tag}
+      - task: ci-tag
 
   ci-checks-rest-tag:
     desc: "the release tier's second half on Windows: ci-rest without api"
     cmds:
-      - task: ci-warm
-        vars: {JOB: ci-rest, RUN: ci-rest-tag}
-
-  ci-warm:
-    internal: true
-    cmds:
-      - bash .github/ci/ci-warm.sh {{.JOB}}
-      - go tool -modfile=tools/task.mod task {{.RUN | default .JOB}}
+      - task: ci-rest-tag
