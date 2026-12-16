@@ -26,10 +26,11 @@ const maxKeptResult = 1 << 20
 
 // onDisk is whether a run of v, with the refs of in, is kept across processes by g: a caller's kept
 // read (keptShape), or gitrun's own read marked disk, those that answer the caller or decide only
-// what Ready decides. The hook, include and helper reads stay in the process, as every check before
-// a write reads live in a new one.
+// what Ready decides, and only a run given no environment of its own (in.Env), whose variables
+// would be in its key, which the store holds. The hook, include and helper reads stay in the process,
+// as every check before a write reads live in a new one.
 func (g *Git) onDisk(v Verb, in Input) bool {
-	return g.disk != nil && keepsConfigs && !v.Writes && !v.stream && (in.kept || v.disk)
+	return g.disk != nil && keepsConfigs && !v.Writes && !v.stream && len(in.Env) == 0 && (in.kept || v.disk)
 }
 
 // diskKey is the key a read of kind and key by the git at path is kept by on disk, or "" for a read

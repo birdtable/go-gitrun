@@ -455,7 +455,7 @@ func TestKeptNotByName(t *testing.T) {
 // password (a remote's url, and a url.<base>.insteadOf whose base holds one) and a credential
 // helper's argument planted in the account's and the repository's configuration, Ready, for-each-ref,
 // rev-list --count, rev-parse --git-common-dir, HasFolder, Programs and a write-tree, which reads the
-// configuration for filters, leave no file in the folder with any of them. A new Git on the store
+// configuration for filters, given a token in its Env as a caller's write would be, leave no file in the folder with any of them. A new Git on the store
 // answers Programs as the first did and starts no config read for it, so the listing was kept.
 //
 // What it costs when this fails: a token or a password from the configuration sits in a second
@@ -463,7 +463,7 @@ func TestKeptNotByName(t *testing.T) {
 func TestKeptHoldsNoConfigValue(t *testing.T) {
 	t.Parallel()
 	repo, home := keptClone(t)
-	secrets := []string{"G-HDR-7f3a", "G-PW-91c2", "G-CRED-55e1", "L-HDR-0b8d", "L-PW-3e7a", "L-BASE-c4d9", "L-CRED-a62f"}
+	secrets := []string{"G-HDR-7f3a", "G-PW-91c2", "G-CRED-55e1", "L-HDR-0b8d", "L-PW-3e7a", "L-BASE-c4d9", "L-CRED-a62f", "E-TOKEN-4b19"}
 	writeFile(t, filepath.Join(home, ".gitconfig"), "[include]\n\tpath = inc\n"+
 		"[http]\n\textraHeader = Authorization: Bearer G-HDR-7f3a\n"+
 		"[remote \"up\"]\n\turl = https://acme:G-PW-91c2"+userAt+"example.invalid/x.git\n"+
@@ -489,7 +489,7 @@ func TestKeptHoldsNoConfigValue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Programs: %v", err)
 	}
-	if _, err := g.Run(t.Context(), repo, writeTree(0), Input{Hooks: value(t, Path(), t.TempDir())}); err != nil {
+	if _, err := g.Run(t.Context(), repo, writeTree(0), Input{Hooks: value(t, Path(), t.TempDir()), Env: []string{"ACME_TOKEN=E-TOKEN-4b19"}}); err != nil {
 		t.Fatalf("write-tree: %v", err)
 	}
 	r := &runs{}

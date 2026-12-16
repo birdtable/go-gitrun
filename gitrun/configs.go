@@ -78,7 +78,8 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res 
 			return res, false, nil
 		}
 	}
-	disk := g.diskKey(g.onDisk(v, in), c.Path, "run", key)
+	on := g.onDisk(v, in)
+	disk := g.diskKey(on, c.Path, "run", key)
 	if disk != "" {
 		if b, ok := g.disk.Get(disk); ok {
 			if kept, err := decodeResult(b); err == nil {
@@ -86,7 +87,7 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res 
 			}
 		}
 	}
-	set, known := g.readSet(ctx, c)
+	set, known := g.readSet(ctx, c, on)
 	var refs []string
 	if known && in.kept {
 		refs, known = refsOf(c.Dir, in.refs)
@@ -163,10 +164,12 @@ func runKey(c proc.Cmd, stdin []byte) string {
 //
 // The set is kept with a print of it too, taken across the include read, and is found again only
 // where that read's set and the set found after it are the set it was begun on, so a set kept is
-// one no file moved under. A Git made with KeepIn keeps it in its store too, on the same print.
-func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
+// one no file moved under. A Git made with KeepIn keeps it in its store too, on the same print, for a
+// run kept there (on), and reads it from there for that run alone: a set's key holds the run's
+// environment.
+func (g *Git) readSet(ctx context.Context, c proc.Cmd, on bool) ([]string, bool) {
 	key := setKey(c)
-	if paths, ok := g.keptSet(c.Path, key); ok {
+	if paths, ok := g.keptSet(c.Path, key, on); ok {
 		return paths, true
 	}
 	paths, ok := baseSet(c.Path, c.Dir, c.Env)
@@ -192,7 +195,7 @@ func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 		if slices.Equal(got, paths) {
 			if print.Settled() {
 				g.configs.sets.put(key, keptSet{paths: got, print: print})
-				if k := g.diskKey(g.disk != nil, c.Path, "set", key); k != "" && len(got) <= maxKeptPaths {
+				if k := g.diskKey(on, c.Path, "set", key); k != "" && len(got) <= maxKeptPaths {
 					_ = g.disk.Put(k, encodePaths(got), print) //nolint:errcheck // a Put that fails keeps nothing, as runConfig's
 				}
 			}
@@ -203,14 +206,15 @@ func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 	return nil, false
 }
 
-// keptSet is the read set kept at key, in this Git or in its store, while no file of it moved.
-func (g *Git) keptSet(path, key string) ([]string, bool) {
+// keptSet is the read set kept at key, in this Git or, for a run kept there (on), in its store, while no file
+// of it moved.
+func (g *Git) keptSet(path, key string, on bool) ([]string, bool) {
 	if s, ok := g.configs.sets.get(key); ok {
 		if _, moved := s.print.Moved(); !moved {
 			return s.paths, true
 		}
 	}
-	k := g.diskKey(g.disk != nil, path, "set", key)
+	k := g.diskKey(on, path, "set", key)
 	if k == "" {
 		return nil, false
 	}
