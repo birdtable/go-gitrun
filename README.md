@@ -142,6 +142,10 @@ go-gitrun is tested on Linux, macOS and Windows. Give `New` the full path, such 
 - On Linux and macOS a `Git` keeps the output of its own config reads until a file they read
   changes, so a second `Status` starts one git, not six. On Windows, where a file's stat has no
   change time, it reads them every time. See [docs/gitrun.md](docs/gitrun.md#the-kept-configuration-reads).
+- On Linux and macOS a `Git` made with `KeepIn(folder)` also keeps those reads, and your
+  `for-each-ref`, `rev-list --count`, `rev-parse` and `HasFolder` reads of refs, on disk, so a new
+  process starts one git (`git version`) for them, not one each. On Windows it keeps nothing there.
+  See [docs/gitrun.md](docs/gitrun.md#the-kept-reads-across-processes).
 - The ARM builds for Linux and Windows, and Intel macOS, are built and vetted in CI but not tested.
 
 ## Compared with
