@@ -13,73 +13,58 @@ import (
 	"time"
 
 	"github.com/birdtable/go-files/fileprint"
+	"github.com/birdtable/go-files/keep"
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
 	"github.com/birdtable/go-proc/proc"
 )
 
-// memStore is a store in memory, as go-files' keep.Store answers: Get answers a value while the
-// print it was put with has not moved. A Put of a print not settled fails the test, since gitrun
-// puts none (the store would refuse it anyway); junk makes every Get answer bytes gitrun never puts.
-type memStore struct {
-	t    *testing.T
-	mu   sync.Mutex
-	kept map[string]memEntry
-	junk bool
+// spyStore is go-files' keep store of a Git made with KeepIn, which records each key gitrun puts
+// there and the print it puts it with, and fails the test on a Put of a print not settled: gitrun
+// offers none (keep would refuse it, and keep nothing). Every Get and Put is keep's own.
+type spyStore struct {
+	*keep.Store
+	t   *testing.T
+	mu  sync.Mutex
+	put map[string]fileprint.Print
 }
 
-type memEntry struct {
-	val   []byte
-	print fileprint.Print
-}
-
-func newMemStore(t *testing.T) *memStore { return &memStore{t: t, kept: map[string]memEntry{}} }
-
-func (s *memStore) Get(key string) ([]byte, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.junk {
-		return []byte("\xffjunk"), true
-	}
-	e, ok := s.kept[key]
-	if !ok {
-		return nil, false
-	}
-	if _, moved := e.print.Moved(); moved {
-		return nil, false
-	}
-	return bytes.Clone(e.val), true
-}
-
-func (s *memStore) Put(key string, val []byte, p fileprint.Print) error {
+func (s *spyStore) Put(key string, val []byte, p fileprint.Print) error {
 	if !p.Settled() {
 		s.t.Errorf("Put(%q) of a print not settled", key)
-		return errors.New("not settled")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.kept[key] = memEntry{val: bytes.Clone(val), print: p}
-	return nil
+	s.put[key] = p
+	s.mu.Unlock()
+	return s.Store.Put(key, val, p)
 }
 
-// paths is every path a print of s holds.
-func (s *memStore) paths() []string {
+// paths is every path a print gitrun put holds.
+func (s *spyStore) paths() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var all []string
-	for _, e := range s.kept {
-		all = append(all, e.print.Paths()...)
+	for _, p := range s.put {
+		all = append(all, p.Paths()...)
 	}
 	slices.Sort(all)
 	return slices.Compact(all)
 }
 
-func (s *memStore) len() int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return len(s.kept)
-}
+// keepFolder is a folder for a keep store, which KeepIn makes.
+func keepFolder(t *testing.T) string { return filepath.Join(t.TempDir(), "kept") }
 
-func withStore(s store) Option { return func(o *options) { o.testStore = s } }
+// spied is a Git made with KeepIn(folder) and WithHome(home), its store watched by a spyStore; on
+// a system that keeps nothing the spyStore records nothing.
+func spied(t *testing.T, r *runs, home, folder string) (*Git, *spyStore) {
+	t.Helper()
+	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
+	s := &spyStore{t: t, put: map[string]fileprint.Print{}}
+	if ks, ok := g.disk.(*keep.Store); ok {
+		s.Store = ks
+		g.disk = s
+	}
+	return g, s
+}
 
 // keptCall is one read the done-when names, run on a Git in a repository.
 type keptCall struct {
@@ -125,15 +110,16 @@ func keptClone(t *testing.T) (repo, home string) {
 	return repo, home
 }
 
-// fillStore runs every call on a new Git with s and answers what each printed.
-func fillStore(t *testing.T, s store, repo, home string) map[string]string {
+// fillStore runs every call on a new Git made with KeepIn(folder), and answers what each printed
+// and the spyStore of its store.
+func fillStore(t *testing.T, folder, repo, home string) (map[string]string, *spyStore) {
 	t.Helper()
-	g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), withStore(s))
+	g, s := spied(t, &runs{}, home, folder)
 	got := map[string]string{}
 	for _, c := range keptCalls() {
 		got[c.name] = c.run(t, g, repo)
 	}
-	return got
+	return got, s
 }
 
 // TestKeptAcrossProcesses is the done-when: a new Git with the same store, as a new process is,
@@ -146,11 +132,11 @@ func fillStore(t *testing.T, s store, repo, home string) map[string]string {
 // a read another process kept wrong.
 func TestKeptAcrossProcesses(t *testing.T) {
 	repo, home := keptClone(t)
-	s := newMemStore(t)
+	folder := keepFolder(t)
 	settle(t)
-	want := fillStore(t, s, repo, home)
+	want, _ := fillStore(t, folder, repo, home)
 	r := &runs{}
-	g := newGit(t, gittest.GitPath(t), r, WithHome(home), withStore(s))
+	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
 	for _, c := range keptCalls() {
 		if got := c.run(t, g, repo); got != want[c.name] {
 			t.Errorf("%s answered %q from the store, and %q live", c.name, got, want[c.name])
@@ -209,12 +195,11 @@ func TestKeptReadsAgain(t *testing.T) {
 	for i, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
 			c := clones[i]
-			s := newMemStore(t)
-			fillStore(t, s, c.repo, c.home)
+			folder := keepFolder(t)
+			fillStore(t, folder, c.repo, c.home)
 			row.change(t, c.repo, c.home, c.other)
 			r := &runs{}
-			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home))
-			g.disk = s
+			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home), KeepIn(folder))
 			for _, call := range keptCalls() {
 				n := len(r.list())
 				call.run(t, g, c.repo)
@@ -241,8 +226,7 @@ func TestKeptMissesPerPath(t *testing.T) {
 	settle(t)
 	held := map[string][]string{} // a path, relative to "repo/" or "home/", and the reads that hold it
 	for _, c := range keptCalls() {
-		s := newMemStore(t)
-		g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(probeHome), withStore(s))
+		g, s := spied(t, &runs{}, probeHome, keepFolder(t))
 		c.run(t, g, probeRepo)
 		for _, p := range s.paths() {
 			rel, ok := relTo(p, probeRepo, probeHome)
@@ -286,14 +270,13 @@ func TestKeptMissesPerPath(t *testing.T) {
 	for i, w := range rows {
 		t.Run(w.how+" "+w.rel, func(t *testing.T) {
 			c := clones[i]
-			s := newMemStore(t)
-			fillStore(t, s, c.repo, c.home)
+			folder := keepFolder(t)
+			fillStore(t, folder, c.repo, c.home)
 			if w.rel != "" {
 				move(t, abs(w.rel, c.repo, c.home), w.how)
 			}
 			r := &runs{}
-			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home))
-			g.disk = s
+			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home), KeepIn(folder))
 			for _, call := range keptCalls() {
 				n := len(r.list())
 				_ = runQuiet(t, call, g, c.repo)
@@ -375,7 +358,7 @@ func move(t *testing.T, p, how string) {
 }
 
 // TestKeptNothingUnsettled: a read whose files changed inside fileprint's window keeps nothing,
-// in the store (memStore fails a Put of a print not settled): the configuration is settled, so its
+// in the store (gitrun puts no print not settled, which spyStore fails, and keep keeps nothing of one): the configuration is settled, so its
 // set is kept, and a ref moved just before the reads leaves each read of refs to run again in a new
 // Git.
 //
@@ -388,10 +371,10 @@ func TestKeptNothingUnsettled(t *testing.T) {
 	repo, home := keptClone(t)
 	settle(t)
 	hostGit(t, repo, "update-ref", "HEAD", "HEAD~1")
-	s := newMemStore(t)
-	fillStore(t, s, repo, home)
+	folder := keepFolder(t)
+	fillStore(t, folder, repo, home)
 	r := &runs{}
-	g := newGit(t, gittest.GitPath(t), r, WithHome(home), withStore(s))
+	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
 	for _, call := range keptCalls() {
 		n := len(r.list())
 		call.run(t, g, repo)
@@ -409,11 +392,18 @@ func TestKeptNothingUnsettled(t *testing.T) {
 func TestKeptJunkIsAMiss(t *testing.T) {
 	repo, home := keptClone(t)
 	settle(t)
-	want := fillStore(t, newMemStore(t), repo, home)
-	s := newMemStore(t)
-	s.junk = true
+	folder := keepFolder(t)
+	want, s := fillStore(t, folder, repo, home)
+	if keptHere && len(s.put) == 0 {
+		t.Fatal("the reads put nothing in the store")
+	}
+	for key, p := range s.put {
+		if err := s.Store.Put(key, []byte("\xffjunk"), p); err != nil {
+			t.Fatalf("Put(%q): %v", key, err)
+		}
+	}
 	r := &runs{}
-	g := newGit(t, gittest.GitPath(t), r, WithHome(home), withStore(s))
+	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
 	for _, c := range keptCalls() {
 		n := len(r.list())
 		if got := c.run(t, g, repo); got != want[c.name] {
@@ -432,11 +422,11 @@ func TestKeptJunkIsAMiss(t *testing.T) {
 func TestKeptConcurrentWriters(t *testing.T) {
 	repo, home := keptClone(t)
 	settle(t)
-	want := fillStore(t, newMemStore(t), repo, home)
-	s := newMemStore(t)
+	want, _ := fillStore(t, keepFolder(t), repo, home)
+	folder := keepFolder(t)
 	var wg sync.WaitGroup
 	for range 2 {
-		g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), withStore(s))
+		g := newGit(t, gittest.GitPath(t), &runs{}, WithHome(home), KeepIn(folder))
 		for range 4 {
 			wg.Go(func() {
 				out, err := g.Run(t.Context(), repo, verbOf("refs"), Input{})
@@ -644,4 +634,40 @@ func FuzzDecodePaths(f *testing.F) {
 // and is not kept across processes: a start of it says nothing of whether a read was kept.
 func read(r *runs, n int) []string {
 	return slices.DeleteFunc(since(r, n), func(v string) bool { return v == "version" })
+}
+
+// TestKeepInRefuses: New refuses KeepIn of a path that is not absolute and clean, or holds a
+// control character, and, where a Git keeps, a folder an entry in which could be another
+// account's: one open to its group, or a link to a folder (keep.ErrNotTrusted). A missing folder is
+// made, mode 0700.
+//
+// What it costs when this fails: skein status reads an answer another account wrote in a folder
+// it could write, or keeps reads in a folder no one named.
+func TestKeepInRefuses(t *testing.T) {
+	for _, folder := range []string{"", "kept", t.TempDir() + string(filepath.Separator) + ".." + string(filepath.Separator) + "kept", filepath.Join(t.TempDir(), "k\nept")} {
+		if _, err := New(gittest.GitPath(t), KeepIn(folder)); !errors.Is(err, errBadPath) {
+			t.Errorf("New(KeepIn(%q)): %v, want errBadPath", folder, err)
+		}
+	}
+	made := keepFolder(t)
+	newGit(t, gittest.GitPath(t), &runs{}, KeepIn(made))
+	if !keptHere {
+		return
+	}
+	if fi, err := os.Lstat(made); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Errorf("KeepIn made %s as %v, %v; want a folder of mode 0700", made, fi, err)
+	}
+	open := t.TempDir()
+	if err := os.Chmod(open, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(made, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, folder := range []string{open, link} {
+		if _, err := New(gittest.GitPath(t), KeepIn(folder)); !errors.Is(err, keep.ErrNotTrusted) {
+			t.Errorf("New(KeepIn(%q)): %v, want keep.ErrNotTrusted", folder, err)
+		}
+	}
 }

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/birdtable/go-files/keep"
 	"github.com/birdtable/go-gitrun/gitenv"
 )
 
@@ -76,9 +78,8 @@ type options struct {
 	// testWalked is a test's change to the folder between TreeOf's walk and its reads: only a
 	// _test.go file of this package sets it, and New reads it only under testing.Testing().
 	testWalked func(folder string)
-	// testStore is a test's store, in place of KeepIn's folder: only a _test.go file of this
-	// package sets it, and New reads it only under testing.Testing().
-	testStore store
+	keep       string
+	keepSet    bool
 }
 
 // WithCheck has f called before every run with the path New was given, and the path f answers is
@@ -111,6 +112,18 @@ func WithDeadline(d time.Duration) Option {
 // returns only once f has.
 func WithOnRun(f func(Ran)) Option {
 	return func(o *options) { o.onRun = f }
+}
+
+// KeepIn has the Git keep reads across processes in a go-files keep store in folder, as
+// docs/gitrun.md#the-kept-reads-across-processes says: a new Git on the same folder, as a new
+// process makes, starts no git for a read another kept while no file it rests on has moved. folder
+// is a path of this system: New refuses one that is not absolute and clean, or holds a control
+// character, and makes it, mode 0700, where it is missing. New refuses with keep.ErrNotTrusted a
+// folder that is a link, not a folder, another account's, open to its group or others, or carrying
+// an access list. The folder should be the Git's alone. On Windows, and off Linux and macOS, nothing
+// is kept there.
+func KeepIn(folder string) Option {
+	return func(o *options) { o.keep, o.keepSet = folder, true }
 }
 
 // Ran is the record of one run: the verb's name, the argv as it was started (the path first), its
@@ -167,9 +180,6 @@ func New(path string, opts ...Option) (*Git, error) {
 	}
 	if testing.Testing() {
 		g.walked = o.testWalked
-		if o.testStore != nil && keepsConfigs {
-			g.disk = o.testStore
-		}
 	}
 	if o.homeSet {
 		if err := checkPath(o.home); err != nil {
@@ -180,6 +190,20 @@ func New(path string, opts ...Option) (*Git, error) {
 			return nil, fmt.Errorf("%w: the home folder: %w", errBadPath, err)
 		}
 		g.home = home
+	}
+	if o.keepSet {
+		if err := checkPath(o.keep); err != nil {
+			return nil, fmt.Errorf("the keep folder: %w", err)
+		}
+		s, err := keep.Open(o.keep)
+		if err != nil {
+			return nil, fmt.Errorf("the keep folder: %w", err)
+		}
+		// A Git has no Close: the store lets go of its folder once the Git is unreachable.
+		runtime.AddCleanup(g, func(s *keep.Store) { _ = s.Close() }, s)
+		if keepsConfigs {
+			g.disk = s
+		}
 	}
 	return g, nil
 }
