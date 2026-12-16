@@ -433,8 +433,9 @@ kept:
 
 - on Windows, whose stat gives no change time, so a writer that keeps a file's size and sets its
   modification time back leaves its print as it was (configs_windows.go);
-- for a folder with no `.git` of its own, as below the top of a work tree, where git looks in the
-  folders above;
+- for a folder with no `.git` of its own, as below the top of a work tree, or whose `.git` folder
+  git takes for no repository (HEAD no regular file in it, objects or refs no folder in its common
+  dir), where git looks in the folders above;
 - under an environment that names GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR, GIT_CONFIG,
   GIT_CONFIG_SYSTEM, any other GIT_CONFIG_* but GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM,
   XDG_CONFIG_HOME, GIT_CEILING_DIRECTORIES or a name twice, or that lacks GIT_CONFIG_NOSYSTEM=1:
@@ -1306,6 +1307,7 @@ its error.
 | Once Status's reads are kept, an edit to the repository's config, its config.worktree, WithHome's .gitconfig, an include's file, one made after the read, one named by `~/` from the home, or an includeIf's file whose condition does not hold, has the next Status read the configuration again and answer what it now says: a clean filter of the repository's own is a `*NotReady`, FilterConfig | TestAnEditToAFileOfTheReadSetIsReadAgain | runConfig takes a kept read without its print's Moved; readSet leaves out the include files; baseSet leaves out the home's files; baseSet leaves out config.worktree | `Status after the edit started ["status"], want the configuration read again`; `Status after the edit added a filter to the repository's configuration: <nil>, want a *NotReady, FilterConfig` |
 | A Status whose files were written inside fileprint.Settle keeps nothing, and starts no include read | TestAReadInsideTheSettleWindowIsNotKept | readSet starts the include read before its files are settled; every print taken as settled | `Status 1 inside the window started ["version" "config-include-set" "config-programs" ...], want no include read: it keeps nothing` |
 | A Status of a folder with no .git of its own, below the top of its work tree, keeps nothing | TestNoReadIsKeptBelowTheTopOfAWorkTree | baseSet takes `<folder>/.git` for the git dir where there is none | `Status 2 of a folder below the top started ["status"], want the configuration read` |
+| A folder in a work tree whose .git is an empty folder, which git passes by for the repository above, keeps nothing: a branch moved above reads again, in the same Git and in a new one made with KeepIn | TestKeptNotEmptyDotGit | isRepo answers true | `a new Git answered refs without starting git after the change` |
 | An include value is a path as git reads it: after the folder of the file that names it, `~/` from the home, `:(optional)` taken off; `~user/`, `%(prefix)/`, an empty value, one from no file, and `~/` with no home are not followed, and nothing is kept | TestParseIncludeSetReadsEachPathAsGitDoes | parseIncludeSet follows `~user/` as a relative path | `parseIncludeSet("file:/etc/a\|include.path\n~other/x\|"): ["/etc/~other/x"], <nil>; want it refused` |
 | An environment that names a git dir, a work tree, a common dir, a system file, an XDG folder, a GIT_CONFIG_* pair, a ceiling, or a name twice, or that lacks GIT_CONFIG_NOSYSTEM=1, has no read set | TestBaseSetKeepsNothingForAnEnvironmentItDoesNotFollow | baseSet reads envNotKept's names | `baseSet with GIT_DIR=<repo>: [...], known; want not known` |
 | A pipe at the git dir's commondir is opened with no wait for a writer and is no regular file: baseSet answers at once that it cannot say the set (Linux, macOS) | TestBaseSetOpensAPipeWithoutWaiting | readSmall opens with os.Open | `baseSet with a pipe at commondir did not answer in 10s: it waits on the pipe` |

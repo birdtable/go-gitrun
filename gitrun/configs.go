@@ -276,7 +276,7 @@ func baseSet(path, dir string, env []string) ([]string, bool) {
 
 // gitDirs is the .git of the work tree at dir, the git dir it is or names (pointed), and the
 // common dir that git dir's commondir file names, or the git dir where it has none; false where
-// gitrun cannot read either.
+// gitrun cannot read either, or for a .git folder git takes for no repository (isRepo).
 func gitDirs(dir string) (dotGit, gitDir, common string, ok bool) {
 	dotGit = filepath.Join(dir, ".git")
 	if gitDir, ok = pointed(dotGit, dir); !ok {
@@ -292,7 +292,22 @@ func gitDirs(dir string) (dotGit, gitDir, common string, ok bool) {
 			return "", "", "", false
 		}
 	}
-	return dotGit, gitDir, common, true
+	return dotGit, gitDir, common, gitDir != dotGit || isRepo(gitDir, common)
+}
+
+// isRepo is whether a .git folder is a repository as git takes one: HEAD a regular file in it, and
+// objects and refs folders in its common dir. git passes any other .git folder by and looks in the
+// folders above, which gitrun does not follow, so such a folder keeps nothing.
+func isRepo(gitDir, common string) bool {
+	if fi, err := os.Lstat(filepath.Join(gitDir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
+		return false
+	}
+	for _, name := range []string{"objects", "refs"} {
+		if fi, err := os.Lstat(filepath.Join(common, name)); err != nil || !fi.IsDir() {
+			return false
+		}
+	}
+	return true
 }
 
 // pointed is the git dir dotGit is or names: dotGit itself where it is a folder, the path a .git

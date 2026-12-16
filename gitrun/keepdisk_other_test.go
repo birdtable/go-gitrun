@@ -375,6 +375,23 @@ func againAfter(t *testing.T, home, dir string, calls []keptCall, change func())
 	}
 }
 
+// TestKeptNotEmptyDotGit: in a folder sub of a repository's work tree whose .git is an empty
+// folder, which git passes over to answer from the repository above, nothing is kept: a branch
+// moved in the repository above reads again, in the process and across processes.
+//
+// What it costs when this fails: under a container mount or a failed init, every process answers
+// the parent repository's refs and configuration as they were when the store was filled.
+func TestKeptNotEmptyDotGit(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(filepath.Join(sub, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settle(t)
+	againAfter(t, home, sub, keptCalls(), func() { hostGit(t, repo, "update-ref", "HEAD", "HEAD~1") })
+}
+
 // TestKeptNotByName: a caller's Verb that takes the name of one of gitrun's own kept reads is kept
 // only in keptShape's forms, never by the name: a rev-parse of a branch named "git-dir" reads again
 // once the branch moves, in the process and across processes.
