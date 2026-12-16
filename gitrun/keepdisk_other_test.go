@@ -3,9 +3,13 @@
 package gitrun
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/birdtable/go-gitrun/gitenv/gittest"
 )
@@ -17,6 +21,7 @@ import (
 // What it costs when this fails: skein status shows a branch where it was before a commit, a fetch
 // or a checkout, or reads under a configuration no longer there.
 func TestKeptReadsAgain(t *testing.T) {
+	t.Parallel()
 	all := []string{"refs", "count", "common", "folder"}
 	rows := []struct {
 		name   string
@@ -24,19 +29,24 @@ func TestKeptReadsAgain(t *testing.T) {
 		reads  []string
 	}{
 		{"a moved ref", func(t *testing.T, repo, _, _ string) {
+			t.Helper()
 			hostGit(t, repo, "update-ref", "HEAD", "HEAD~1")
 		}, []string{"refs", "count", "folder"}},
 		{"a fetch that moved a ref", func(t *testing.T, repo, _, other string) {
+			t.Helper()
 			hostGit(t, other, "-c", "user.name=x", "-c", "user.email=x@invalid", "commit", "-q", "--allow-empty", "-m", "three")
 			hostGit(t, repo, "fetch", "-q", other, "+HEAD:refs/heads/fetched")
 		}, []string{"refs"}},
 		{"a checkout", func(t *testing.T, repo, _, _ string) {
+			t.Helper()
 			hostGit(t, repo, "checkout", "-q", "--detach", "HEAD~1")
 		}, all},
 		{"a config change", func(t *testing.T, repo, _, _ string) {
+			t.Helper()
 			hostGit(t, repo, "config", "core.abbrev", "10")
 		}, all},
 		{"an included config's change", func(t *testing.T, _, home, _ string) {
+			t.Helper()
 			writeFile(t, filepath.Join(home, "inc"), "[core]\n\tabbrev = 11\n", 0o600)
 		}, all},
 	}
@@ -51,6 +61,7 @@ func TestKeptReadsAgain(t *testing.T) {
 	settle(t)
 	for i, row := range rows {
 		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
 			c := clones[i]
 			folder := keepFolder(t)
 			fillStore(t, folder, c.repo, c.home)
@@ -66,4 +77,226 @@ func TestKeptReadsAgain(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestKeptMissesPerPath is the ruling's miss test per row: every path any kept entry of a read's
+// print holds, rewritten, removed, touched (a folder) or made where it is not, reads again in a new
+// Git on the same store, for each read whose entries hold it; and a clone where nothing moved
+// starts none. The paths are the prints' own, so a path the set gains is tested with no change
+// here. The git's own file, outside the clone and the home, is the one path not changed.
+//
+// What it costs when this fails: a file a read rests on changes, and a kept answer stands over it.
+func TestKeptMissesPerPath(t *testing.T) {
+	t.Parallel()
+	probeRepo, probeHome := keptClone(t)
+	settle(t)
+	held := map[string][]string{} // a path, relative to "repo/" or "home/", and the reads that hold it
+	for _, c := range keptCalls() {
+		g, s := spied(t, &runs{}, probeHome, keepFolder(t))
+		c.run(t, g, probeRepo)
+		for _, p := range s.paths() {
+			rel, ok := relTo(p, probeRepo, probeHome)
+			if !ok {
+				if p != gittest.GitPath(t) {
+					t.Errorf("%s's print holds %s, outside the clone and the home, and not the git", c.name, p)
+				}
+				continue
+			}
+			held[rel] = append(held[rel], c.name)
+		}
+	}
+	type row struct{ rel, how string }
+	var rows []row
+	for rel := range held {
+		fi, err := os.Lstat(abs(rel, probeRepo, probeHome))
+		switch {
+		case errors.Is(err, os.ErrNotExist):
+			rows = append(rows, row{rel, "made"})
+		case err != nil:
+			t.Fatal(err)
+		case fi.IsDir():
+			rows = append(rows, row{rel, "touched"})
+		default:
+			rows = append(rows, row{rel, "rewritten"}, row{rel, "removed"})
+		}
+	}
+	rows = append(rows, row{"", "nothing moved"})
+	slices.SortFunc(rows, func(a, b row) int { return strings.Compare(a.rel+a.how, b.rel+b.how) })
+	for _, want := range []string{"repo/.git/packed-refs", "repo/.git/shallow", "repo/.git/objects/info/alternates", "repo/.git/reftable", "repo/.git/HEAD", "repo/.git/config", "home/inc"} {
+		if _, ok := held[want]; !ok {
+			t.Errorf("no print holds %s", want)
+		}
+	}
+	type made struct{ repo, home string }
+	clones := make([]made, len(rows))
+	for i := range rows {
+		clones[i].repo, clones[i].home = keptClone(t)
+	}
+	settle(t)
+	for i, w := range rows {
+		t.Run(w.how+" "+w.rel, func(t *testing.T) {
+			t.Parallel()
+			c := clones[i]
+			folder := keepFolder(t)
+			fillStore(t, folder, c.repo, c.home)
+			if w.rel != "" {
+				move(t, abs(w.rel, c.repo, c.home), w.how)
+			}
+			r := &runs{}
+			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home), KeepIn(folder))
+			for _, call := range keptCalls() {
+				n := len(r.list())
+				_ = runQuiet(t, call, g, c.repo)
+				started := len(read(r, n)) > 0
+				switch {
+				case w.rel == "" && started:
+					t.Errorf("%s started %q with nothing moved", call.name, read(r, n))
+				case slices.Contains(held[w.rel], call.name) && !started:
+					t.Errorf("%s answered from the store with %s %s", call.name, w.rel, w.how)
+				}
+			}
+		})
+	}
+}
+
+// runQuiet runs call where a changed file may make git fail: the test asks only whether git started.
+func runQuiet(t *testing.T, call keptCall, g *Git, repo string) error {
+	t.Helper()
+	if call.name == "folder" {
+		_, err := g.HasFolder(t.Context(), repo, "HEAD", "d", "e")
+		return err
+	}
+	_, err := g.Run(t.Context(), repo, verbOf(call.name), Input{})
+	return err
+}
+
+func relTo(p, repo, home string) (string, bool) {
+	if rest, ok := strings.CutPrefix(p, repo+string(filepath.Separator)); ok {
+		return "repo/" + filepath.ToSlash(rest), true
+	}
+	if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
+		return "home/" + filepath.ToSlash(rest), true
+	}
+	return "", false
+}
+
+func abs(rel, repo, home string) string {
+	if rest, ok := strings.CutPrefix(rel, "repo/"); ok {
+		return filepath.Join(repo, filepath.FromSlash(rest))
+	}
+	return filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(rel, "home/")))
+}
+
+// move changes p as how says: made where it is not, a folder touched, or a file rewritten with
+// the bytes it holds, or removed.
+func move(t *testing.T, p, how string) {
+	t.Helper()
+	switch how {
+	case "made":
+		writeFile(t, p, "", 0o600)
+	case "touched":
+		now := time.Now()
+		if err := os.Chtimes(p, now, now); err != nil {
+			t.Fatal(err)
+		}
+	case "rewritten":
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	case "removed":
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestKeptNothingUnsettled: a read whose files changed inside fileprint's window keeps nothing,
+// in the store (gitrun puts no print not settled, which spyStore fails, and keep keeps nothing of one): the configuration is settled, so its
+// set is kept, and a ref moved just before the reads leaves each read of refs to run again in a new
+// Git.
+//
+// What it costs when this fails: a ref written in the same tick as the read leaves the old answer
+// kept under a print that cannot tell it moved.
+func TestKeptNothingUnsettled(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	settle(t)
+	hostGit(t, repo, "update-ref", "HEAD", "HEAD~1")
+	folder := keepFolder(t)
+	fillStore(t, folder, repo, home)
+	r := &runs{}
+	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
+	for _, call := range keptCalls() {
+		n := len(r.list())
+		call.run(t, g, repo)
+		if call.name != "common" && len(read(r, n)) == 0 {
+			t.Errorf("%s of a ref moved just before it was kept", call.name)
+		}
+	}
+}
+
+// TestKeptPerWorktreeFolder: a for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a
+// linked worktree is kept on that worktree's own folder, as git lists it there: a ref made there
+// (as git bisect bad makes refs/bisect/bad) reads again in a new Git on the same store.
+//
+// What it costs when this fails: a git bisect in a linked worktree leaves the list it had before
+// kept, and the next process answers it.
+func TestKeptPerWorktreeFolder(t *testing.T) {
+	t.Parallel()
+	type made struct{ tree, home string }
+	folders := []string{"refs/bisect", "refs/worktree", "refs/rewritten"}
+	trees := make([]made, len(folders))
+	for i := range folders {
+		repo, home := keptClone(t)
+		tree := filepath.Join(t.TempDir(), "tree")
+		hostGit(t, repo, "worktree", "add", "-q", "--detach", "--", tree)
+		trees[i] = made{tree, home}
+	}
+	settle(t)
+	for i, prefix := range folders {
+		t.Run(prefix, func(t *testing.T) {
+			t.Parallel()
+			c := trees[i]
+			v := Verb{Name: "listed", Args: words("for-each-ref", "--format=%(refname) %(objectname)", prefix), Max: maxListing, Objects: true}
+			folder := keepFolder(t)
+			list := func() (string, bool) {
+				t.Helper()
+				r := &runs{}
+				g := newGit(t, gittest.GitPath(t), r, WithHome(c.home), KeepIn(folder))
+				out, err := g.Run(t.Context(), c.tree, v, Input{})
+				if err != nil {
+					t.Fatalf("for-each-ref %s: %v", prefix, err)
+				}
+				return string(out), len(read(r, 0)) > 0
+			}
+			list()
+			if _, started := list(); started {
+				t.Fatalf("for-each-ref %s in a linked worktree was not kept", prefix)
+			}
+			hostGit(t, c.tree, "update-ref", prefix+"/bad", "HEAD")
+			got, started := list()
+			if !started {
+				t.Errorf("for-each-ref %s answered from the store after %s/bad was made in the worktree", prefix, prefix)
+			}
+			if !strings.Contains(got, prefix+"/bad ") {
+				t.Errorf("for-each-ref %s answered %q; want %s/bad listed", prefix, got, prefix)
+			}
+		})
+	}
+}
+
+// paths is every path a print gitrun put holds.
+func (s *spyStore) paths() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var all []string
+	for _, p := range s.put {
+		all = append(all, p.Paths()...)
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }

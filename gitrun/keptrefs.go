@@ -182,12 +182,12 @@ func keptAtom(atom string) bool {
 	return false
 }
 
-// perWorktree is whether a ref lives in a worktree's git dir rather than the common dir: HEAD and
-// the names under refs/worktree/, refs/bisect/ and refs/rewritten/, as git's files backend keeps
-// them.
+// perWorktree is whether a ref or a for-each-ref prefix lives in a worktree's git dir rather than
+// the common dir, as git's files backend keeps them: HEAD, and refs/worktree, refs/bisect and
+// refs/rewritten, each folder itself (for-each-ref of one lists a linked worktree's own) and under it.
 func perWorktree(name string) bool {
-	return name == "HEAD" || strings.HasPrefix(name, "refs/worktree/") ||
-		strings.HasPrefix(name, "refs/bisect/") || strings.HasPrefix(name, "refs/rewritten/")
+	n := name + "/"
+	return name == "HEAD" || strings.HasPrefix(n, "refs/worktree/") || strings.HasPrefix(n, "refs/bisect/") || strings.HasPrefix(n, "refs/rewritten/")
 }
 
 // refSet is every file a kept read of refs in the repository of gitDir and common rests on, and

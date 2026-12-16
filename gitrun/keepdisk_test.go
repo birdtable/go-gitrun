@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/birdtable/go-files/fileprint"
 	"github.com/birdtable/go-files/keep"
@@ -35,23 +34,17 @@ func (s *spyStore) Put(key string, val []byte, p fileprint.Print) error {
 	s.mu.Lock()
 	s.put[key] = p
 	s.mu.Unlock()
-	return s.Store.Put(key, val, p)
-}
-
-// paths is every path a print gitrun put holds.
-func (s *spyStore) paths() []string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	var all []string
-	for _, p := range s.put {
-		all = append(all, p.Paths()...)
+	if err := s.Store.Put(key, val, p); err != nil {
+		return fmt.Errorf("spy: %w", err)
 	}
-	slices.Sort(all)
-	return slices.Compact(all)
+	return nil
 }
 
 // keepFolder is a folder for a keep store, which KeepIn makes.
-func keepFolder(t *testing.T) string { return filepath.Join(t.TempDir(), "kept") }
+func keepFolder(t *testing.T) string {
+	t.Helper()
+	return filepath.Join(t.TempDir(), "kept")
+}
 
 // spied is a Git made with KeepIn(folder) and WithHome(home), its store watched by a spyStore; on
 // a system that keeps nothing the spyStore records nothing.
@@ -131,6 +124,7 @@ func fillStore(t *testing.T, folder, repo, home string) (map[string]string, *spy
 // What it costs when this fails: skein status starts every read again in every process, or answers
 // a read another process kept wrong.
 func TestKeptAcrossProcesses(t *testing.T) {
+	t.Parallel()
 	repo, home := keptClone(t)
 	folder := keepFolder(t)
 	settle(t)
@@ -150,98 +144,6 @@ func TestKeptAcrossProcesses(t *testing.T) {
 	}
 }
 
-// TestKeptMissesPerPath is the ruling's miss test per row: every path any kept entry of a read's
-// print holds, rewritten, removed, touched (a folder) or made where it is not, reads again in a new
-// Git on the same store, for each read whose entries hold it; and a clone where nothing moved
-// starts none. The paths are the prints' own, so a path the set gains is tested with no change
-// here. The git's own file, outside the clone and the home, is the one path not changed.
-//
-// What it costs when this fails: a file a read rests on changes, and a kept answer stands over it.
-func TestKeptMissesPerPath(t *testing.T) {
-	if !keptHere {
-		t.Skip("nothing is kept on this system (TestKeptAcrossProcesses)")
-	}
-	probeRepo, probeHome := keptClone(t)
-	settle(t)
-	held := map[string][]string{} // a path, relative to "repo/" or "home/", and the reads that hold it
-	for _, c := range keptCalls() {
-		g, s := spied(t, &runs{}, probeHome, keepFolder(t))
-		c.run(t, g, probeRepo)
-		for _, p := range s.paths() {
-			rel, ok := relTo(p, probeRepo, probeHome)
-			if !ok {
-				if p != gittest.GitPath(t) {
-					t.Errorf("%s's print holds %s, outside the clone and the home, and not the git", c.name, p)
-				}
-				continue
-			}
-			held[rel] = append(held[rel], c.name)
-		}
-	}
-	type row struct{ rel, how string }
-	var rows []row
-	for rel := range held {
-		fi, err := os.Lstat(abs(rel, probeRepo, probeHome))
-		switch {
-		case errors.Is(err, os.ErrNotExist):
-			rows = append(rows, row{rel, "made"})
-		case err != nil:
-			t.Fatal(err)
-		case fi.IsDir():
-			rows = append(rows, row{rel, "touched"})
-		default:
-			rows = append(rows, row{rel, "rewritten"}, row{rel, "removed"})
-		}
-	}
-	rows = append(rows, row{"", "nothing moved"})
-	slices.SortFunc(rows, func(a, b row) int { return strings.Compare(a.rel+a.how, b.rel+b.how) })
-	for _, want := range []string{"repo/.git/packed-refs", "repo/.git/shallow", "repo/.git/objects/info/alternates", "repo/.git/reftable", "repo/.git/HEAD", "repo/.git/config", "home/inc"} {
-		if _, ok := held[want]; !ok {
-			t.Errorf("no print holds %s", want)
-		}
-	}
-	type made struct{ repo, home string }
-	clones := make([]made, len(rows))
-	for i := range rows {
-		clones[i].repo, clones[i].home = keptClone(t)
-	}
-	settle(t)
-	for i, w := range rows {
-		t.Run(w.how+" "+w.rel, func(t *testing.T) {
-			c := clones[i]
-			folder := keepFolder(t)
-			fillStore(t, folder, c.repo, c.home)
-			if w.rel != "" {
-				move(t, abs(w.rel, c.repo, c.home), w.how)
-			}
-			r := &runs{}
-			g := newGit(t, gittest.GitPath(t), r, WithHome(c.home), KeepIn(folder))
-			for _, call := range keptCalls() {
-				n := len(r.list())
-				_ = runQuiet(t, call, g, c.repo)
-				started := len(read(r, n)) > 0
-				switch {
-				case w.rel == "" && started:
-					t.Errorf("%s started %q with nothing moved", call.name, read(r, n))
-				case slices.Contains(held[w.rel], call.name) && !started:
-					t.Errorf("%s answered from the store with %s %s", call.name, w.rel, w.how)
-				}
-			}
-		})
-	}
-}
-
-// runQuiet runs call where a changed file may make git fail: the test asks only whether git started.
-func runQuiet(t *testing.T, call keptCall, g *Git, repo string) error {
-	t.Helper()
-	if call.name == "folder" {
-		_, err := g.HasFolder(t.Context(), repo, "HEAD", "d", "e")
-		return err
-	}
-	_, err := g.Run(t.Context(), repo, verbOf(call.name), Input{})
-	return err
-}
-
 func verbOf(name string) Verb {
 	switch name {
 	case "refs":
@@ -252,83 +154,13 @@ func verbOf(name string) Verb {
 	return Verb{Name: "common", Args: words("rev-parse", "--git-common-dir"), Max: maxStdout}
 }
 
-func relTo(p, repo, home string) (string, bool) {
-	if rest, ok := strings.CutPrefix(p, repo+string(filepath.Separator)); ok {
-		return "repo/" + filepath.ToSlash(rest), true
-	}
-	if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
-		return "home/" + filepath.ToSlash(rest), true
-	}
-	return "", false
-}
-
-func abs(rel, repo, home string) string {
-	if rest, ok := strings.CutPrefix(rel, "repo/"); ok {
-		return filepath.Join(repo, filepath.FromSlash(rest))
-	}
-	return filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(rel, "home/")))
-}
-
-// move changes p as how says: made where it is not, a folder touched, or a file rewritten with
-// the bytes it holds, or removed.
-func move(t *testing.T, p, how string) {
-	t.Helper()
-	switch how {
-	case "made":
-		writeFile(t, p, "", 0o600)
-	case "touched":
-		now := time.Now()
-		if err := os.Chtimes(p, now, now); err != nil {
-			t.Fatal(err)
-		}
-	case "rewritten":
-		b, err := os.ReadFile(p) //nolint:gosec // G304: a test's own clone
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(p, b, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	case "removed":
-		if err := os.Remove(p); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-// TestKeptNothingUnsettled: a read whose files changed inside fileprint's window keeps nothing,
-// in the store (gitrun puts no print not settled, which spyStore fails, and keep keeps nothing of one): the configuration is settled, so its
-// set is kept, and a ref moved just before the reads leaves each read of refs to run again in a new
-// Git.
-//
-// What it costs when this fails: a ref written in the same tick as the read leaves the old answer
-// kept under a print that cannot tell it moved.
-func TestKeptNothingUnsettled(t *testing.T) {
-	if !keptHere {
-		t.Skip("nothing is kept on this system (TestKeptAcrossProcesses)")
-	}
-	repo, home := keptClone(t)
-	settle(t)
-	hostGit(t, repo, "update-ref", "HEAD", "HEAD~1")
-	folder := keepFolder(t)
-	fillStore(t, folder, repo, home)
-	r := &runs{}
-	g := newGit(t, gittest.GitPath(t), r, WithHome(home), KeepIn(folder))
-	for _, call := range keptCalls() {
-		n := len(r.list())
-		call.run(t, g, repo)
-		if call.name != "common" && len(read(r, n)) == 0 {
-			t.Errorf("%s of a ref moved just before it was kept", call.name)
-		}
-	}
-}
-
 // TestKeptJunkIsAMiss: a store whose every entry is bytes gitrun never put (decodeResult,
 // decodePaths and parseVersion refuse them) answers no read: each runs, with no error, and
 // answers what a Git with no store does.
 //
 // What it costs when this fails: a torn or foreign entry in the store is read as a run's answer.
 func TestKeptJunkIsAMiss(t *testing.T) {
+	t.Parallel()
 	repo, home := keptClone(t)
 	settle(t)
 	folder := keepFolder(t)
@@ -359,6 +191,7 @@ func TestKeptJunkIsAMiss(t *testing.T) {
 //
 // What it costs when this fails: two skein processes at once leave a torn answer in the store.
 func TestKeptConcurrentWriters(t *testing.T) {
+	t.Parallel()
 	repo, home := keptClone(t)
 	settle(t)
 	want, _ := fillStore(t, keepFolder(t), repo, home)
@@ -383,6 +216,7 @@ func TestKeptConcurrentWriters(t *testing.T) {
 // What it costs when this fails: a read whose answer rests on a file the set does not hold (an
 // upstream, a worktree's path, a short name looked up six ways) is answered from the store.
 func TestKeptShape(t *testing.T) {
+	t.Parallel()
 	oidHex := strings.Repeat("a", 40)
 	rows := []struct {
 		rest []string
@@ -445,6 +279,7 @@ func TestKeptShape(t *testing.T) {
 // What it costs when this fails: a reftable repository's refs, which no loose file holds, are kept
 // on prints that never move.
 func TestRefsByFiles(t *testing.T) {
+	t.Parallel()
 	rows := map[string]bool{
 		"[core]\n\trepositoryformatversion = 0\n":                                        true,
 		"[core]\n\trepositoryformatversion = 1\n[extensions]\n\trefStorage = files\n":    true,
@@ -475,6 +310,7 @@ func TestRefsByFiles(t *testing.T) {
 // What it costs when this fails: a ref that lives in a worktree's git dir, behind a symbolic ref,
 // or under a prefix's folder moves no file of the set.
 func TestRefFiles(t *testing.T) {
+	t.Parallel()
 	gitDir, common := t.TempDir(), t.TempDir()
 	oidHex := strings.Repeat("b", 40)
 	writeFile(t, filepath.Join(common, "refs", "heads", "a"), oidHex+"\n", 0o600)
@@ -488,6 +324,9 @@ func TestRefFiles(t *testing.T) {
 	}
 	if got, ok := refFiles(gitDir, common, "refs/bisect/bad"); !ok || !slices.Equal(got, []string{filepath.Join(gitDir, "refs", "bisect", "bad")}) {
 		t.Errorf("refFiles(refs/bisect/bad) = %q, %v; want the worktree's own", got, ok)
+	}
+	if got, ok := refFiles(gitDir, common, "refs/bisect"); !ok || !slices.Equal(got, []string{filepath.Join(gitDir, "refs", "bisect"), filepath.Join(gitDir, "refs", "bisect", "bad")}) {
+		t.Errorf("refFiles(refs/bisect) = %q, %v; want the worktree's own folder", got, ok)
 	}
 	got, ok = refFiles(gitDir, common, "refs/heads")
 	want = []string{
@@ -522,6 +361,7 @@ func TestRefFiles(t *testing.T) {
 //
 // What it costs when this fails: an entry of another layout, or a torn one, is read as an answer.
 func TestKeptDecode(t *testing.T) {
+	t.Parallel()
 	res := proc.Result{Code: 1, Stdout: []byte("out"), Stderr: []byte("")}
 	if got, err := decodeResult(encodeResult(res)); err != nil || got.Code != 1 || string(got.Stdout) != "out" {
 		t.Errorf("decodeResult(encodeResult) = %+v, %v", got, err)
@@ -583,6 +423,7 @@ func read(r *runs, n int) []string {
 // What it costs when this fails: skein status reads an answer another account wrote in a folder
 // it could write, or keeps reads in a folder no one named.
 func TestKeepInRefuses(t *testing.T) {
+	t.Parallel()
 	for _, folder := range []string{"", "kept", t.TempDir() + string(filepath.Separator) + ".." + string(filepath.Separator) + "kept", filepath.Join(t.TempDir(), "k\nept")} {
 		if _, err := New(gittest.GitPath(t), KeepIn(folder)); !errors.Is(err, errBadPath) {
 			t.Errorf("New(KeepIn(%q)): %v, want errBadPath", folder, err)
