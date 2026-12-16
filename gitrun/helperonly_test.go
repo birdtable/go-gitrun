@@ -38,15 +38,17 @@ func (s *seen) take() counts {
 // credential-bearing key a helper-only run must not take: http.extraHeader, http.<url>.extraHeader,
 // a url.<base>.insteadOf whose base holds a user and password, http.cookieFile, core.askPass, and an
 // http.extraHeader in a file it includes. url is a remote on an http server that asks for a login;
-// s counts what reached it.
+// s counts what reached it. password is whether the helper answers one: without it, git asks for
+// the password, which is where git would run an askPass program.
 type plant struct {
 	url, home, helperLog, askMark string
+	password                      bool
 	s                             *seen
 }
 
-func plantAccount(t *testing.T) *plant {
+func plantAccount(t *testing.T, password bool) *plant {
 	t.Helper()
-	p := &plant{home: t.TempDir(), s: &seen{}}
+	p := &plant{home: t.TempDir(), password: password, s: &seen{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.s.mu.Lock()
 		defer p.s.mu.Unlock()
@@ -78,7 +80,11 @@ func plantAccount(t *testing.T) *plant {
 	dir := t.TempDir()
 	helper, ask, cookies, inc := filepath.Join(dir, "helper"), filepath.Join(dir, "ask"), filepath.Join(dir, "cookies"), filepath.Join(dir, "included")
 	p.helperLog, p.askMark = filepath.Join(dir, "helper.log"), filepath.Join(dir, "ask.mark")
-	writeFile(t, helper, fmt.Sprintf("#!/bin/sh\ncat >/dev/null\necho \"$1\" >> '%s'\n[ \"$1\" = get ] && printf 'username=acme\\npassword=example\\n'\nexit 0\n", slash(p.helperLog)), 0o700)
+	answer := `username=acme\n`
+	if password {
+		answer += `password=example\n`
+	}
+	writeFile(t, helper, fmt.Sprintf("#!/bin/sh\ncat >/dev/null\necho \"$1\" >> '%s'\n[ \"$1\" = get ] && printf '%s'\nexit 0\n", slash(p.helperLog), answer), 0o700)
 	writeFile(t, ask, fmt.Sprintf("#!/bin/sh\necho \"$*\" >> '%s'\necho planted\n", slash(p.askMark)), 0o700)
 	host := strings.TrimPrefix(srv.URL, "http://")
 	host, _, _ = strings.Cut(host, ":")
@@ -105,15 +111,19 @@ func (p *plant) lsRemote(t *testing.T, g *Git, noAccount bool) error {
 	p.s.mu.Lock()
 	p.s.c = counts{}
 	p.s.mu.Unlock()
-	if err := os.Remove(p.helperLog); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
+	for _, f := range []string{p.helperLog, p.askMark} {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
 	}
 	_, err := g.Run(t.Context(), t.TempDir(), v, Input{Hooks: value(t, Path(), t.TempDir())}, value(t, text, p.url))
 	return err
 }
 
 // helperOnly fails t for each key of p's account beyond its helper that reached the server in the
-// last run, and where the helper was not asked, or its login did not reach the server.
+// last run, where the helper was not asked, or its login did not reach the server, and where the
+// account's askPass program ran. Without the helper's password, git asks for one, and the run must
+// end there: no login reaches the server, and git says it could not read the password.
 func (p *plant) helperOnly(t *testing.T, what string, err error) {
 	t.Helper()
 	s := p.s.take()
@@ -132,8 +142,11 @@ func (p *plant) helperOnly(t *testing.T, what string, err error) {
 			t.Errorf("%s: %d of %d requests carried the account's %s, beyond its helper (%v)", what, c.n, s.asked, c.key, err)
 		}
 	}
-	if s.signed == 0 {
+	switch {
+	case p.password && s.signed == 0:
 		t.Errorf("%s: no request carried the helper's login (%v)", what, err)
+	case !p.password && (s.signed > 0 || err == nil || !strings.Contains(err.Error(), "could not read Password")):
+		t.Errorf("%s: with no password from the helper, %d requests carried a login, and git answered %v; want none, and git asking for the password", what, s.signed, err)
 	}
 	if b, rerr := os.ReadFile(p.helperLog); rerr != nil || !strings.Contains(string(b), "get") {
 		t.Errorf("%s: the account's helper was not asked: %q %v", what, b, rerr)
@@ -149,13 +162,21 @@ func (p *plant) helperOnly(t *testing.T, what string, err error) {
 // base holds a user, http.cookieFile, core.askPass and an include of a file naming another
 // http.extraHeader:
 //   - the run asks the account's helper, and its login reaches the server;
-//   - no request carries either header, the included header, the cookie or the rewritten user, and
-//     the askPass program never runs;
+//   - no request carries either header, the included header, the cookie or the rewritten user;
 //   - this holds on a Git that has kept no configuration read, and on one that has just run the
 //     same ls-remote without NoAccount and kept its reads, and that run (the whole configuration,
-//     read on purpose) carries every planted key, so the plants are where git looks.
+//     read on purpose) carries every planted key, so the plants are where git looks;
+//   - where the helper answers no password, git asks for one, and the account's askPass program
+//     does not answer it: the run ends with no login sent.
 //
 // On Windows no read is kept (keepsConfigs), so both helper-only runs are cold there.
+//
+// No Transports run's git runs the account's core.askPass, Login without NoAccount among them:
+// GIT_ASKPASS, the null device on every such run (env), stands over core.askPass, and the run's
+// own core.askPass reset (transportResets) stands over the account's configuration. So no run here
+// shows the askPass plant live. It runs only where the account's core.askPass comes as a -c pair
+// after the reset, as the helper pairs do, and GIT_ASKPASS is gone too; the no-password case is
+// what fails then.
 //
 // What it costs when this fails: a caller that logs in as an account with its helpers alone sends
 // that account's headers, cookies or embedded login to the remote, which the caller never meant to
@@ -166,14 +187,21 @@ func TestAHelperOnlyLsRemoteSendsNothingElseOfTheAccount(t *testing.T) {
 
 	t.Run("cold", func(t *testing.T) {
 		t.Parallel()
-		p := plantAccount(t)
+		p := plantAccount(t, true)
 		err := p.lsRemote(t, newGit(t, git, &runs{}, WithHome(p.home)), true)
 		p.helperOnly(t, "a helper-only ls-remote on a Git that has kept nothing", err)
 	})
 
+	t.Run("a helper that answers no password", func(t *testing.T) {
+		t.Parallel()
+		p := plantAccount(t, false)
+		err := p.lsRemote(t, newGit(t, git, &runs{}, WithHome(p.home)), true)
+		p.helperOnly(t, "a helper-only ls-remote whose helper answers no password", err)
+	})
+
 	t.Run("after a whole-configuration run", func(t *testing.T) {
 		t.Parallel()
-		p := plantAccount(t)
+		p := plantAccount(t, true)
 		g := newGit(t, git, &runs{}, WithHome(p.home))
 		err := p.lsRemote(t, g, false)
 		whole := p.s.take()
