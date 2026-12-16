@@ -310,8 +310,16 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	if v.Stdin {
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}
-	res, err := proc.Run(ctx, c)
-	g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
+	var res proc.Result
+	ran := true
+	if keeps(v) {
+		res, ran, err = g.runConfig(ctx, c, in.Stdin)
+	} else {
+		res, err = proc.Run(ctx, c)
+	}
+	if ran {
+		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
+	}
 	out, err := result(ctx, wait, res, err)
 	if err == nil && v.quiet && len(res.Stderr) > 0 {
 		line, _, _ := bytes.Cut(bytes.TrimSpace(res.Stderr), []byte("\n"))
