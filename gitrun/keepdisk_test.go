@@ -257,6 +257,8 @@ func TestKeptShape(t *testing.T) {
 		}},
 		{[]string{"rev-parse", "--verify", "a"}, nil},
 		{[]string{"rev-parse", "--verify", oidHex}, lookedUp([]string{oidHex})},
+		{[]string{"rev-parse", "--verify", "refs/tags/v1.2-3-g0abc12"}, nil},
+		{[]string{"rev-list", "--count", "refs/tags/v1.2-3-gABC1..HEAD"}, nil},
 		{[]string{"rev-parse", "--abbrev-ref", "HEAD"}, nil},
 		{[]string{"rev-parse", "--git-common-dir", "--show-toplevel"}, nil},
 		{[]string{"status"}, nil},

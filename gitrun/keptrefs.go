@@ -101,7 +101,7 @@ func keptRevParse(args []string) ([]string, bool) {
 // short name, which git looks up six ways, and an object name, which may be fetched later, run
 // live.
 func keptFolders(r Value, in Input) Input {
-	if fullRef(r.text) {
+	if fullRef(r.text) && !describeForm(r.text) {
 		in.kept, in.refs = true, lookedUp([]string{r.text})
 	}
 	return in
@@ -138,8 +138,15 @@ func revisionNames(a string) ([]string, bool) {
 // keptName is a revision a kept read may name: HEAD, a full ref name, or an object name. A
 // rev-list of an object not there fails, and keeps nothing; HasFolder takes no object name
 // (keptFolders), since cat-file answers "missing" for one with exit 0, and an object fetched later
-// moves no file of the set.
-func keptName(s string) bool { return fullRef(s) || checkOID(s) == nil }
+// moves no file of the set. A name in git describe's form (describeForm) is none.
+func keptName(s string) bool { return !describeForm(s) && (fullRef(s) || checkOID(s) == nil) }
+
+// describeForm is whether s ends in -g and hex digits, as git describe's -<count>-g<abbrev> does:
+// where no ref has the name, git takes the digits for an object name, which a fetch may bring.
+func describeForm(s string) bool {
+	i := strings.LastIndex(s, "-g")
+	return i >= 0 && i+2 < len(s) && strings.Trim(s[i+2:], "0123456789abcdefABCDEF") == ""
+}
 
 // fullRef is HEAD or a name under refs/ that Rev takes.
 func fullRef(s string) bool {

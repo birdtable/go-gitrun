@@ -601,3 +601,24 @@ func TestKeptHexNameByEveryLookup(t *testing.T) {
 	settle(t)
 	againAfter(t, home, repo, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", "refs/tags/"+name, "HEAD") })
 }
+
+// TestKeptNotDescribeForm: a name in git describe's form, refs/tags/v1.2-3-g and an abbreviated
+// object name, which git takes for that object where no such ref is, is never kept: HasFolder and
+// rev-parse --verify of it before the object is in the repository read again once it is fetched,
+// in the process and across processes.
+//
+// What it costs when this fails: every process answers Missing for a folder a fetch brought.
+func TestKeptNotDescribeForm(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	other := gittest.Repo(t, map[string]string{"f/x.txt": "x\n"}, nil)
+	sha := strings.TrimSpace(hostGit(t, other, "rev-parse", "HEAD"))
+	name := "refs/tags/v1.2-3-g" + sha[:12]
+	settle(t)
+	calls := []keptCall{verifyCall(name), {"HasFolder of " + name, func(t *testing.T, g *Git, repo string) string {
+		t.Helper()
+		got, err := g.HasFolder(t.Context(), repo, name, "f")
+		return fmt.Sprint(got, err)
+	}}}
+	againAfter(t, home, repo, calls, func() { hostGit(t, repo, "-c", "fetch.unpackLimit=1", "fetch", "-q", other, sha) })
+}
