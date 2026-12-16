@@ -85,9 +85,9 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res 
 			return res, false, nil
 		}
 	}
-	disk := g.onDisk(v, in)
-	if disk {
-		if b, ok := g.disk.Get(diskKey("run", key)); ok {
+	disk := g.diskKey(g.onDisk(v, in), c.Path, "run", key)
+	if disk != "" {
+		if b, ok := g.disk.Get(disk); ok {
 			if kept, err := decodeResult(b); err == nil {
 				return kept, false, nil
 			}
@@ -112,8 +112,8 @@ func (g *Git) runConfig(ctx context.Context, c proc.Cmd, v Verb, in Input) (res 
 	if err == nil && same && slices.Equal(again, refs) && print.Settled() && (res.Code == 0 || res.Code == 1 && len(res.Stderr) == 0) {
 		kept := proc.Result{Code: res.Code, Stdout: bytes.Clone(res.Stdout), Stderr: bytes.Clone(res.Stderr)}
 		g.configs.runs.put(key, keptRun{res: kept, print: print})
-		if disk && len(kept.Stdout)+len(kept.Stderr) <= maxKeptResult {
-			_ = g.disk.Put(diskKey("run", key), encodeResult(kept), print) //nolint:errcheck // a Put that fails keeps nothing: the read was answered, and the next process reads it again
+		if disk != "" && len(kept.Stdout)+len(kept.Stderr) <= maxKeptResult {
+			_ = g.disk.Put(disk, encodeResult(kept), print) //nolint:errcheck // a Put that fails keeps nothing: the read was answered, and the next process reads it again
 		}
 	}
 	return res, true, err //nolint:wrapcheck // start reads proc's error as proc gave it (result, proc.Ended), as from its own proc.Run
@@ -173,7 +173,7 @@ func runKey(c proc.Cmd, stdin []byte) string {
 // one no file moved under. A Git made with KeepIn keeps it in its store too, on the same print.
 func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 	key := setKey(c)
-	if paths, ok := g.keptSet(key); ok {
+	if paths, ok := g.keptSet(c.Path, key); ok {
 		return paths, true
 	}
 	paths, ok := baseSet(c.Path, c.Dir, c.Env)
@@ -199,8 +199,8 @@ func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 		if slices.Equal(got, paths) {
 			if print.Settled() {
 				g.configs.sets.put(key, keptSet{paths: got, print: print})
-				if g.disk != nil && len(got) <= maxKeptPaths {
-					_ = g.disk.Put(diskKey("set", key), encodePaths(got), print) //nolint:errcheck // a Put that fails keeps nothing, as runConfig's
+				if k := g.diskKey(g.disk != nil, c.Path, "set", key); k != "" && len(got) <= maxKeptPaths {
+					_ = g.disk.Put(k, encodePaths(got), print) //nolint:errcheck // a Put that fails keeps nothing, as runConfig's
 				}
 			}
 			return got, true
@@ -211,16 +211,17 @@ func (g *Git) readSet(ctx context.Context, c proc.Cmd) ([]string, bool) {
 }
 
 // keptSet is the read set kept at key, in this Git or in its store, while no file of it moved.
-func (g *Git) keptSet(key string) ([]string, bool) {
+func (g *Git) keptSet(path, key string) ([]string, bool) {
 	if s, ok := g.configs.sets.get(key); ok {
 		if _, moved := s.print.Moved(); !moved {
 			return s.paths, true
 		}
 	}
-	if g.disk == nil {
+	k := g.diskKey(g.disk != nil, path, "set", key)
+	if k == "" {
 		return nil, false
 	}
-	b, ok := g.disk.Get(diskKey("set", key))
+	b, ok := g.disk.Get(k)
 	paths, err := decodePaths(b)
 	return paths, ok && err == nil
 }

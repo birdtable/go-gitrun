@@ -36,8 +36,17 @@ func (g *Git) onDisk(v Verb, in Input) bool {
 	return g.disk != nil && keepsConfigs && !v.Writes && !v.stream && (in.kept || slices.Contains(diskVerbs(), v.Name))
 }
 
-// diskKey is the key a read is kept by on disk: the format, the kind of read, and its own key.
-func diskKey(kind, key string) string { return diskFormat + kind + "\x00" + key }
+// diskKey is the key a read of kind and key by the git at path is kept by on disk, or "" for a read
+// not on disk (on) or by a git whose version this process has not read: the version is in it, as a
+// launcher stays one file while its git changes (every print holds the launcher's file).
+func (g *Git) diskKey(on bool, path, kind, key string) (k string) {
+	g.mu.Lock()
+	if on && g.bandPath == path {
+		k = diskFormat + g.found.text + "\x00" + kind + "\x00" + key
+	}
+	g.mu.Unlock()
+	return k
+}
 
 // encodeResult is what a kept run is put on disk as: its exit code, its stdout and its stderr,
 // each length-first.
@@ -59,8 +68,7 @@ func decodeResult(b []byte) (proc.Result, error) {
 	if n <= 0 || code != 0 && code != 1 {
 		return proc.Result{}, errKept
 	}
-	b = b[n:]
-	stdout, b, ok := lengthFirst(b)
+	stdout, b, ok := lengthFirst(b[n:])
 	if !ok {
 		return proc.Result{}, errKept
 	}
@@ -94,34 +102,23 @@ func encodePaths(paths []string) []byte {
 // follows, and the refs of a kept read.
 const maxKeptPaths = 256
 
-// decodePaths reads what encodePaths wrote, strictly: past maxKeptPaths, a path keptPath
-// refuses, a set not sorted and compact, or a byte past the end is
-// errKept.
+// decodePaths reads what encodePaths wrote, strictly: past maxKeptPaths, a path checkPath refuses
+// (readSet makes every path absolute and clean), a set not sorted and compact, or a byte past the end is errKept.
 func decodePaths(b []byte) ([]string, error) {
 	count, n := binary.Uvarint(b)
 	if n <= 0 || count > maxKeptPaths {
 		return nil, errKept
 	}
-	b = b[n:]
-	paths := make([]string, 0, count)
+	paths, b := make([]string, 0, count), b[n:]
 	for range count {
 		field, rest, ok := lengthFirst(b)
-		if !ok {
+		if !ok || checkPath(string(field)) != nil {
 			return nil, errKept
 		}
-		p := string(field)
-		if !keptPath(p) {
-			return nil, errKept
-		}
-		paths = append(paths, p)
-		b = rest
+		paths, b = append(paths, string(field)), rest
 	}
 	if len(b) != 0 || !slices.IsSorted(paths) || len(slices.Compact(slices.Clone(paths))) != len(paths) {
 		return nil, errKept
 	}
 	return paths, nil
 }
-
-// keptPath is whether p may stand in a kept read set: absolute and clean, with no control
-// character, as readSet makes every path.
-func keptPath(p string) bool { return checkPath(p) == nil }

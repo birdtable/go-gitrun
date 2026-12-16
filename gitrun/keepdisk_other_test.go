@@ -4,6 +4,7 @@ package gitrun
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -299,4 +300,40 @@ func (s *spyStore) paths() []string {
 	}
 	slices.Sort(all)
 	return slices.Compact(all)
+}
+
+// TestKeptByVersion: a store filled through a launcher whose git read one version answers a new Git
+// that reads the same version from it, and nothing to one that reads another: each read starts
+// again. The launcher's file, which every print holds, does not move; the key holds the version.
+//
+// What it costs when this fails: a git upgraded behind /usr/bin/git answers from what the old git
+// read, as an include whose condition only one of them takes.
+func TestKeptByVersion(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	dir := t.TempDir()
+	line, launcher := filepath.Join(dir, "version"), filepath.Join(dir, "git")
+	writeFile(t, line, "git version 2.98.0\n", 0o600)
+	writeFile(t, launcher, fmt.Sprintf("#!/bin/sh\nfor a; do [ \"$a\" = version ] && exec cat '%s'; done\nexec '%s' \"$@\"\n", line, gittest.GitPath(t)), 0o700)
+	settle(t)
+	folder := keepFolder(t)
+	g := newGit(t, launcher, &runs{}, WithHome(home), KeepIn(folder))
+	for _, c := range keptCalls() {
+		c.run(t, g, repo)
+	}
+	for _, v := range []string{"2.98.0", "2.99.0"} {
+		writeFile(t, line, "git version "+v+"\n", 0o600)
+		r := &runs{}
+		g := newGit(t, launcher, r, WithHome(home), KeepIn(folder))
+		for _, c := range keptCalls() {
+			n := len(r.list())
+			c.run(t, g, repo)
+			switch started := len(read(r, n)) > 0; {
+			case v == "2.98.0" && started:
+				t.Errorf("%s started %q through the version that filled the store", c.name, read(r, n))
+			case v == "2.99.0" && !started:
+				t.Errorf("%s answered from a store git %s filled, through git %s", c.name, "2.98.0", v)
+			}
+		}
+	}
 }

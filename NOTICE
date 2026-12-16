@@ -15,7 +15,7 @@ The library uses these modules, each under its own licence:
   golang.org/x/term and go-files require too: BSD-3-Clause.
 - golang.org/x/term v0.47.0, by which go-proc's proc package tells a terminal from a pipe or a
   file: BSD-3-Clause.
-- github.com/birdtable/go-files v0.32.0, of the same authors: its confine package, by which the
+- github.com/birdtable/go-files v0.32.1, of the same authors: its confine package, by which the
   gitrun package reads a repository's MERGE_HEAD file and looks at a work tree's files through no
   link; fileprint, by which gitrun tells whether a configuration file it read has changed; keep, in which a Git made with KeepIn keeps reads across processes, with write, by which keep writes an entry; nowait,
   by which it opens a file with no wait on a pipe; and trust, by which Find holds a git it finds

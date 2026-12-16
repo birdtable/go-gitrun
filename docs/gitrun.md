@@ -494,7 +494,8 @@ are the same. Nothing of a caller's is kept:
 - for a run whose stdout and stderr together pass 1 MiB.
 
 `git version` is not kept across processes: a launcher, such as macOS's /usr/bin/git, stays the
-same file while the git it starts changes, so each process reads it once, as it did. An object
+same file while the git it starts changes, so each process reads it once, as it did, and every entry is kept under the version
+read: a store filled through one git answers nothing to a process that reads another. An object
 fetched later moves no file of a print, so HasFolder of an object name, which cat-file answers as
 missing with exit 0, runs live. Nothing is kept on Windows, as above.
 
@@ -1310,12 +1311,13 @@ its error.
 | A new Git made with KeepIn of the same folder starts no git for for-each-ref, rev-list --count, rev-parse --git-common-dir and HasFolder of an unchanged clone but git version, and answers what the first did; on Windows it starts each | TestKeptAcrossProcesses | runConfig's store Get never answers | `a new Git on the same store started ["version" "refs" "count" "common" "config-promisor" "object-types"] for an unchanged clone; want ["version"]` |
 | A moved ref, a fetch that moved a ref, a checkout, a config change and an included config's change each read again in a new Git | TestKeptReadsAgain | the refs' files left out of the print | `refs after a moved ref: answered from the store, with no git started` |
 | Every path of every kept print, rewritten, removed, touched or made, reads again; nothing moved reads nothing; packed-refs, shallow, alternates, reftable, HEAD, config and an include are in a print | TestKeptMissesPerPath | shallow left out of refSet | `no print holds repo/.git/shallow` |
-| A read of a ref moved inside Settle is not put in the store | TestKeptNothingUnsettled | runConfig's Settled check dropped | `Put("gitrun-kept 1\x00run\x00...for-each-ref...") of a print not settled` |
+| A read of a ref moved inside Settle is not put in the store | TestKeptNothingUnsettled | runConfig's Settled check dropped | `Put("gitrun-kept 1\x002.56.0\x00run\x00...for-each-ref...") of a print not settled` |
 | An entry of the keep store put again as bytes gitrun never puts is a miss with no error | TestKeptJunkIsAMiss | decodeResult's error ignored | `refs answered "" over a junk store; want "refs/heads/master 72780e29... \n"` |
 | Two Gits made with KeepIn of one folder, at once, each answer what git does | TestKeptConcurrentWriters | every run kept under one key | `HasFolder: git config failed: git config printed what it does not print: no NUL ends it` |
 | Only the read shapes above are kept | TestKeptShape | keptAtom takes :short | `keptShape(["for-each-ref" "--format=%(refname:short)" "refs/heads"]) = ["refs/heads"], true; want []` |
 | A reftable repository, an unknown format and an odd refStorage spelling keep nothing | TestRefsByFiles | the refstorage count check dropped | `refsByFiles("[extensions \"x\"]\n\trefStorage = files\n") = true; want false` |
 | A per-worktree ref, or refs/bisect, refs/worktree or refs/rewritten as a prefix, is read in the git dir, a symbolic ref is followed, a prefix's folder is walked, a link or junk keeps nothing | TestRefFiles | perWorktree answers false | `refFiles(HEAD) = [".../002/HEAD"], true; want [".../001/HEAD" ".../002/refs/heads/a"]` |
 | for-each-ref of refs/bisect, refs/worktree or refs/rewritten in a linked worktree reads again in a new Git once a ref is made in that worktree's folder | TestKeptPerWorktreeFolder | perWorktree takes only the names under the three folders, not the folders | `for-each-ref refs/rewritten answered from the store after refs/rewritten/bad was made in the worktree` |
+| A store filled through a launcher whose git read one version answers a new Git that reads the same, and nothing to one that reads another: each read starts again | TestKeptByVersion | diskKey without the version | `refs answered from a store git 2.98.0 filled, through git 2.99.0` |
 | decodeResult and decodePaths take what was put and nothing else | TestKeptDecode | decodeResult takes trailing bytes | `decodeResult("\x02\x03out\x00\x00") took it` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |
