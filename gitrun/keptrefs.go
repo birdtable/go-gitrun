@@ -110,14 +110,12 @@ func keptFolders(r Value, in Input) Input {
 // lookedUp is the names git looks each revision of names up as (gitrevisions): the name, and the
 // name under refs/, refs/tags/, refs/heads/, refs/remotes/, and refs/remotes/ with /HEAD after.
 // git finds refs/heads/x as refs/tags/refs/heads/x too, where there is no x, and warns of the
-// name on stderr where there are both, so a read rests on all six. An object name is itself alone.
+// name on stderr where there are both, so a read rests on all six. A name of hex digits does too:
+// git looks up as a ref one that is no object name of the repository's hash, and warns on stderr of
+// a ref named as one that is.
 func lookedUp(names []string) []string {
 	var refs []string
 	for _, n := range names {
-		if checkOID(n) == nil {
-			refs = append(refs, n)
-			continue
-		}
 		refs = append(refs, n, "refs/"+n, "refs/tags/"+n, "refs/heads/"+n, "refs/remotes/"+n, "refs/remotes/"+n+"/HEAD")
 	}
 	return refs

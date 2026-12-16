@@ -586,3 +586,18 @@ func TestKeptAgainOnceRefsGo(t *testing.T) {
 		hostGit(t, repo, "config", "core.editor", "vi")
 	})
 }
+
+// TestKeptHexNameByEveryLookup: a kept rev-parse --verify of a name of 64 hex digits in a SHA-1
+// repository, which git looks up as a ref, rests on every name it looks it up as: with
+// refs/tags/<64 a> made, it reads again once that tag moves, in the process and across processes.
+//
+// What it costs when this fails: a tag named by a sha256 digest moves, and every process answers
+// the object it named before.
+func TestKeptHexNameByEveryLookup(t *testing.T) {
+	t.Parallel()
+	repo, home := keptClone(t)
+	name := strings.Repeat("a", 64)
+	hostGit(t, repo, "update-ref", "refs/tags/"+name, "HEAD~1")
+	settle(t)
+	againAfter(t, home, repo, []keptCall{verifyCall(name)}, func() { hostGit(t, repo, "update-ref", "refs/tags/"+name, "HEAD") })
+}
