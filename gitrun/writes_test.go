@@ -15,8 +15,10 @@ import (
 // TestAVerbThatCanWriteRunsOnlyWithWrites: without Writes, a subcommand off gitrun's read-only list,
 // every config but gitrun's own closed verbs word for word, rev-list with --output or
 // --show-signature, ls-files with --modified, cat-file with --filters, whole, cut short or with =,
-// ls-files with -m alone or in a cluster, and a word or
-// a slot's fixed text holding %G, %(signature or %(*signature, are ErrUnknownVerb, and git is not
+// ls-files with -m alone or in a cluster, a word or a slot's fixed text holding %G, %(signature or
+// %(*signature, for-each-ref's --sort by signature in each form git takes, and rev-list's --pretty
+// or --format with %+G, %-G or "% G" or a name that is not one of git's own, whole and in lower
+// case, are ErrUnknownVerb, and git is not
 // started; each read-only subcommand, and gitrun's own config verb, runs without it, and each
 // refused verb runs with Writes and a hooks folder, after the one version read a Writes verb's
 // first run takes.
@@ -82,6 +84,27 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("for-each-ref", Word("--format=%(*signature)")),
 		verb("for-each-ref", Word("--format=%(*signature:grade)")),
 		verb("for-each-ref", Joined("--format=%(*signature", Rev())),
+		verb("rev-list", Word("--format=%+G?"), Word("HEAD")),
+		verb("rev-list", Word("--format=%-G?"), Word("HEAD")),
+		verb("rev-list", Word("--pretty=format:%H% G?"), Word("HEAD")),
+		verb("rev-list", Joined("--format=%+G", Rev()), Word("HEAD")),
+		verb("rev-list", Word("--pretty=custom"), Word("HEAD")),
+		verb("rev-list", Word("--format=custom"), Word("HEAD")),
+		verb("rev-list", Word("--pretty=mediu"), Word("HEAD")),
+		verb("rev-list", Word("--pretty=RAW"), Word("HEAD")),
+		verb("rev-list", Word("--pre=custom"), Word("HEAD")),
+		verb("for-each-ref", Word("--sort=signature")),
+		verb("for-each-ref", Word("--sort=-signature")),
+		verb("for-each-ref", Word("--sort=*signature")),
+		verb("for-each-ref", Word("--sort=-*signature")),
+		verb("for-each-ref", Word("--sort=signature:grade")),
+		verb("for-each-ref", Word("--sort=version:signature")),
+		verb("for-each-ref", Word("--sort=-v:*signature:key")),
+		verb("for-each-ref", Word("--so=signature")),
+		verb("for-each-ref", Word("--sort"), Word("signature")),
+		verb("for-each-ref", Word("--so"), Word("-*signature")),
+		verb("for-each-ref", Joined("--sort=signature:", Rev())),
+		verb("for-each-ref", Word("--sort"), Joined("signature:", Rev())),
 		verb("ls-files", Word("-m")),
 		verb("ls-files", Word("-dm")),
 		verb("ls-files", Word("-mz")),
@@ -127,12 +150,24 @@ func TestAVerbThatCanWriteRunsOnlyWithWrites(t *testing.T) {
 		verb("cat-file", Joined("HEAD:", Rev())),
 		verb("for-each-ref", Joined("--format=", Rev())),
 		verb("for-each-ref", Word("--format=%(refname) %(objectname)")),
+		verb("for-each-ref", Word("--sort=-committerdate")),
+		verb("for-each-ref", Word("--sort"), Word("version:refname")),
+		verb("for-each-ref", Word("--sort"), Slot(Rev())),
+		verb("for-each-ref", Word("--sort=refname"), Word("signature")),
+		verb("rev-list", Word("--pretty"), Word("HEAD")),
+		verb("rev-list", Word("--pretty="), Word("HEAD")),
+		verb("rev-list", Word("--pretty=format:custom"), Word("HEAD")),
+		verb("rev-list", Word("--pretty=tformat:custom"), Word("HEAD")),
+		verb("rev-list", Word("HEAD"), Word("--"), Word("50% Growth")),
 		verb("ls-files", Word("-sz")),
 		verb("ls-files", Word("--deleted")),
 		verb("ls-files", Word("--format=%(path)")),
 	}
 	for _, sub := range reads() {
 		allowed = append(allowed, Verb{Name: sub, Args: words(sub), Max: maxStdout})
+	}
+	for _, name := range []string{"raw", "medium", "short", "email", "mboxrd", "fuller", "full", "oneline", "reference"} {
+		allowed = append(allowed, verb("rev-list", Word("--pretty="+name), Word("HEAD")), verb("rev-list", Word("--format="+name), Word("HEAD")))
 	}
 	for _, args := range append(scopeVerbs(), verbHooksPaths().Args) {
 		allowed = append(allowed, Verb{Name: "config-scope", Args: args, Max: maxStdout})

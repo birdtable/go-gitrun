@@ -115,7 +115,7 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 	t.Run("a signature's program", func(t *testing.T) {
 		t.Parallel()
 		repo, prog, mark := planted(t)
-		appendConfig(t, repo, fmt.Sprintf("[gpg]\n\tprogram = %s\n", slash(prog)))
+		appendConfig(t, repo, fmt.Sprintf("[gpg]\n\tprogram = %s\n[pretty]\n\tcustom = format:%%G?\n", slash(prog)))
 		signed := signedCommit(t, g, repo)
 		annotated := writes(verb("tag", Word("-c"), Word("user.name=a"), Word("-c"), Word("user.email=a@b"), Word("tag"), Word("-a"), Word("-m"), Word("x"), Word("annotated"), Word(signed)))
 		if _, err := g.Run(t.Context(), repo, annotated, hooks()); err != nil {
@@ -127,6 +127,9 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 			verb("for-each-ref", Word("for-each-ref"), Word("--format=%(signature)"), Word("refs/heads/signed")),
 			verb("for-each-ref", Word("for-each-ref"), Word("--format=%(*signature)"), Word("refs/tags/annotated")),
 			verb("rev-list", Word("rev-list"), Word("--show-signature"), Word("-1"), Word(signed)),
+			verb("rev-list", Word("rev-list"), Word("--format=%+G?"), Word("-1"), Word(signed)),
+			verb("rev-list", Word("rev-list"), Word("--pretty=custom"), Word("-1"), Word(signed)),
+			verb("for-each-ref", Word("for-each-ref"), Word("--sort=signature"), Word("refs/heads")),
 		} {
 			var vals []Value
 			if v.Args[1].slot {
