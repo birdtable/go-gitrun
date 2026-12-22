@@ -5,8 +5,11 @@ The reference for [`gitenv`](../gitenv). The package doc on
 
 ## What a read still runs
 
-ReadArgs turns off the hooks folder (core.hooksPath=/dev/null), the file system monitor and each
-hook event githooks(5) names for git 2.56 (hook.<event>.enabled=false), and no other key.
+ReadArgs turns off the hooks folder (core.hooksPath), the file system monitor and each hook event
+githooks(5) names for git 2.56 (hook.<event>.enabled=false), and no other key. The hooks folder is a
+path nothing can be made below: /dev/null on Linux and macOS, and on Windows a path below the
+system's own kernel32.dll, in the folder GetSystemDirectory names and never one an environment
+variable does. Where the system does not name that folder, the value is a path no folder can have.
 
 A hook the configuration names. Git 2.54 and later run a hook named by hook.<name>.command, for
 each event its hook.<name>.event lists, beside the hooks folder, so core.hooksPath does not reach

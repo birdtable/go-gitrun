@@ -167,10 +167,9 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 // configuration, which hooksOff's read never sees, so a hook it names would run there.
 //
 // The resets come first so that a caller's own credential.helper or core.sshCommand follows them:
-// credential.helper= empties git's list of helpers, core.sshCommand=ssh and core.askPass the null
-// device stand over the repository's. --upload-pack is fetch's own option because a -c of
-// remote.<name>.uploadpack would not win: git takes the first uploadpack it is given, the
-// repository's.
+// credential.helper= empties git's list of helpers, core.sshCommand=ssh and core.askPass= stand over
+// the repository's. --upload-pack is fetch's own option because a -c of remote.<name>.uploadpack
+// would not win: git takes the first uploadpack it is given, the repository's.
 func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	var hooks, resets, after []string
 	if v.Writes {
@@ -254,7 +253,7 @@ func removePins() []string {
 
 // transportResets is the -c pairs a Transports verb's run starts with (argv).
 func transportResets() []string {
-	return []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + os.DevNull}
+	return []string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass="}
 }
 
 // hookEvents is every hook event githooks(5) names for git 2.56.
@@ -367,7 +366,8 @@ func graced(c proc.Cmd) proc.Cmd {
 //   - no write ends in auto maintenance (gc.auto=0, maintenance.auto=false), which would run the
 //     programs the repository's gc.recentObjectsHook names: that key takes several values, so no
 //     pin stands over them, and no Verb may set either key;
-//   - the editor and the signature programs are the null device, which runs nothing, so no edit
+//   - the editor and the signature programs are the null device, which no system runs (git for
+//     Windows says cannot spawn NUL), where an empty name could find a program, so no edit
 //     waits on a terminal and no signature is made or checked by a program the configuration names;
 //     so is the program rev-list --alternate-refs, or the line on its --stdin, and a fetch's
 //     negotiation, run through the shell to list an alternate's refs.
@@ -416,9 +416,11 @@ const noTransport = "-"
 // no lazy fetch, remote helper, or remote-object-info reaches a remote the verb does not name;
 // GIT_NO_LAZY_FETCH holds a lazy fetch off on git 2.44 or later besides. GIT_EDITOR and
 // GIT_SEQUENCE_EDITOR, which git reads over core.editor and the caller's EDITOR and VISUAL, are
-// the null device. A Transports verb also has GIT_ASKPASS and SSH_ASKPASS, which git reads over
-// core.askPass, the null device, and gitenv's GIT_TERMINAL_PROMPT=0, so a prompt runs nothing; and
-// GIT_PROXY_COMMAND empty, which git reads first and then takes no core.gitProxy (a -c would lose).
+// the null device. A Transports verb also has GIT_ASKPASS empty, which git reads over core.askPass
+// and SSH_ASKPASS and takes as no program, so with gitenv's GIT_TERMINAL_PROMPT=0 a prompt of git's
+// runs nothing. SSH_ASKPASS, which ssh starts whenever it is set, is the null device.
+// GIT_PROXY_COMMAND is empty, which git reads first and then takes no core.gitProxy (a -c would
+// lose).
 // A Bare verb's GIT_DIR is dir, the folder the run starts in, and a noRepo verb's
 // GIT_CEILING_DIRECTORIES the folder that holds dir.
 func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
@@ -431,7 +433,7 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 		"GIT_EDITOR=" + os.DevNull, "GIT_SEQUENCE_EDITOR=" + os.DevNull,
 	}
 	if len(v.Transports) > 0 {
-		add = append(add, "GIT_ASKPASS="+os.DevNull, "SSH_ASKPASS="+os.DevNull, "GIT_PROXY_COMMAND=")
+		add = append(add, "GIT_ASKPASS=", "SSH_ASKPASS="+os.DevNull, "GIT_PROXY_COMMAND=")
 	}
 	if v.NoHome || in.Home != (Value{}) {
 		home, err := gitenv.NoHome(in.Home.text)

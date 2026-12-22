@@ -143,7 +143,7 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			"a -c pair, a Joined slot and a render",
 			Verb{Name: "fetch", Args: []Arg{Word("-c"), Joined("core.sshCommand=", Path()), Word("fetch"), Joined("^", Rev()), Slot(tag)}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, Path(), hooks), value(t, Rev(), "v1"), value(t, tag, "v2")},
-			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null, "-c", "core.sshCommand=" + hooks}, prefix,
+			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=", "-c", "core.sshCommand=" + hooks}, prefix,
 				writes, []string{"fetch", "--upload-pack=git-upload-pack", "--no-recurse-submodules", "^v1", "refs/tags/v2:refs/tags/v2"}),
 		},
 		{
@@ -162,14 +162,14 @@ func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 			"a Transports clone",
 			Verb{Name: "clone", Args: []Arg{Word("clone"), Word("-q"), Word("--"), Slot(tag), Slot(Path())}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, tag, "v2"), value(t, Path(), hooks)},
-			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null}, prefix,
+			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass="}, prefix,
 				writes, []string{"clone", "--upload-pack=git-upload-pack", "--template=", "-q", "--", "refs/tags/v2:refs/tags/v2", hooks}),
 		},
 		{
 			"a Transports ls-remote",
 			Verb{Name: "ls-remote", Args: []Arg{Word("ls-remote"), Word("--refs"), Slot(tag)}, Max: maxStdout, Writes: true, Transports: []string{"ssh"}},
 			Input{Hooks: value(t, Path(), hooks)}, []Value{value(t, tag, "v2")},
-			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass=" + null}, prefix,
+			slices.Concat([]string{"-c", "credential.helper=", "-c", "core.sshCommand=ssh", "-c", "core.askPass="}, prefix,
 				writes, []string{"ls-remote", "--upload-pack=git-upload-pack", "--refs", "refs/tags/v2:refs/tags/v2"}),
 		},
 		{
@@ -235,7 +235,7 @@ func TestStdinReachesOnlyAStdinVerb(t *testing.T) {
 // which is Input.Home; a NoAccount verb that keeps its home reads no global configuration; an Index
 // verb's index is Input.Index; GIT_ALLOW_PROTOCOL is a Transports verb's transports joined by :, and
 // - for every other verb; GIT_TERMINAL_PROMPT is 0 on every run, and a Transports verb has
-// GIT_ASKPASS and SSH_ASKPASS the null device and GIT_PROXY_COMMAND empty; Input.Env comes last.
+// GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS the null device; Input.Env comes last.
 //
 // What it costs when this fails: a fetch reads the account's .netrc and sends its password; a verb
 // meant to read no account configuration runs the account's settings; a write lands in the
@@ -277,7 +277,7 @@ func TestEachVerbFlagSetsItsPartOfTheEnvironment(t *testing.T) {
 		{"a Writes verb", verb(func(v *Verb) { v.Writes = true }), Input{Hooks: value(t, Path(), hooks)}, home(account) + "|unset|unset|unset|-" + noPrompt},
 		{"a Writes verb handed a home", verb(func(v *Verb) { v.Writes = true }), Input{Hooks: value(t, Path(), hooks), Home: value(t, Path(), empty)}, valueOf(t, noHome, "HOME") + "|" + valueOf(t, noHome, "GIT_CONFIG_GLOBAL") + "|unset|unset|-" + noPrompt},
 		{"a Transports verb", verb(func(v *Verb) { v.Writes, v.Transports, v.Args = true, []string{"file", "https"}, words("fetch") }), Input{Hooks: value(t, Path(), hooks)},
-			home(account) + "|unset|unset|unset|file:https|0|" + os.DevNull + "|" + os.DevNull + "|"},
+			home(account) + "|unset|unset|unset|file:https|0||" + os.DevNull + "|"},
 	} {
 		out, err := g.Run(t.Context(), t.TempDir(), c.v, c.in)
 		if err != nil {

@@ -299,7 +299,8 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 //   - over file, by a remote's URL or its name, with remote.<url or name>.uploadpack planted: the
 //     fetch takes git-upload-pack and succeeds;
 //   - over https, from a server that answers 401, with core.askPass and credential.helper planted:
-//     the fetch fails at the prompt and runs neither;
+//     the fetch fails at the prompt, runs neither, and git tries to start no program, the null
+//     device among them, which it would name in what it prints;
 //   - over git, with core.gitProxy planted: the fetch connects without it, and fails;
 //   - a Verb whose -c sets remote.<url>.uploadpack is ErrUnknownVerb, since gitrun pins the program
 //     with fetch's --upload-pack and a caller's -c of it would not win (git takes the first given).
@@ -346,6 +347,16 @@ func TestATransportsFetchRunsNoProgramTheRepositoryNamesForItsTransport(t *testi
 		noMark(t, "fetch from a server that answers 401", mark, err)
 		if err == nil {
 			t.Error("fetch from a server that answers 401: <nil>, want it to fail at the prompt")
+		}
+		ex, ok := errors.AsType[*Exited](err)
+		if !ok || !strings.Contains(string(ex.Stderr), "terminal prompts disabled") {
+			t.Fatalf("fetch from a server that answers 401: %v, want git's exit at the prompt", err)
+		}
+		// git for Windows' words for a program it cannot start, and git's own
+		for _, words := range []string{"cannot spawn", "cannot exec", "cannot run"} {
+			if strings.Contains(string(ex.Stderr), words) {
+				t.Errorf("fetch from a server that answers 401: git tried to start a program at the prompt: %q", ex.Stderr)
+			}
 		}
 	})
 

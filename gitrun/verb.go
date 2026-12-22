@@ -156,8 +156,8 @@ type Verb struct {
 	// configuration; every other run's names none. A fetch, a clone or an ls-remote alone takes it.
 	// gitrun pins what the repository could name for the transport: --upload-pack=git-upload-pack
 	// after the subcommand, over any remote.<name or url>.uploadpack; credential.helper= (a reset), core.sshCommand=ssh and
-	// core.askPass the null device before the verb's -c pairs, so a caller's own helper or ssh
-	// command comes after; GIT_ASKPASS and SSH_ASKPASS the null device, under GIT_TERMINAL_PROMPT=0;
+	// core.askPass= before the verb's -c pairs, so a caller's own helper or ssh command comes after;
+	// GIT_ASKPASS empty and SSH_ASKPASS the null device, under GIT_TERMINAL_PROMPT=0;
 	// GIT_PROXY_COMMAND empty, over core.gitProxy. It cannot pin url.<base>.insteadOf, pushInsteadOf
 	// or credential.<url>.*: a Transports verb is for a repository whose config the caller wrote,
 	// such as gragas' own cache, never a tree from a pull request.

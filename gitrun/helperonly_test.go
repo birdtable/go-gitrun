@@ -206,7 +206,7 @@ func helpersReadOnce(t *testing.T, what string, r *runs) {
 // On Windows no read is kept (keepsConfigs), so every helper-only run is cold there.
 //
 // No Transports run's git runs the account's core.askPass, Login without NoAccount among them:
-// GIT_ASKPASS, the null device on every such run (env), stands over core.askPass, and the run's
+// GIT_ASKPASS, empty on every such run (env), stands over core.askPass, and the run's
 // own core.askPass reset (transportResets) stands over the account's configuration. So no run here
 // shows the askPass plant live. It runs only where the account's core.askPass comes as a -c pair
 // after the reset, as the helper pairs do, and GIT_ASKPASS is gone too; the no-password case is

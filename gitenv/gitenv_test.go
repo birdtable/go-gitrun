@@ -157,7 +157,7 @@ func TestEnvDropsEveryGitNameAndTheHomesAndKeepsTheRestAndSetsItsTwo(t *testing.
 // and runs the program it names, or leaves a lock a person's git then waits on.
 func TestReadArgsPutGitInTheFolderAndTurnOffTheMonitorAndTheHooks(t *testing.T) {
 	t.Parallel()
-	prefix := []string{"-C", "/work", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
+	prefix := []string{"-C", "/work", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + noHookFolder(t)}
 	for _, e := range gitenv.HookEvents() {
 		prefix = append(prefix, "-c", "hook."+e+".enabled=false")
 	}

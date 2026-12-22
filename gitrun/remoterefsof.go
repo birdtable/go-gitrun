@@ -36,8 +36,8 @@ type Transport struct {
 // as nobody: it is never a Login verb, and needs no WithHome.
 //
 // The run takes gitrun's resets first, as every Transports verb does (credential.helper= empty,
-// core.sshCommand=ssh, the askpass programs the null device, GIT_PROXY_COMMAND empty, and
-// --upload-pack=git-upload-pack), then t.Config's pairs. It reads no other configuration: its home
+// core.sshCommand=ssh, core.askPass, GIT_ASKPASS and GIT_PROXY_COMMAND empty, SSH_ASKPASS the null
+// device, and --upload-pack=git-upload-pack), then t.Config's pairs. It reads no other configuration: its home
 // is an empty folder of its own, so no global configuration, .netrc or .git-credentials of the
 // account's is read, nor the system's (GIT_CONFIG_NOSYSTEM); and it runs in an empty folder of its
 // own, with GIT_CEILING_DIRECTORIES at that folder's parent, so git finds no repository and reads
