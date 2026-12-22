@@ -172,7 +172,7 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 //
 // The resets come first so that a caller's own credential.helper or core.sshCommand follows them:
 // credential.helper= empties git's list of helpers, core.sshCommand=ssh and core.askPass= stand over
-// the repository's, and an Access's ssh line follows them. --upload-pack is fetch's own option
+// the repository's, and an Access's ssh line or Helper follows them. --upload-pack is fetch's own option
 // because a -c of remote.<name>.uploadpack would not win: git takes the first uploadpack it is
 // given, the repository's.
 func argv(v Verb, in Input, rest []string, noLazy bool) []string {
@@ -190,7 +190,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	var login []string
 	if v.Login {
-		login, _ = loginPairs(in)
+		login = loginPairs(in)
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
@@ -325,7 +325,7 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		res, err = proc.Run(ctx, c)
 	}
 	if ran {
-		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
+		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(in, args)...), Env: env, Dir: dir, Code: res.Code})
 	}
 	out, err := result(ctx, wait, res, err)
 	if err == nil && v.quiet && len(res.Stderr) > 0 {

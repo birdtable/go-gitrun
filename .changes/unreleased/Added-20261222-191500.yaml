@@ -1,0 +1,3 @@
+kind: Added
+body: 'gitrun: `Access.Helper` is the one credential helper of a remote run over https, named by its parts: `Program`, `Args`, `Home` and, on Windows, `Env`. gitrun writes the line git runs it by, each part whole; every helper a configuration names is dropped, and git''s own home stays an empty folder. The helper does not get the run''s `-c` settings, git''s empty home or the run''s repository, and it starts in `Home`, or not at all, so a git it starts reads the configuration there, not the repository''s, and does not call it again. A run whose Transports are not https alone, or with a `credential.helper` of your own beside it, is refused before git starts.'
+time: 2026-12-22T19:15:00.000000+00:00

@@ -51,23 +51,25 @@ func verbHelpers() Verb {
 	return Verb{Name: "config-helpers", Args: words("config", "--global", "-z", "--get-regexp", `^credential\.(.+\.)?helper$`), Max: maxStdout, keep: true}
 }
 
-// loginPairs is in's helper pairs as -c arguments, and as the observer shows them: each key with
-// no user or password, as Programs answers it, and loginShown for its value.
-func loginPairs(in Input) (args, shown []string) {
+// loginPairs is in's helper pairs as -c arguments.
+func loginPairs(in Input) []string {
+	var args []string
 	for _, p := range in.login {
 		args = append(args, "-c", p[0]+"="+p[1])
-		shown = append(shown, "-c", toldKey(p[0])+"="+loginShown)
 	}
-	return args, shown
+	return args
 }
 
-// shownArgs is args as the observer sees them: a Login verb's helper pairs, which follow the
-// resets, as loginPairs shows them.
-func shownArgs(v Verb, in Input, args []string) []string {
-	if !v.Login || len(in.login) == 0 {
-		return args
+// shownArgs is args as the observer sees them: each of in's helper pairs, wherever it stands, as
+// its key with no user or password, as Programs answers it, and loginShown for its value.
+func shownArgs(in Input, args []string) []string {
+	shown := slices.Clone(args)
+	for _, p := range in.login {
+		for i, a := range args {
+			if a == p[0]+"="+p[1] {
+				shown[i] = toldKey(p[0]) + "=" + loginShown
+			}
+		}
 	}
-	_, shown := loginPairs(in)
-	n := len(transportResets())
-	return slices.Concat(args[:n], shown, args[n+len(shown):])
+	return shown
 }
