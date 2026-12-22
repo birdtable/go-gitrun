@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/birdtable/go-gitrun/gitenv"
 )
 
 // The setup helpers below build a repository step by step, as a person does at a terminal: Init,
@@ -46,14 +48,14 @@ func hooksOff(hooks string) []setting {
 
 // pins is what each helper's git runs under, as -c before its subcommand, which outranks every file
 // of git's configuration: hooksOff, no file system monitor, no automatic gc or maintenance, no
-// signing or check of a signature, the null device as either editor, and no transport but the local
+// signing or check of a signature, gitenv.NoProgram as either editor, and no transport but the local
 // one (file).
 func pins(hooks string) []setting {
 	return append(hooksOff(hooks),
 		setting{"core.fsmonitor", "false"}, setting{"gc.auto", "0"}, setting{"maintenance.auto", "false"},
 		setting{"commit.gpgSign", "false"}, setting{"tag.gpgSign", "false"}, setting{"tag.forceSignAnnotated", "false"},
 		setting{"merge.verifySignatures", "false"},
-		setting{"core.editor", os.DevNull}, setting{"sequence.editor", os.DevNull},
+		setting{"core.editor", gitenv.NoProgram()}, setting{"sequence.editor", gitenv.NoProgram()},
 		setting{"protocol.allow", "never"}, setting{"protocol.file.allow", "always"})
 }
 

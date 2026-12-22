@@ -386,7 +386,7 @@ func verbWorkDiffers() Verb {
 
 // verbArchive is Archive's archive --format=tar, git's built-in tar, before any
 // tar.<format>.command, streamed to Archive's writer (stream) under limit. export-subst's %G?
-// reads gpg.program, which the prefix pins to the null device. It runs only as gitrun's own, with
+// reads gpg.program, which the prefix pins to gitenv.NoProgram. It runs only as gitrun's own, with
 // withHooks, and fires no hook event, so it is noHook.
 func verbArchive(limit int) Verb {
 	return Verb{
@@ -418,8 +418,8 @@ func verbWriteTree(index bool) Verb {
 // verbCommitTree has git commit-tree write a commit of a tree, with no parent or one, its message
 // on stdin, and print its name. The -c pairs and argv's identPins make gitrun <gitrun@invalid> its
 // author and committer (ident) over a repository's user.*, author.* and committer.*;
-// commit.gpgSign=false and --no-gpg-sign leave it unsigned, and the prefix pins gpg.program to the
-// null device besides. It fires no hook, so it is noHook.
+// commit.gpgSign=false and --no-gpg-sign leave it unsigned, and the prefix pins gpg.program to
+// gitenv.NoProgram besides. It fires no hook, so it is noHook.
 func verbCommitTree(parent bool) Verb {
 	args := words("-c", "user.name=gitrun", "-c", "user.email=gitrun@invalid", "-c", "commit.gpgSign=false",
 		"commit-tree", "--no-gpg-sign", "-F", "-")

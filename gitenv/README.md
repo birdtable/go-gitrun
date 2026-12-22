@@ -28,6 +28,7 @@ out, err := cmd.Output()
 - `Repo(environ, add...)`: your environment without the variables that name a repository, for a child that writes.
 - `Home(dir)` and `NoHome(empty)`: the `add` of a child whose home is `dir`, or that has no home of the person's.
 - `NoGlobalConfig()`: the `add` of a child that keeps its home but reads no global configuration.
+- `NoProgram()`: the value of a key or variable that names a program, `core.editor` or `GIT_EDITOR` say, for a child that is to run none.
 - `CommitMode(fi, fileMode, head)`: the mode git commits for a file you wrote, `100644` or `100755`.
 - [`gitenv/gittest`](gittest): the same, ready for tests.
 

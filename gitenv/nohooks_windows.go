@@ -6,19 +6,20 @@ import (
 	"unsafe"
 )
 
-// noHooks is the core.hooksPath that names no hook folder: a path below the system's own
-// kernel32.dll. That file is on every Windows, and nothing can be made below a file, so git finds
-// no hook there.
-func noHooks() string { return belowKernel32(systemFolder()) }
+// nowhere is a path that names no hook folder and no program: one below the system's own
+// kernel32.dll. That file is on every Windows, and nothing can be made below a file.
+func nowhere() string { return belowKernel32(systemFolder()) }
 
 // belowKernel32 is the path below kernel32.dll in the system folder sys. With sys empty, a folder the
-// system did not name, it is a path no folder can have: its one name is past the 255 characters a
-// file system takes, and the whole past the 4,096 git for Windows does.
+// system did not name, or holding a character outside plain, it is a path nothing can have: its one
+// name is past the 255 characters a file system takes.
 func belowKernel32(sys string) string {
-	if sys == "" {
-		return "C:/" + strings.Repeat("x", 5000)
+	// plain is short of every character for which git hands a program's name to sh.
+	const plain = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:\._-`
+	if sys == "" || strings.Trim(sys, plain) != "" {
+		return "C:/" + strings.Repeat("x", 300)
 	}
-	return strings.ReplaceAll(sys, `\`, "/") + "/kernel32.dll/hooks"
+	return strings.ReplaceAll(sys, `\`, "/") + "/kernel32.dll/none"
 }
 
 // systemFolder is the folder GetSystemDirectory names, never an environment variable's, or "" when

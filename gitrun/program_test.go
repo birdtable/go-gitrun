@@ -171,7 +171,7 @@ func TestNoRepositoryConfigurationStartsAProgramOrReachesARemote(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The editor is the null device, which no exec starts, so git says it could not start it. tag -a
+		// The editor is gitenv.NoProgram, which no exec starts, so git says it could not start it. tag -a
 		// then exits non-zero on every git. config --edit exits 0 before 2.56: show_editor drops
 		// launch_editor's result (builtin/config.c:1316 at v2.55.0) until git 633ac346eef2, first in
 		// v2.56.0, returns -1 on it (builtin/config.c:1316 at v2.56.0).

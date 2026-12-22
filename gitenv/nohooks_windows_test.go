@@ -15,23 +15,69 @@ import (
 	"github.com/birdtable/go-gitrun/gitenv"
 )
 
-// noHookFolder is the core.hooksPath ReadArgs gives on Windows: a path below kernel32.dll in the
-// system folder, which the test finds by the environment and ReadArgs never does.
+// noHookFolder is the core.hooksPath ReadArgs gives on Windows, once namesNothing passes it.
 func noHookFolder(t *testing.T) string {
 	t.Helper()
 	got := hooksPathOf(t, gitenv.ReadArgs("/work"))
-	file, err := os.Stat(filepath.Dir(got))
-	if err != nil || !file.Mode().IsRegular() {
-		t.Fatalf("core.hooksPath is %q, want a path below a file: %v", got, err)
+	if err := namesNothing(got); err != nil {
+		t.Fatalf("core.hooksPath: %v", err)
+	}
+	return got
+}
+
+// namesNothing is nil for a value that is an absolute path with a slash,
+// of characters git hands to no shell, below kernel32.dll in the system folder, which the test
+// finds by the environment and gitenv never does.
+func namesNothing(value string) error {
+	const plain = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:/._-"
+	if !filepath.IsAbs(value) || !strings.Contains(value, "/") {
+		return fmt.Errorf("%q is no absolute path with a slash", value)
+	}
+	if odd := strings.Trim(value, plain); odd != "" {
+		return fmt.Errorf("%q holds a character sh reads, in %q", value, odd)
+	}
+	file, err := os.Stat(filepath.Dir(value))
+	if err != nil {
+		return fmt.Errorf("the parent of %q: %w", value, err)
+	}
+	if !file.Mode().IsRegular() {
+		return fmt.Errorf("%q is below no file", value)
 	}
 	want, err := os.Stat(filepath.Join(os.Getenv("SystemRoot"), "System32", "kernel32.dll"))
 	if err != nil {
-		t.Fatal(err)
+		return fmt.Errorf("the system's kernel32.dll: %w", err)
 	}
 	if !os.SameFile(file, want) {
-		t.Fatalf("core.hooksPath is %q, want a path below the system's kernel32.dll", got)
+		return fmt.Errorf("%q is not below the system's kernel32.dll", value)
 	}
-	return got
+	return nil
+}
+
+// NoProgram is a path that names nothing: absolute, with a slash, of
+// characters git hands to no shell, below the system's own kernel32.dll. The plants are values the
+// same reader refuses: a bare name, a path with a backslash, one with a space, one below a folder and
+// one below another file of the system's.
+//
+// What it costs when this fails: a git told to run no program could run one.
+func TestNoProgramIsAPathBelowTheSystemsOwnFile(t *testing.T) {
+	t.Parallel()
+	got := gitenv.NoProgram()
+	if err := namesNothing(got); err != nil {
+		t.Errorf("NoProgram: %v", err)
+	}
+	file := strings.TrimSuffix(got, "/none")
+	sys := strings.TrimSuffix(file, "/kernel32.dll")
+	for name, plant := range map[string]string{
+		"a bare name":           "NUL",
+		"a backslash":           filepath.FromSlash(got),
+		"a space":               file + "/no ne",
+		"a path below a folder": sys + "/none",
+		"another file":          sys + "/ntdll.dll/none",
+	} {
+		if namesNothing(plant) == nil {
+			t.Errorf("%s: the reader takes %q, so it proves nothing", name, plant)
+		}
+	}
 }
 
 // hooksPathOf is the core.hooksPath args sets.
@@ -141,17 +187,31 @@ func TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds(t *testing.T) {
 	}
 }
 
-// Where the system names no folder, the hooks path is absolute and one no folder can be made at.
+// Where the system names no folder, or names one with a character sh reads, the hooks path is absolute
+// and one no folder can be made at: its one name is past the 255 characters a file system takes. It is
+// short enough that a command line, 32,767 characters on Windows, holds it for each of the eight keys
+// gitrun pins. A plain folder gives the path below its kernel32.dll.
 //
 // What it costs when this fails: where the system folder cannot be read, a git started with ReadArgs
-// can run a hook.
+// can run a hook, or no run of gitrun's starts.
 func TestWithNoSystemFolderTheHooksPathIsOneNoFolderCanHave(t *testing.T) {
 	t.Parallel()
-	got := gitenv.BelowKernel32("")
-	if !filepath.IsAbs(got) {
-		t.Errorf("the hooks path is %.40q, want an absolute one", got)
+	for _, sys := range []string{"", `C:\Win dows\system32`, `C:\WINDOW~1\system32`, `C:\Win$\system32`} {
+		got := gitenv.BelowKernel32(sys)
+		if !filepath.IsAbs(got) {
+			t.Errorf("%q: the hooks path is %.40q, want an absolute one", sys, got)
+		}
+		if name := filepath.Base(got); len(name) <= 255 {
+			t.Errorf("%q: the hooks path's name is %.40q, %d characters, want more than 255", sys, name, len(name))
+		}
+		if all := 8 * len(" -c gpg.ssh.defaultKeyCommand="+got); all >= 32767/2 {
+			t.Errorf("%q: eight keys at the path take %d characters, want less than half a command line", sys, all)
+		}
+		if err := os.MkdirAll(got, 0o700); err == nil {
+			t.Errorf("%q: a folder was made at the hooks path %.40q", sys, got)
+		}
 	}
-	if err := os.MkdirAll(got, 0o700); err == nil {
-		t.Errorf("a folder was made at the hooks path %.40q", got)
+	if got, want := gitenv.BelowKernel32(`C:\WINDOWS\system32`), "C:/WINDOWS/system32/kernel32.dll/none"; got != want {
+		t.Errorf("the hooks path is %.80q, want %q", got, want)
 	}
 }

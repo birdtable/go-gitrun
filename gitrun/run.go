@@ -49,12 +49,12 @@ import (
 // pairs, then the prefix (--no-replace-objects, core.commitGraph=false, --no-optional-locks,
 // core.fsmonitor=false, advice.graftFileDeprecated=false, protocol.allow=never,
 // safe.bareRepository=explicit, gc.auto=0, maintenance.auto=false, and the editor, signature and
-// alternate-refs programs the null device), --no-lazy-fetch first for an
+// alternate-refs programs gitenv.NoProgram), --no-lazy-fetch first for an
 // Objects verb on git 2.44 or later, and, for a Writes verb, core.hooksPath at Input.Hooks and
 // every hook event off, before the rest of v, with --upload-pack=git-upload-pack after a Transports
 // verb's fetch and --template= after init. Its environment is gitenv.Env of the system's part alone
 // (proc.SystemEnv), with GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL v.Transports
-// or none, GIT_NO_LAZY_FETCH=1, GIT_EDITOR and GIT_SEQUENCE_EDITOR the null device, a Transports
+// or none, GIT_NO_LAZY_FETCH=1, GIT_EDITOR and GIT_SEQUENCE_EDITOR gitenv.NoProgram, a Transports
 // verb's prompt and proxy pins, the home, the index, a Bare verb's GIT_DIR (dir), and Input.Env;
 // init reads no home configuration, and takes the home's init.defaultBranch as a -c pair.
 // It runs in a process tree of its own, killed whole at its end.
@@ -366,11 +366,11 @@ func graced(c proc.Cmd) proc.Cmd {
 //   - no write ends in auto maintenance (gc.auto=0, maintenance.auto=false), which would run the
 //     programs the repository's gc.recentObjectsHook names: that key takes several values, so no
 //     pin stands over them, and no Verb may set either key;
-//   - the editor and the signature programs are the null device, which no system runs (git for
-//     Windows says cannot spawn NUL), where an empty name could find a program, so no edit
-//     waits on a terminal and no signature is made or checked by a program the configuration names;
-//     so is the program rev-list --alternate-refs, or the line on its --stdin, and a fetch's
-//     negotiation, run through the shell to list an alternate's refs.
+//   - the editor and the signature programs are gitenv.NoProgram, which starts nothing, where an
+//     empty name could find a program, so no edit waits on a terminal and no signature is made or
+//     checked by a program the configuration names; so is the program rev-list --alternate-refs, or
+//     the line on its --stdin, a fetch's negotiation, and the check of what a fetch or clone
+//     brought, run through the shell to list an alternate's refs.
 //
 // --no-lazy-fetch, first for an Objects verb on git 2.44 or later, says again what the env's
 // GIT_NO_LAZY_FETCH says for every run.
@@ -382,7 +382,7 @@ func prefix(noLazy bool) []string {
 		"-c", "gc.auto=0", "-c", "maintenance.auto=false",
 	}
 	for _, key := range nullPrograms() {
-		p = append(p, "-c", key+"="+os.DevNull)
+		p = append(p, "-c", key+"="+gitenv.NoProgram())
 	}
 	if noLazy {
 		p = append([]string{"--no-lazy-fetch"}, p...)
@@ -391,7 +391,7 @@ func prefix(noLazy bool) []string {
 }
 
 // nullPrograms is the configuration naming a program that edits, makes or checks a signature, or
-// lists an alternate's refs, which every run pins to the null device. Each takes one value, the
+// lists an alternate's refs, which every run pins to gitenv.NoProgram. Each takes one value, the
 // last given, so the pin stands over the repository's. docs/gitrun.md lists every key of git
 // 2.56.0's configuration whose value git runs, and what holds each.
 func nullPrograms() []string {
@@ -416,9 +416,10 @@ const noTransport = "-"
 // no lazy fetch, remote helper, or remote-object-info reaches a remote the verb does not name;
 // GIT_NO_LAZY_FETCH holds a lazy fetch off on git 2.44 or later besides. GIT_EDITOR and
 // GIT_SEQUENCE_EDITOR, which git reads over core.editor and the caller's EDITOR and VISUAL, are
-// the null device. A Transports verb also has GIT_ASKPASS empty, which git reads over core.askPass
+// gitenv.NoProgram. A Transports verb also has GIT_ASKPASS empty, which git reads over core.askPass
 // and SSH_ASKPASS and takes as no program, so with gitenv's GIT_TERMINAL_PROMPT=0 a prompt of git's
-// runs nothing. SSH_ASKPASS, which ssh starts whenever it is set, is the null device.
+// runs nothing. SSH_ASKPASS, which ssh starts to ask where it has a display and no terminal, or
+// where SSH_ASKPASS_REQUIRE has it, is gitenv.NoProgram.
 // GIT_PROXY_COMMAND is empty, which git reads first and then takes no core.gitProxy (a -c would
 // lose).
 // A Bare verb's GIT_DIR is dir, the folder the run starts in, and a noRepo verb's
@@ -430,10 +431,10 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	}
 	add := []string{
 		"GIT_GRAFT_FILE=" + os.DevNull, "LC_ALL=C", "GIT_ALLOW_PROTOCOL=" + allow, "GIT_NO_LAZY_FETCH=1",
-		"GIT_EDITOR=" + os.DevNull, "GIT_SEQUENCE_EDITOR=" + os.DevNull,
+		"GIT_EDITOR=" + gitenv.NoProgram(), "GIT_SEQUENCE_EDITOR=" + gitenv.NoProgram(),
 	}
 	if len(v.Transports) > 0 {
-		add = append(add, "GIT_ASKPASS=", "SSH_ASKPASS="+os.DevNull, "GIT_PROXY_COMMAND=")
+		add = append(add, "GIT_ASKPASS=", "SSH_ASKPASS="+gitenv.NoProgram(), "GIT_PROXY_COMMAND=")
 	}
 	if v.NoHome || in.Home != (Value{}) {
 		home, err := gitenv.NoHome(in.Home.text)

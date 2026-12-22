@@ -150,6 +150,18 @@ func TestEnvDropsEveryGitNameAndTheHomesAndKeepsTheRestAndSetsItsTwo(t *testing.
 	}
 }
 
+// NoProgram is the path of no hook folder ReadArgs gives, on every system: /dev/null, or on Windows
+// the one below the system's own kernel32.dll.
+//
+// What it costs when this fails: there are two values for nothing, and one that names something is
+// put right in one place alone.
+func TestNoProgramIsReadArgsPathOfNoHookFolder(t *testing.T) {
+	t.Parallel()
+	if got, want := gitenv.NoProgram(), noHookFolder(t); got != want {
+		t.Errorf("NoProgram() = %q, want %q", got, want)
+	}
+}
+
 // ReadArgs puts git in the folder, takes no optional lock, turns the file system monitor, the hooks
 // folder and each hook event off, and then the caller's arguments, whatever they hold.
 //
