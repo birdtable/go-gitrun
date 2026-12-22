@@ -366,7 +366,7 @@ func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
 				srv = httptest.NewTLSServer(http.HandlerFunc(away))
 				t.Cleanup(srv.Close)
 			}
-			h, log := asker(t, strings.TrimPrefix(srv.URL, "https://"), "")
+			h, log := asker(t, "", "")
 			g := newGit(t, gittest.GitPath(t), &runs{})
 			tr := Transport{Transports: []string{"https"}, Config: []string{"http.sslVerify=false"}, Access: Access{Helper: h}}
 			_, err := g.RemoteRefsOf(t.Context(), srv.URL+"/r.git", tr, AllRefs())
