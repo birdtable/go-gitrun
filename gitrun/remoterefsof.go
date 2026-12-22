@@ -44,7 +44,7 @@ type Transport struct {
 // account's is read, nor the system's (GIT_CONFIG_NOSYSTEM); and it runs in an empty folder of its
 // own, with GIT_CEILING_DIRECTORIES at that folder's parent, so git finds no repository and reads
 // no repository's configuration. No url.<base>.insteadOf of anyone's rewrites rawURL, and no
-// credential helper but t.Config's runs. ssh reads its own ~/.ssh/config from the account's home
+// credential helper but t.Config's or t.Access's runs. ssh reads its own ~/.ssh/config from the account's home
 // as the system's account database names it, not HOME: a caller that wants none passes a
 // core.sshCommand with -F and its own known_hosts.
 //
@@ -105,7 +105,7 @@ func (t Transport) check(rawURL string) error {
 			return fmt.Errorf("%w: a Transport's Config entry %q is no key=value of a transport key", errValue, clip(name))
 		}
 	}
-	if why := t.Access.refusal(t.Transports); why != "" {
+	if why := t.Access.refusal(t.Transports, words(t.Config...)); why != "" {
 		return fmt.Errorf("%w: %s", errValue, why)
 	}
 	return nil

@@ -35,31 +35,55 @@ type Access struct {
 	// whose Verb runs in a repository others can write: a url.<base>.insteadOf of its configuration
 	// can send the run to another ssh host, where the agent then signs in.
 	AgentSocket string
+	// Helper is the one credential helper of a run whose Transports are https alone, as over http the
+	// login would go in the clear: beside any other the run is refused. Every helper a configuration
+	// names is dropped before it, and a credential.helper of the caller's own beside it is refused.
+	//
+	// git asks it for a login to the address it reaches: in a repository others can write, a
+	// url.<base>.insteadOf can name another host, and an http.sslVerify=false or a proxy of its own
+	// can put the login in other hands, so such a repository takes no Helper. The helper starts in
+	// the folder git runs in, and a git it starts there reads that folder's repository.
+	Helper *Helper
 }
 
 // agentEnv is the variable ssh finds its agent by.
 const agentEnv = "SSH_AUTH_SOCK"
 
-// refusal is why a run over transports takes no a, or "" when it does.
-func (a Access) refusal(transports []string) string {
+// refusal is why a run over transports, with the -c pairs of args, takes no a, or "" when it does.
+func (a Access) refusal(transports []string, args []Arg) string {
+	other := func(than string) bool {
+		return len(transports) == 0 || slices.ContainsFunc(transports, func(s string) bool { return s != than })
+	}
 	switch {
-	case a.AgentSocket == "":
-		return ""
-	case len(transports) == 0 || slices.ContainsFunc(transports, func(s string) bool { return s != "ssh" }):
+	case a.AgentSocket != "" && other("ssh"):
 		return "an AgentSocket for a run whose transports are not ssh alone"
 	case strings.ContainsFunc(a.AgentSocket, unicode.IsControl):
 		return "an AgentSocket that holds a NUL or other control character"
+	case a.Helper == nil:
+		return ""
+	case other("https"):
+		return "a Helper for a run whose transports are not https alone"
+	case slices.ContainsFunc(args, func(arg Arg) bool {
+		key, ok := configKey(arg)
+		return ok && strings.EqualFold(key, "credential.helper")
+	}):
+		return "a Helper beside a credential.helper of the caller's own"
 	}
-	return ""
+	return a.Helper.refusal()
 }
 
 // resets is the -c pairs that follow transportResets for a: gitrun's own ssh line for a run with an
-// agent, which a caller's own core.sshCommand, after it, stands over.
+// agent, which a caller's own core.sshCommand, after it, stands over; and a's Helper, after the
+// empty credential.helper that drops every one git read before it, for all urls or for one.
 func (a Access) resets() []string {
-	if a.AgentSocket == "" {
-		return nil
+	var out []string
+	if a.AgentSocket != "" {
+		out = append(out, "-c", "core.sshCommand=ssh -o ForwardAgent=no")
 	}
-	return []string{"-c", "core.sshCommand=ssh -o ForwardAgent=no"}
+	if a.Helper != nil {
+		out = append(out, "-c", "credential.helper="+a.Helper.line())
+	}
+	return out
 }
 
 // env is what a adds to the environment of the run it is given to.
@@ -79,13 +103,14 @@ func fitsAccess(v Verb, in Input) string {
 		return "an Access for a Login verb, which logs in as the account"
 	case in.Home == (Value{}):
 		return "an Access with no Input.Home, the empty folder that is git's home"
-	case slices.ContainsFunc(in.Env, func(kv string) bool {
+	case in.Access.AgentSocket != "" && slices.ContainsFunc(in.Env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return strings.EqualFold(name, agentEnv)
 	}):
 		return "an Access beside an Env that names " + agentEnv
 	}
-	return in.Access.refusal(v.Transports)
+	i, _ := configPairs(v.Args, len(v.Transports) > 0)
+	return in.Access.refusal(v.Transports, v.Args[:i])
 }
 
 // homeEmpty is nil when in has no Access, or its Home is a folder that holds nothing.

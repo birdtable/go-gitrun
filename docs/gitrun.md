@@ -150,6 +150,9 @@ transport that gitrun can pin:
   ForwardAgent=no"` after those three and before the verb's own pairs, so a ForwardAgent in the
   account's `~/.ssh/config` lends the agent to no remote's host. A caller's own core.sshCommand
   stands over it as it is written, and has to hold that option itself;
+- with a Helper (the same two places), `-c credential.helper=<its line>` there instead, so it is the
+  run's only helper: the empty one before it drops each `credential.helper` and
+  `credential.<url>.helper` git has read, and one of the caller's own beside it is refused;
 - with Login, the account's own helpers, after the resets and before the verb's `-c` pairs:
   before the run, gitrun reads each `credential.helper` and `credential.<url>.helper` key of the
   account's global configuration, under WithHome, its includes not followed, and gives each back
@@ -620,7 +623,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `RemoveWorktree(root, tree)` | worktree list --porcelain -z and rev-parse --path-format=absolute --git-common-dir, then worktree remove --force -- tree, with an empty hooks folder | the linked work tree removed, modified or not, with its admin folder, and no clean filter or fsmonitor run; a tree Worktrees does not answer as given, the main one, a locked one, or one whose folder, links resolved, is or holds the main work tree or the common git dir, is an ErrValue, and worktree remove never starts |
 | `RemoteURL(root, name)` | config -z --get-regexp `^remote\..+\.url$`, word for word | the url of the remote name as its first remote.<name>.url sets it, with no user name or password: the url configured, which url.<base>.insteadOf does not rewrite, as git remote get-url's would be; a remote named only in .git/remotes or .git/branches is not read; none is a `*fs.PathError` matching fs.ErrNotExist; the name never enters git's argv |
 | `RemoteRefs(root, remote, q)` | RemoteURL's read, then, as a Login verb with Transports https, ssh and file, an empty hooks folder and no hook read, ls-remote --end-of-options remote (AllRefs), ls-remote --symref --end-of-options remote HEAD (HeadSymref), ls-remote --exit-code --tags --end-of-options remote refs/tags/<TagName> (TagRef) or ls-remote --exit-code --end-of-options remote refs/<Rev> (Ref) | each ref the remote advertises for q with its object, and HEAD's Symref for HeadSymref; for TagRef and Ref the ref named alone, whole, and none (exit 2) an empty list; a remote that is no Rev, or names no remote with a url, is an ErrValue, a TagRef no TagName an ErrBadRev, a Ref not under refs/ or the zero RefQuery an ErrValue, and none starts ls-remote; a Git made without WithHome is ErrSlots |
-| `RemoteRefsOf(url, t, q)` | the URL's and the Transport's checks, then, as a Writes verb with t's Transports, NoHome, an empty hooks folder and no hook read, in an empty folder of its own under GIT_CEILING_DIRECTORIES, t's -c pairs after the resets, then RemoteRefs' ls-remote of q, the URL in place of the remote; AllTags is ls-remote --tags --end-of-options url | what RemoteRefs answers for q, of the remote at the URL, over the caller's transport alone: no configuration of the account's, the system's or a repository's is read, and the account's credential helpers are never; a URL that is no scheme:// of one of t's Transports nor an scp-like host:path over ssh, or that is ext::, a helper's `<transport>::`, starts with `-`, holds a NUL or a password, is ErrValue and starts nothing, as is an AgentSocket with a transport other than ssh |
+| `RemoteRefsOf(url, t, q)` | the URL's and the Transport's checks, then, as a Writes verb with t's Transports, NoHome, an empty hooks folder and no hook read, in an empty folder of its own under GIT_CEILING_DIRECTORIES, t's -c pairs after the resets, then RemoteRefs' ls-remote of q, the URL in place of the remote; AllTags is ls-remote --tags --end-of-options url | what RemoteRefs answers for q, of the remote at the URL, over the caller's transport alone: no configuration of the account's, the system's or a repository's is read, and the account's credential helpers are never; a URL that is no scheme:// of one of t's Transports nor an scp-like host:path over ssh, or that is ext::, a helper's `<transport>::`, starts with `-`, holds a NUL or a password, is ErrValue and starts nothing, as is an AgentSocket with a transport other than ssh, or a Helper with one other than https |
 | `FetchTag(root, remote, name)` | RemoteURL's read; the configuration of every scope as Programs reads it, for `fetch.bundleURI`; for-each-ref of refs/tags/<TagName>; RemoteRefs' TagRef; then, as a Login Writes verb with Transports https, ssh and file and the hook read a fetch takes, fetch --no-tags --refmap= --no-prune --no-prune-tags --no-write-fetch-head --end-of-options remote refs/tags/<name>:refs/tags/<name>, with no + | nil once refs/tags/<name> is at the object the remote advertises, the one ref written, and no FETCH_HEAD; a local tag already at it nil, with nothing fetched; one at another object an error matching fs.ErrExist that names both, the tag never moved; a tag the remote has not an error matching fs.ErrNotExist; a set fetch.bundleURI a `*NotReady`, BundleConfig, Found the key; a remote RemoteRefs refuses an ErrValue, a name TagName refuses an ErrBadRev, a Git made without WithHome ErrSlots, and none fetches |
 | `TagMessage(root, name)` | for-each-ref of refs/tags/<TagName>, then cat-file --batch | the message of the tag object refs/tags/<name> names, as stored, ended where the last line that starts a PGP, X.509 or SSH signature starts, as git's %(contents) is; a tag of a tag the named tag's own; another encoding or a NUL is ErrHidden naming the tag; a lightweight tag, a ref to a commit, tree or blob, ErrNotAnnotated; no such tag a `*Missing` |
 | `MakeTag(root, name, object, message, who)` | CommitTreeAs' read of who; for-each-ref of refs/tags/<TagName>; the object's resolve and its type by cat-file --batch-check; mktag, the tag's text on stdin, with an empty hooks folder; then update-ref --no-deref --end-of-options refs/tags/<name> `<tag>` `<zero id>`, with an empty hooks folder and the hook read | the full name of the unsigned annotated tag object refs/tags/<name> now names, of object, typed as the object is, with who its tagger and message its message, a final newline added; a tag already there an error matching fs.ErrExist naming its object, refused by update-ref's zero old id too, and the tag where it was; a name TagName refuses ErrBadRev; an object not there a `*Missing`; a NUL in the message, or who as CommitTreeAs refuses it, ErrValue; nothing pushed |
@@ -1018,6 +1021,45 @@ verb runs in a repository others can write: a `url.<base>.insteadOf` of its conf
 the run to another ssh host, where the agent then signs in. RemoteRefsOf runs in no repository, and
 reads none.
 
+An Access's Helper is the one credential helper of a run over https, named by its parts: Program, its
+absolute path; Args, its fixed words, none of them a login; Home, the absolute path of the folder it
+finds its logins in; and Env, variables for it alone. gitrun writes the line git runs it by:
+
+    !unset <names>; HOME='<Home>' <NAME>='<value>' '<Program>' '<Arg>'...
+
+git gives that text, with its own word get, store or erase at the end, to sh. Each value is in single
+quotes, a quote in it as `'\''`, so a space, `$`, `;` or backslash arrives as it was given; Program
+and Home have forward slashes on Windows.
+
+- Of the rules above, those on who has it, git's empty home, when a refusal comes and what Ran.Argv
+  shows hold for a Helper too: the line is shown whole, so no part of it may be a login.
+- It is for a run whose Transports are https alone, since over http a login goes in the clear.
+- Refused beside it: a credential.helper of the caller's own, in Transport.Config or among the verb's
+  `-c` pairs. Refused in it: a Program or Home that is relative or not given, a NUL or other control
+  character in any part, and an Env name that is not on the system's list. The list is APPDATA and
+  LOCALAPPDATA on Windows, spelled so, and is empty on every other system.
+- Home is the helper's alone, as HOME, and as USERPROFILE too on Windows. git keeps its empty one, so
+  a .netrc or a global configuration in Home gives git nothing; a git the helper starts reads that
+  configuration.
+
+What git hands the helper of the run's environment:
+
+| Variables | The helper | Why |
+|---|---|---|
+| GIT_CONFIG_GLOBAL, XDG_CONFIG_HOME | does not have them | they would keep a git it starts from Home's own configuration |
+| GIT_CONFIG_PARAMETERS, GIT_CONFIG_COUNT | does not have them | they hand on the run's `-c` pairs, the helper's own line among them, so a git it starts would call it again |
+| GIT_DIR, GIT_WORK_TREE, GIT_IMPLICIT_WORK_TREE, GIT_COMMON_DIR, GIT_INDEX_FILE, GIT_PREFIX, GIT_SHALLOW_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES | does not have them | they name the run's repository, which is not the helper's |
+| GIT_CONFIG_NOSYSTEM, GIT_TERMINAL_PROMPT, GIT_ALLOW_PROTOCOL, GIT_NO_LAZY_FETCH, GIT_GRAFT_FILE, GIT_ASKPASS, SSH_ASKPASS, GIT_PROXY_COMMAND, GIT_EDITOR, GIT_SEQUENCE_EDITOR | has them | they hold a git it starts to gitrun's own limits: no prompt, no editor, no transport but the run's |
+| PATH, GIT_EXEC_PATH, LC_ALL, GIT_CEILING_DIRECTORIES, and the system's part | has them | they name programs, a language and a bound for git's search, and no login |
+| Input.Env | has it | git hands its environment on, so what a caller sets for git reaches the helper too |
+
+A Helper is for a repository whose configuration the caller wrote, or for RemoteRefsOf, which reads
+none. In one others can write, a `url.<base>.insteadOf` makes git ask the helper for another host's
+login, and an `http.sslVerify=false` or a proxy of its own can put the login in other hands. The
+helper starts in the folder git runs in, so a git it starts there reads that repository's
+configuration too. On Windows git's sh can rewrite a word that looks like one of its own paths, such
+as `/x`, for a program that is not of its kind.
+
 TagsOf is Tags for a bare repository, the one read that runs as a Bare verb: the session is bare, so
 its rev-parse, Ready's promisor read, the shallow read and the for-each-ref all run with GIT_DIR at
 the folder, and every other read keeps safe.bareRepository=explicit. It first asks git whether the
@@ -1133,6 +1175,10 @@ its error.
 | An AgentSocket is refused, ErrSlots from Run and ErrValue from RemoteRefsOf, for a run whose Transports are not ssh alone and when it holds a NUL or other control character; from Run also for a verb with no Transports, a Login verb, an Input.Home that is not given, not there or not empty, and beside an Input.Env that names SSH_AUTH_SOCK in any case, which is taken with no AgentSocket | TestAnAccessARunDoesNotTakeStartsNothing | refusal takes ssh beside another transport; homeEmpty takes any Input.Home; fitsAccess compares the variable's name by case | red not taken before the release |
 | A real git's RemoteRefsOf and fetch over ssh hand an AgentSocket to the caller's own ssh command as SSH_AUTH_SOCK, and with none it finds no such variable; the command is run with the caller's own words first; the configuration read before the fetch has no socket | TestAnAgentSocketReachesTheCallersSSHAlone | env leaves out Access.env; the hook read's Env has Access.env | red not taken before the release |
 | gitrun's own ssh line holds ForwardAgent=no with an AgentSocket, before a caller's core.sshCommand, which is passed as written; with the zero Access the resets are the three of every Transports verb, and the environments differ in SSH_AUTH_SOCK alone, whose value is the one given, a named pipe's among them | TestAnAgentSocketPutsForwardAgentOffInGitrunsOwnLine | Access.resets answers its pair for the zero Access and none for an AgentSocket | red not taken before the release |
+| A real git's RemoteRefsOf and ls-remote over https log in by a Helper alone, asked to get the login and to store it, and start no helper the repository names, for all urls or for one; each part arrives as given, Home as HOME and on Windows as USERPROFILE too, with no variable of the unset list; git reads nothing of Home, and a git the Helper starts reads its global configuration | TestAHelperIsTheOnlyOneOfItsRunAndGetsItsPartsWhole | shQuote leaves a quote as it is; helperUnsets leaves out GIT_CONFIG_GLOBAL; transportResets leaves out the empty credential.helper; Run gives git the Helper's Home as its own | red not taken before the release |
+| A git a Helper starts does not run the Helper again | TestAGitAHelperStartsDoesNotCallItAgain | helperUnsets leaves out GIT_CONFIG_PARAMETERS | red not taken before the release |
+| A host a server redirects git to gets no login of a Helper that has none for it | TestARedirectToAnotherHostGetsNoLogin | none of gitrun's: git asks for each host by its name; the test's own helper answers for every host | red not taken before the release |
+| A Helper is refused, ErrSlots from Run and ErrValue from RemoteRefsOf, for a run whose Transports are not https alone, beside an AgentSocket or a caller's own credential.helper, for a relative or missing Program or Home, a control character in any part, and an Env name not on the system's list | TestAHelperARunDoesNotTakeStartsNothing | refusal takes https beside another transport; it compares the caller's key by case; Helper.refusal takes a relative Home; it takes any Env name | red not taken before the release |
 | A value of another kind, the zero Value, a count of values other than the slots', is ErrSlots; a written value empty, with a NUL, with a leading - at a Slot, or, without Writes, writing with its slot's fixed text `%G`, `%(signature` or `%(*signature`, a sort by signature, or a rev-list format with `%+G` or a name that is not git's own, is ErrValue; a folder that is no absolute, clean path is ErrBadPath | TestAValueOutsideItsSlotStartsNothing | fill skips the leading - check | `<case>: <nil>, want ErrValue` |
 | A caller's check that errs, or answers a path New refuses, starts nothing | TestACheckThatFailsOrAnswersNoPathStartsNothing | program skips checkProgram on the answer | `a relative answer: <nil>, want ErrProgram` |
 | A value is checked again at its slot | TestAValueIsCheckedAgainAtItsSlot | fill trusts Value.ok | `<nil>, want ErrSlots` |
