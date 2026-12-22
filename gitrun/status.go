@@ -53,7 +53,7 @@ func (g *Git) Status(ctx context.Context, root string) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
-	if err := sess.inWorkTree(ctx); err != nil {
+	if _, err := sess.inWorkTree(ctx); err != nil {
 		return Status{}, err
 	}
 	out, err := sess.withHooks(ctx, verbStatus(), Input{})

@@ -90,9 +90,9 @@ func (s *session) indexPlace(ctx context.Context, root, index string) error {
 	if err != nil {
 		return answer("git rev-parse --absolute-git-dir failed", err)
 	}
-	dir, ok := strings.CutSuffix(string(out), "\n")
-	if err := checkPath(filepath.FromSlash(dir)); !ok || err != nil {
-		return &Failed{What: "git rev-parse printed what it does not print", Err: fmt.Errorf("%q", clip(string(out)))}
+	dir, err := printedPath(out)
+	if err != nil {
+		return err
 	}
 	resolved := func(p string) (string, error) {
 		r, err := filepath.EvalSymlinks(p)
@@ -106,7 +106,7 @@ func (s *session) indexPlace(ctx context.Context, root, index string) error {
 		return err
 	}
 	at := filepath.Join(folder, filepath.Base(index))
-	gitDir, err := resolved(filepath.FromSlash(dir))
+	gitDir, err := resolved(dir)
 	if err != nil {
 		return err
 	}

@@ -181,8 +181,8 @@ const (
 	// git status inside it, which reads the submodule's own configuration and runs the clean
 	// filter that names, and no setting stash create reads keeps it out.
 	Submodule
-	// OutsideWorkTree is a root, for Untracked and Status, whose work tree git reports is not its
-	// repository's own: a core.worktree in its configuration names another folder, above the root,
+	// OutsideWorkTree is a root, for Untracked, Status and TopLevel, whose work tree git reports is
+	// not its repository's own: a core.worktree in its configuration names another folder, above the root,
 	// below it or beside it, or the root is inside a git dir, so git would answer for another
 	// folder's files, or none, a tracked file among them listed as untracked or deleted.
 	OutsideWorkTree

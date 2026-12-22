@@ -20,7 +20,7 @@ Run git from Go on repositories you don't trust, without letting them run code o
 - What you pass in stays a value. A branch name like `--output=/etc/passwd` is refused before git starts, never read as an option.
 - Every run has a deadline and a cap on its output, and runs in its own process tree, killed whole when it ends.
 - git is the program at the path you give. `gitrun.Find` looks one up when you ask, on `PATH` and then in this system's usual places, and takes only a git that no other account can change.
-- Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `BlobTo`, `Tags`, `TagsOf`, `TagMessage`, `Names`, `Patch`, `PatchPaths`, `Blame`, `Untracked` and more. Each gives you everything it read or an error, never half.
+- Ready-made reads: `Resolve`, `Log`, `Files`, `Blob`, `BlobTo`, `Tags`, `TagsOf`, `TagMessage`, `Names`, `Patch`, `PatchPaths`, `Blame`, `Untracked`, `TopLevel` and more. Each gives you everything it read or an error, never half.
 - `RemoteRefsOf` reads the refs at a URL over your own transport alone: your credential helper and ssh command, never the account's config or a repository's.
 - `gitenv` cleans the environment for your own `os/exec` calls. It uses the standard library only.
 - `gittest` gives your tests real repositories, and a remote with its clone, that never read your own git config or keys.
