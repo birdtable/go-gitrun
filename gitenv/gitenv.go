@@ -24,6 +24,7 @@
 // Home and NoHome are what a caller adds after Env for its child's home: a folder of the caller's,
 // or no home of the person's, so git reads no global configuration and libcurl no .netrc.
 // NoGlobalConfig is the add of a child that keeps its home but reads no global configuration.
+// NoProgram is the value of a key or variable that names a program, for a child that is to run none.
 // CommitMode is the mode git commits for a regular file the caller wrote, by git's own rule.
 //
 // git init probes the disk a repository is made on and writes what it finds into that repository's
@@ -123,7 +124,7 @@ func movesGit(name string) bool {
 // each hook event, whatever the folder's own configuration says, and then args, the subcommand and
 // its own. The path of no hook folder is one nothing can be made below: /dev/null, or on Windows a
 // path below the system's kernel32.dll, or one no folder can have where the system does not name its
-// folder. ReadArgs does no I/O.
+// folder or names it with a character sh reads. ReadArgs does no I/O.
 //
 // No optional lock is not no write: git status leaves the index alone under it, but diff and
 // describe --dirty refresh a stat-dirty index and write it back, which fires post-index-change.
@@ -141,7 +142,7 @@ func movesGit(name string) bool {
 // A folder's own configuration can still name a program a read runs (docs/gitenv.md says which), so
 // a caller that reads a folder it does not own reads a clone it made itself.
 func ReadArgs(dir string, args ...string) []string {
-	out := []string{"-C", dir, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + noHooks()}
+	out := []string{"-C", dir, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + nowhere()}
 	// Each hook event git v2.56.0 defines, turned off: hook.c's hook_name_list, which
 	// tools/generate-hooklist.sh builds from the headings of Documentation/githooks.adoc. The list
 	// lives here, not in a package variable, so nothing can change it; the tests hold it to git's
@@ -239,6 +240,13 @@ func NoHome(empty string) ([]string, error) {
 func NoGlobalConfig() []string {
 	return []string{"GIT_CONFIG_GLOBAL=/dev/null"}
 }
+
+// NoProgram is the value that starts no program where git or ssh takes a program's name: core.editor
+// or gpg.program under -c, or GIT_EDITOR or SSH_ASKPASS in the environment. It is ReadArgs' path of
+// no hook folder: /dev/null, or on Windows a path below the system's kernel32.dll, or one nothing can
+// have where the system does not name its folder or names it with a character sh reads. git fails
+// where it needs the program, and says it cannot run it. NoProgram opens no file.
+func NoProgram() string { return nowhere() }
 
 // folder refuses a dir that is empty, relative or not clean, in that order.
 func folder(dir string) error {

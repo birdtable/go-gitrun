@@ -2,6 +2,6 @@
 
 package gitenv
 
-// noHooks is the core.hooksPath that names no hook folder: the null device, below which nothing can
-// be made.
-func noHooks() string { return "/dev/null" }
+// nowhere is a path that names no hook folder and no program: the null device, below which nothing
+// can be made and which no system runs.
+func nowhere() string { return "/dev/null" }

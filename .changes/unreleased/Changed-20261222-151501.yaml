@@ -1,0 +1,3 @@
+kind: Changed
+body: 'gitrun, gitenv/gittest: the editors, signature programs, `core.alternateRefsCommand` and `SSH_ASKPASS` a run pins to no program are `gitenv.NoProgram()`. On Linux and macOS that is `/dev/null`, as before; on Windows it is a path below the system''s own kernel32.dll, and git prints `cannot spawn` and that path where it needs the program.'
+time: 2026-12-22T15:15:01.000000+00:00

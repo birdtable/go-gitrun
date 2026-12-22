@@ -152,7 +152,7 @@ transport that gitrun can pin:
 - GIT_ASKPASS empty, under gitenv's GIT_TERMINAL_PROMPT=0, so a prompt of git's for a user name or a
   password runs nothing and fails: git takes the first of GIT_ASKPASS, core.askPass and SSH_ASKPASS
   that is set, and an empty one as no program. SSH_ASKPASS, which ssh reads and git never reaches
-  here, is the null device;
+  here, is gitenv.NoProgram;
 - GIT_PROXY_COMMAND empty, which git reads before any configuration and then takes no
   `core.gitProxy`, so a git:// fetch connects without the repository's proxy program (a `-c` of the
   key would lose, as with uploadpack).
@@ -184,7 +184,7 @@ Each run is:
   -c core.fsmonitor=false -c advice.graftFileDeprecated=false -c protocol.allow=never
   -c safe.bareRepository=explicit -c gc.auto=0 -c maintenance.auto=false`, then core.editor,
   sequence.editor, gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program,
-  gpg.ssh.defaultKeyCommand and core.alternateRefsCommand the null device, after the pairs so no
+  gpg.ssh.defaultKeyCommand and core.alternateRefsCommand gitenv.NoProgram, after the pairs so no
   verb can take one back (git takes a key's last `-c`), with `--no-lazy-fetch` first on a verb that
   reads objects, on git 2.44 or later;
 - `-c core.hooksPath=<Input.Hooks>` and `-c hook.<event>.enabled=false` for each of the 28 events
@@ -269,8 +269,8 @@ Each run is:
   init;
 - in an environment of gitenv.Env over the system's own part (proc.SystemEnv), with
   GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL the verb's Transports joined by `:`
-  or `-`, which names none, GIT_NO_LAZY_FETCH=1, and GIT_EDITOR and GIT_SEQUENCE_EDITOR the null
-  device, and GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS the null device on a
+  or `-`, which names none, GIT_NO_LAZY_FETCH=1, and GIT_EDITOR and GIT_SEQUENCE_EDITOR
+  gitenv.NoProgram, and GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS gitenv.NoProgram on a
   Transports verb, then the home: WithHome's folder, or Input.Home under gitenv.NoHome for a NoHome
   verb or a Writes verb handed one; GIT_CONFIG_GLOBAL the null device for a NoAccount verb and for init;
   GIT_INDEX_FILE for an Index verb; GIT_DIR the folder for a Bare verb; then Input.Env;
@@ -332,10 +332,11 @@ rules).
 
 Each key of git 2.56.0's configuration whose value git runs as a program or a shell line, or that
 names where a fetch goes, through what or as whom, and what holds it off a run of gitrun's. A pin
-is the null device for a key that takes one value, the last given, so gitrun's `-c`, after the
-repository's and the verb's, stands; running the null device fails and starts nothing. On Windows
-git then prints `cannot spawn NUL`; an empty value is no pin there, since git for Windows looks for
-an empty name on PATH as `.exe`. core.askPass alone is empty, which git takes as no program. Out of
+is gitenv.NoProgram for a key that takes one value, the last given, so gitrun's `-c`, after the
+repository's and the verb's, stands: the null device on Linux and macOS, and on Windows a path below
+the system's own kernel32.dll. Running it fails and starts nothing. On Windows git then prints
+`cannot spawn` and the path; an empty value is no pin there, since git for Windows looks for an
+empty name on PATH as `.exe`. core.askPass alone is empty, which git takes as no program. Out of
 reach means no subcommand gitrun runs, with the options it takes, reads the key.
 
 The keys in code are this table: Programs answers a key of the configuration by the row that names
@@ -349,9 +350,9 @@ them through the auto maintenance a fetch ends in.
 
 | Key | Held by | Use |
 |---|---|---|
-| `core.editor`, `sequence.editor` | pinned, and GIT_EDITOR and GIT_SEQUENCE_EDITOR, which git reads first, the null device | read |
+| `core.editor`, `sequence.editor` | pinned, and GIT_EDITOR and GIT_SEQUENCE_EDITOR, which git reads first, gitenv.NoProgram | read |
 | `gpg.*`: gpg.program, gpg.openpgp.program, gpg.x509.program, gpg.ssh.program, gpg.ssh.defaultKeyCommand | pinned; a format that checks a signature is refused besides | read |
-| `core.alternateRefsCommand` | pinned: git runs it through the shell for rev-list `--alternate-refs`, an `--alternate-refs` line on rev-list `--stdin`, and a fetch's negotiation, where the repository has an alternate | fetch |
+| `core.alternateRefsCommand` | pinned: git runs it through the shell for rev-list `--alternate-refs`, an `--alternate-refs` line on rev-list `--stdin`, a fetch's negotiation, and the check of what a fetch or clone brought, where the repository has an alternate | fetch |
 | `core.fsmonitor` | pinned to false, which holds it on the checkout of worktree add, merge `--ff-only` and clone | checkout |
 | `core.hooksPath`, and the hooks folder | pinned to Input.Hooks on a Writes verb; a verb without Writes runs only reads, which run no hook | hook |
 | `hook.[<name>.]command`, `hook.[<name>.]event` (git 2.54 and later) | refused: a Writes verb on 2.54 and later whose configuration names any hook.<name>.command or hook.<name>.event is NotReady, HookConfig, but on 2.56 where every hook it names is on an event off its verb's row of hookRows (hookExempt); `hook.<event>.enabled=false` for every event, which git 2.55 and later read, is a second guard | hook |
@@ -795,7 +796,7 @@ Without WithHome, git reads no account's or system's file at all, since gitenv.E
 home, no GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM, and GIT_CONFIG_NOSYSTEM=1. `--format=tar` is git's
 built-in tar, registered before any `tar.<format>.command`, so no format runs a program; no
 `--remote`, `--exec`, `--output` or `--worktree-attributes` is in its words. export-subst's `%G?`
-checks a signature through gpg.program, which the prefix pins to the null device. It fires no
+checks a signature through gpg.program, which the prefix pins to gitenv.NoProgram. It fires no
 hook event, so it runs without the hook read. The tar goes to the caller's writer as git prints
 it, under the caller's cap of up to 64 MiB: past it the run ends and the writer holds part of
 a tar. proc keeps what it hands on, for Result.Stdout, and queues what the writer has not yet
@@ -841,7 +842,7 @@ commit-tree --no-gpg-sign -F -`, `-p` and the parent's object name for one, `--e
 the tree's object name, each resolved first, the tree peeled with `^{tree}` and the parent with
 `^{commit}`. Its message goes on stdin, at most 64 KiB, with no NUL. As Snapshot's, argv pins
 author.* and committer.* to gitrun <gitrun@invalid> over the repository's, and gitenv.Env hands
-git no GIT_AUTHOR_ or GIT_COMMITTER_ variable; gpg.program is pinned to the null device besides.
+git no GIT_AUTHOR_ or GIT_COMMITTER_ variable; gpg.program is pinned to gitenv.NoProgram besides.
 commit-tree fires no hook event, so it runs without the hook read.
 
 CommitTreeAs is CommitTree's verb with argv's author.* and committer.* pins naming who in place of
@@ -1355,6 +1356,9 @@ its error.
 | config-programs is kept in its process alone: a new Git on a folder a first one filled, Programs among its reads, starts config-programs again, and no file of the folder holds its key | TestProgramsNotKeptOnDisk | `disk: true` on verbPrograms | `Programs on a new Git on the store started []; want config-programs, never kept on disk`; `the store's f629b11e... holds the planted --show-scope` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |
 | ReadArgs runs no hook, whatever folders the drive holds | TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds, TestReadArgsPutGitInTheFolderAndTurnOffTheMonitorAndTheHooks | the path as it was in v0.9.0 | red not taken before the release |
-| Where Windows names no system folder, ReadArgs' core.hooksPath is a path no folder can be made at | TestWithNoSystemFolderTheHooksPathIsOneNoFolderCanHave | belowKernel32 gives an empty path for no folder | red not taken before the release |
+| Where Windows names no system folder, or names it with a character sh reads, ReadArgs' core.hooksPath is a path no folder can be made at, and eight keys at that path fit a command line | TestWithNoSystemFolderTheHooksPathIsOneNoFolderCanHave | belowKernel32 gives an empty path for no folder; it gives a folder with a space its own path; its fallback is 5,000 characters | red not taken before the release |
+| NoProgram is ReadArgs' path of no hook folder, and on Windows an absolute path with a slash below the system's own kernel32.dll, of characters git hands to no shell | TestNoProgramIsReadArgsPathOfNoHookFolder, TestNoProgramIsAPathBelowTheSystemsOwnFile | NoProgram gives os.DevNull on Windows | red not taken before the release |
+| On Windows the eight keys and three variables a run pins to no program are each a path below the system's own kernel32.dll | TestEachProgramARunPinsIsBelowTheSystemsOwnFile | prefix gives the keys os.DevNull; env gives SSH_ASKPASS os.DevNull | red not taken before the release |
+| A setup helper's git has both editors at gitenv.NoProgram | TestBothEditorsOfASetupAreNoProgram | pins drops sequence.editor | red not taken before the release |
 | A file at dev/null below the root of the repository's drive is read neither as the global configuration under NoGlobalConfig nor as the grafts under GIT_GRAFT_FILE at os.DevNull | TestAPlantedDevNullFileIsNoConfigurationAndNoGraft | the NoGlobalConfig case is handed the file's own path | red not taken before the release |
 | A Transports fetch that would ask for a login tries to start no program at the prompt, the null device among them | TestATransportsFetchRunsNoProgramTheRepositoryNamesForItsTransport | transportResets and env give os.DevNull for core.askPass and GIT_ASKPASS | red not taken before the release |

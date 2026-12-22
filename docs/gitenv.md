@@ -9,7 +9,9 @@ ReadArgs turns off the hooks folder (core.hooksPath), the file system monitor an
 githooks(5) names for git 2.56 (hook.<event>.enabled=false), and no other key. The hooks folder is a
 path nothing can be made below: /dev/null on Linux and macOS, and on Windows a path below the
 system's own kernel32.dll, in the folder GetSystemDirectory names and never one an environment
-variable does. Where the system does not name that folder, the value is a path no folder can have.
+variable does. Where the system does not name that folder, or names it with a character sh reads, a
+space among them, the value is a path no folder can have. NoProgram gives the same path, for a key or
+variable that names a program.
 
 A hook the configuration names. Git 2.54 and later run a hook named by hook.<name>.command, for
 each event its hook.<name>.event lists, beside the hooks folder, so core.hooksPath does not reach

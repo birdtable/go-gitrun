@@ -107,15 +107,15 @@ func TestAnExitIsExitedWithGitsWordsQuoted(t *testing.T) {
 func TestTheArgvIsThePrefixThenTheVerb(t *testing.T) {
 	t.Parallel()
 	hooks := t.TempDir()
-	null := os.DevNull
+	none := gitenv.NoProgram()
 	prefix := []string{
 		"--no-replace-objects", "-c", "core.commitGraph=false", "--no-optional-locks",
 		"-c", "core.fsmonitor=false", "-c", "advice.graftFileDeprecated=false",
 		"-c", "protocol.allow=never", "-c", "safe.bareRepository=explicit",
 		"-c", "gc.auto=0", "-c", "maintenance.auto=false",
-		"-c", "core.editor=" + null, "-c", "sequence.editor=" + null, "-c", "gpg.program=" + null,
-		"-c", "gpg.openpgp.program=" + null, "-c", "gpg.x509.program=" + null, "-c", "gpg.ssh.program=" + null,
-		"-c", "gpg.ssh.defaultKeyCommand=" + null, "-c", "core.alternateRefsCommand=" + null,
+		"-c", "core.editor=" + none, "-c", "sequence.editor=" + none, "-c", "gpg.program=" + none,
+		"-c", "gpg.openpgp.program=" + none, "-c", "gpg.x509.program=" + none, "-c", "gpg.ssh.program=" + none,
+		"-c", "gpg.ssh.defaultKeyCommand=" + none, "-c", "core.alternateRefsCommand=" + none,
 	}
 	writes := []string{"-c", "core.hooksPath=" + hooks}
 	for _, e := range []string{
@@ -235,7 +235,7 @@ func TestStdinReachesOnlyAStdinVerb(t *testing.T) {
 // which is Input.Home; a NoAccount verb that keeps its home reads no global configuration; an Index
 // verb's index is Input.Index; GIT_ALLOW_PROTOCOL is a Transports verb's transports joined by :, and
 // - for every other verb; GIT_TERMINAL_PROMPT is 0 on every run, and a Transports verb has
-// GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS the null device; Input.Env comes last.
+// GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS gitenv.NoProgram; Input.Env comes last.
 //
 // What it costs when this fails: a fetch reads the account's .netrc and sends its password; a verb
 // meant to read no account configuration runs the account's settings; a write lands in the
@@ -277,7 +277,7 @@ func TestEachVerbFlagSetsItsPartOfTheEnvironment(t *testing.T) {
 		{"a Writes verb", verb(func(v *Verb) { v.Writes = true }), Input{Hooks: value(t, Path(), hooks)}, home(account) + "|unset|unset|unset|-" + noPrompt},
 		{"a Writes verb handed a home", verb(func(v *Verb) { v.Writes = true }), Input{Hooks: value(t, Path(), hooks), Home: value(t, Path(), empty)}, valueOf(t, noHome, "HOME") + "|" + valueOf(t, noHome, "GIT_CONFIG_GLOBAL") + "|unset|unset|-" + noPrompt},
 		{"a Transports verb", verb(func(v *Verb) { v.Writes, v.Transports, v.Args = true, []string{"file", "https"}, words("fetch") }), Input{Hooks: value(t, Path(), hooks)},
-			home(account) + "|unset|unset|unset|file:https|0||" + os.DevNull + "|"},
+			home(account) + "|unset|unset|unset|file:https|0||" + gitenv.NoProgram() + "|"},
 	} {
 		out, err := g.Run(t.Context(), t.TempDir(), c.v, c.in)
 		if err != nil {
