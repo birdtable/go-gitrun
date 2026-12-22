@@ -132,7 +132,7 @@ transport that gitrun can pin:
   since git takes the first uploadpack it is given, the repository's, so the pin is the
   subcommand's own option, and a caller's `-c` of a `remote.` key is refused;
 - `-c credential.helper=`, which empties git's list of helpers, `-c core.sshCommand=ssh` and
-  `-c core.askPass=<null device>`, before the verb's own `-c` pairs, so a caller that needs a
+  `-c core.askPass=`, before the verb's own `-c` pairs, so a caller that needs a
   helper or an ssh command names it with its own `-c`, after the reset;
 - with Login, the account's own helpers, after the resets and before the verb's `-c` pairs:
   before the run, gitrun reads each `credential.helper` and `credential.<url>.helper` key of the
@@ -149,8 +149,10 @@ transport that gitrun can pin:
   run starts. The observer's Ran.Argv shows each such pair's key with no user or password, as
   Programs answers it, and `<from the account>` for its value, which can hold a password; git's
   own stderr, which an `*Exited` quotes, may still name a helper git cannot start;
-- GIT_ASKPASS and SSH_ASKPASS the null device, under gitenv's GIT_TERMINAL_PROMPT=0, so a prompt
-  for a user name or a password runs nothing and fails.
+- GIT_ASKPASS empty, under gitenv's GIT_TERMINAL_PROMPT=0, so a prompt of git's for a user name or a
+  password runs nothing and fails: git takes the first of GIT_ASKPASS, core.askPass and SSH_ASKPASS
+  that is set, and an empty one as no program. SSH_ASKPASS, which ssh reads and git never reaches
+  here, is the null device;
 - GIT_PROXY_COMMAND empty, which git reads before any configuration and then takes no
   `core.gitProxy`, so a git:// fetch connects without the repository's proxy program (a `-c` of the
   key would lose, as with uploadpack).
@@ -268,8 +270,9 @@ Each run is:
 - in an environment of gitenv.Env over the system's own part (proc.SystemEnv), with
   GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL the verb's Transports joined by `:`
   or `-`, which names none, GIT_NO_LAZY_FETCH=1, and GIT_EDITOR and GIT_SEQUENCE_EDITOR the null
-  device, and GIT_ASKPASS and SSH_ASKPASS the null device and GIT_PROXY_COMMAND empty on a Transports verb, then the home: WithHome's folder, or Input.Home
-  under gitenv.NoHome for a NoHome verb or a Writes verb handed one; GIT_CONFIG_GLOBAL the null device for a NoAccount verb and for init;
+  device, and GIT_ASKPASS and GIT_PROXY_COMMAND empty and SSH_ASKPASS the null device on a
+  Transports verb, then the home: WithHome's folder, or Input.Home under gitenv.NoHome for a NoHome
+  verb or a Writes verb handed one; GIT_CONFIG_GLOBAL the null device for a NoAccount verb and for init;
   GIT_INDEX_FILE for an Index verb; GIT_DIR the folder for a Bare verb; then Input.Env;
 - through proc.Run, in a process tree of its own that is killed whole when the run ends, with a
   deadline (10 s, or what WithDeadline sets, and twelve times it for a Long verb), stdout capped at
@@ -330,8 +333,10 @@ rules).
 Each key of git 2.56.0's configuration whose value git runs as a program or a shell line, or that
 names where a fetch goes, through what or as whom, and what holds it off a run of gitrun's. A pin
 is the null device for a key that takes one value, the last given, so gitrun's `-c`, after the
-repository's and the verb's, stands; running the null device fails and starts nothing. Out of reach
-means no subcommand gitrun runs, with the options it takes, reads the key.
+repository's and the verb's, stands; running the null device fails and starts nothing. On Windows
+git then prints `cannot spawn NUL`; an empty value is no pin there, since git for Windows looks for
+an empty name on PATH as `.exe`. core.askPass alone is empty, which git takes as no program. Out of
+reach means no subcommand gitrun runs, with the options it takes, reads the key.
 
 The keys in code are this table: Programs answers a key of the configuration by the row that names
 it, with the row's Use, and hooksOff refuses the hook rows. A test holds the two equal, key for
@@ -1349,3 +1354,7 @@ its error.
 | A store filled by every kept read (Ready, for-each-ref, rev-list --count, rev-parse, HasFolder, Programs, and a write-tree's filter read), with one credential-bearing key git documents planted at a time in the account's and the repository's configuration (an smtp password, a remote's url, pushurl and proxy, a url.<base>.insteadOf and pushInsteadOf base, an http proxy, extraHeader, cookieFile and sslCert, core.askPass, a credential helper and username, a remote named by an address with a user, a remote's url with a token in its query), holds no byte of its secret, or of a token in the write-tree's Env; a promisor remote named by an address with a user, or with a token in its query, leaves its name in no file, HasFolder refusing it, and a new Git on the store refusing it from config-promisor's one key without reading it again | TestKeptHoldsNoConfigValue | promisorForm puts nothing (`return nil, false`); config-programs put on disk whole (`disk: true` on verbPrograms); promisorForm putting git's keys as printed; onDisk keeps a run given an Env; readSet puts the set of a run not on disk | `--- FAIL: TestKeptHoldsNoConfigValue/remote_url's_query_token ... the store's e875bae1... holds the planted G-remote-url's-query-token` (and each of the other 18 keys); `--- FAIL: TestKeptHoldsNoConfigValue/promisor_remote_with_a_query_token ... the store's 1a5d77ab... holds the planted Q-TOKEN-2a7c` (and P-TOKEN-6d2e); `the store's 3c74ad6c... holds the planted E-TOKEN-4b19`; `the store's 3529f575... holds the planted E-TOKEN-4b19`; `HasFolder on a new Git on the store started ["config-promisor"]; want config-promisor's one key read from the store` |
 | config-programs is kept in its process alone: a new Git on a folder a first one filled, Programs among its reads, starts config-programs again, and no file of the folder holds its key | TestProgramsNotKeptOnDisk | `disk: true` on verbPrograms | `Programs on a new Git on the store started []; want config-programs, never kept on disk`; `the store's f629b11e... holds the planted --show-scope` |
 | New refuses KeepIn of a path not absolute and clean or holding a control character, and of a folder open to its group or a link (keep.ErrNotTrusted); it makes a missing folder 0700 | TestKeepInRefuses | New ignores keep.Open's error | `New(KeepIn("./004")): <nil>, want keep.ErrNotTrusted` |
+| ReadArgs runs no hook, whatever folders the drive holds | TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds, TestReadArgsPutGitInTheFolderAndTurnOffTheMonitorAndTheHooks | the path as it was in v0.9.0 | red not taken before the release |
+| Where Windows names no system folder, ReadArgs' core.hooksPath is a path no folder can be made at | TestWithNoSystemFolderTheHooksPathIsOneNoFolderCanHave | belowKernel32 gives an empty path for no folder | red not taken before the release |
+| A file at dev/null below the root of the repository's drive is read neither as the global configuration under NoGlobalConfig nor as the grafts under GIT_GRAFT_FILE at os.DevNull | TestAPlantedDevNullFileIsNoConfigurationAndNoGraft | the NoGlobalConfig case is handed the file's own path | red not taken before the release |
+| A Transports fetch that would ask for a login tries to start no program at the prompt, the null device among them | TestATransportsFetchRunsNoProgramTheRepositoryNamesForItsTransport | transportResets and env give os.DevNull for core.askPass and GIT_ASKPASS | red not taken before the release |

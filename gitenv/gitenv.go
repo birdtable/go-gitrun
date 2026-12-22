@@ -121,8 +121,9 @@ func movesGit(name string) bool {
 // ReadArgs is the arguments of a git that reads the folder dir and nothing else: git runs in dir,
 // takes no optional lock, runs no file system monitor, runs no hook from a hooks folder and turns off
 // each hook event, whatever the folder's own configuration says, and then args, the subcommand and
-// its own. The path of no hook folder is /dev/null, which git reads as an empty one on every system
-// it runs on.
+// its own. The path of no hook folder is one nothing can be made below: /dev/null, or on Windows a
+// path below the system's kernel32.dll, or one no folder can have where the system does not name its
+// folder. ReadArgs does no I/O.
 //
 // No optional lock is not no write: git status leaves the index alone under it, but diff and
 // describe --dirty refresh a stat-dirty index and write it back, which fires post-index-change.
@@ -140,7 +141,7 @@ func movesGit(name string) bool {
 // A folder's own configuration can still name a program a read runs (docs/gitenv.md says which), so
 // a caller that reads a folder it does not own reads a clone it made itself.
 func ReadArgs(dir string, args ...string) []string {
-	out := []string{"-C", dir, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"}
+	out := []string{"-C", dir, "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + noHooks()}
 	// Each hook event git v2.56.0 defines, turned off: hook.c's hook_name_list, which
 	// tools/generate-hooklist.sh builds from the headings of Documentation/githooks.adoc. The list
 	// lives here, not in a package variable, so nothing can change it; the tests hold it to git's
