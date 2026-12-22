@@ -75,6 +75,8 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   or untracked cache takes part, so a filter of any scope refuses nothing.
 - `TopLevel`: the top folder of the work tree a folder is in, in this system's form, so it is a root
   every other read takes; a folder in no repository is a `*NotReady`, never an empty answer.
+- `ProgramFolders`: on Windows, the two folders git's own programs are in, `sh` among them, from the
+  git you handed `New`; none on every other system. Who may write to them is not checked.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.
