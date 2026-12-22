@@ -28,6 +28,8 @@ type Transport struct {
 	// credential.helper, http.sslVerify, http.sslCAInfo, http.proxy, http.followRedirects,
 	// http.extraHeader, http.cookieFile, http.lowSpeedLimit and http.lowSpeedTime.
 	Config []string
+	// Access is what the run is given of the caller's own logins; its zero value gives nothing.
+	Access Access
 }
 
 // RemoteRefsOf answers the refs the remote at rawURL advertises for q, by ls-remote over t, the
@@ -54,9 +56,10 @@ type Transport struct {
 // refused too, as git on Windows reads it as a drive's path. Its scheme must be one of
 // t.Transports. The observer's Ran.Argv shows t.Config's pairs as given, as it shows a caller's
 // Verb's: a helper that carries a secret in its text is the caller's to keep from its log. t with
-// no transport, a transport ext or no transport's name, or a Config entry
-// that is no key=value of a transport key or holds a NUL, is an ErrValue too, before anything
-// runs. A Transports name of file runs only on a git with the fix for a local fetch, as Run says.
+// no transport, a transport ext or no transport's name, a Config entry that is no key=value of a
+// transport key or holds a NUL, or an Access t.Transports does not take, is an ErrValue too, before
+// anything runs. A Transports name of file runs only on a git with the fix for a local fetch, as
+// Run says.
 func (g *Git) RemoteRefsOf(ctx context.Context, rawURL string, t Transport, q RefQuery) ([]RemoteRef, error) {
 	u, err := remoteURL().Value(rawURL)
 	if err != nil {
@@ -70,6 +73,7 @@ func (g *Git) RemoteRefsOf(ctx context.Context, rawURL string, t Transport, q Re
 		return nil, err
 	}
 	out, err := noRepository(func(dir string, in Input) ([]byte, error) {
+		in.Access = t.Access
 		return g.Run(ctx, dir, v, in, append([]Value{u}, vals...)...)
 	})
 	return remoteAnswer(out, err, q, want)
@@ -77,7 +81,7 @@ func (g *Git) RemoteRefsOf(ctx context.Context, rawURL string, t Transport, q Re
 
 // check is nil when t is a transport RemoteRefsOf takes for rawURL, a URL remoteURL took: at
 // least one transport, each a transport's name, rawURL's scheme among them, and each Config entry
-// key=value of a transport key, with no NUL.
+// key=value of a transport key, with no NUL, and an Access its transports take.
 func (t Transport) check(rawURL string) error {
 	if len(t.Transports) == 0 {
 		return fmt.Errorf("%w: a Transport takes at least one transport", errValue)
@@ -100,6 +104,9 @@ func (t Transport) check(rawURL string) error {
 			name, _, _ := strings.Cut(pair, "=")
 			return fmt.Errorf("%w: a Transport's Config entry %q is no key=value of a transport key", errValue, clip(name))
 		}
+	}
+	if why := t.Access.refusal(t.Transports); why != "" {
+		return fmt.Errorf("%w: %s", errValue, why)
 	}
 	return nil
 }
