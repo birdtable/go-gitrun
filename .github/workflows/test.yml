@@ -37,8 +37,7 @@ jobs:
       fetch-depth: 0
       build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
       vuln-goos: '["darwin", "linux", "windows"]'
-      checks-os: '["ubuntu-latest", "windows-latest"]'
-      # Linux, macOS and Windows files each read by the lint, as the repository's own ci-lint-goos did.
+      # Linux, macOS and Windows files each read by the lint, in the one static job, on Linux.
       lint-goos: '["darwin", "linux", "windows"]'
       extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}]'
       proof-from-label: true
