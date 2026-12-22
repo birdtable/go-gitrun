@@ -54,7 +54,7 @@ func driveRoot(t *testing.T) string {
 	var said []string
 	for letter := 'Z'; letter >= 'G'; letter-- {
 		drive := string(letter) + ":"
-		out, err := exec.CommandContext(t.Context(), subst, drive, dir).CombinedOutput()
+		out, err := exec.CommandContext(t.Context(), subst, drive, dir).CombinedOutput() //nolint:gosec // Windows' own subst, on the test's own folder and letter
 		if err != nil {
 			said = append(said, string(out)) // the letter is taken
 			continue
@@ -62,7 +62,7 @@ func driveRoot(t *testing.T) string {
 		t.Cleanup(func() {
 			// t's own context has ended by now
 			ctx := context.WithoutCancel(t.Context())
-			if out, err := exec.CommandContext(ctx, subst, drive, "/D").CombinedOutput(); err != nil {
+			if out, err := exec.CommandContext(ctx, subst, drive, "/D").CombinedOutput(); err != nil { //nolint:gosec // Windows' own subst, on the test's own folder and letter
 				t.Errorf("subst %s /D: %v\n%s", drive, err, out)
 			}
 		})
