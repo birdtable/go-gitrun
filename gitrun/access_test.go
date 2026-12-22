@@ -196,7 +196,7 @@ func TestAnAgentSocketPutsForwardAgentOffInGitrunsOwnLine(t *testing.T) {
 // ErrSlots from Run and with ErrValue from RemoteRefsOf:
 //   - by a run whose transports are https, or ssh and another, and by a verb with no Transports;
 //   - by a Login verb;
-//   - with no Input.Home, with one that holds a file, and with one that is not there;
+//   - with no Input.Home, with one that holds a file, is a file, or is not there;
 //   - when it holds a NUL, a newline or an escape;
 //   - beside an Input.Env that names SSH_AUTH_SOCK, in any case. That entry alone is taken, as it is
 //     with no Access.
@@ -228,6 +228,7 @@ func TestAnAccessARunDoesNotTakeStartsNothing(t *testing.T) {
 		"Login":              {login, with(func(in *Input) { in.Home = Value{} })},
 		"no Home":            {sshFetch(ssh), with(func(in *Input) { in.Home = Value{} })},
 		"a Home with a file": {sshFetch(ssh), with(func(in *Input) { in.Home = value(t, Path(), full) })},
+		"a file as its Home": {sshFetch(ssh), with(func(in *Input) { in.Home = value(t, Path(), filepath.Join(full, ".gitconfig")) })},
 		"a Home not there":   {sshFetch(ssh), with(func(in *Input) { in.Home = value(t, Path(), filepath.Join(full, "none")) })},
 		"a NUL":              {sshFetch(ssh), with(func(in *Input) { in.Access.AgentSocket = "/a\x00b" })},
 		"a newline":          {sshFetch(ssh), with(func(in *Input) { in.Access.AgentSocket = "/a\nb" })},

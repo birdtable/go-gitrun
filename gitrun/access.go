@@ -31,7 +31,9 @@ type Access struct {
 	//
 	// ssh takes ~ from the account and never from HOME, so it reads the account's ~/.ssh, whose
 	// config can start programs (ProxyCommand) and name another agent (IdentityAgent): a caller that
-	// takes addresses from others gives its own line, with -F and its own known_hosts.
+	// takes addresses from others gives its own line, with -F and its own known_hosts. So does one
+	// whose Verb runs in a repository others can write: a url.<base>.insteadOf of its configuration
+	// can send the run to another ssh host, where the agent then signs in.
 	AgentSocket string
 }
 
@@ -93,6 +95,14 @@ func homeEmpty(v Verb, in Input) error {
 	}
 	refuse := func(err error) error {
 		return fmt.Errorf("%w: %q: an Access takes an Input.Home that is an empty folder: %w", errSlots, v.Name, err)
+	}
+	// A named pipe's open waits for a writer, so only a folder is opened.
+	st, err := os.Stat(in.Home.text)
+	if err != nil {
+		return refuse(err)
+	}
+	if !st.IsDir() {
+		return refuse(errors.New("it is no folder"))
 	}
 	d, err := os.Open(in.Home.text)
 	if err != nil {
