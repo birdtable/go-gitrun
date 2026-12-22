@@ -45,7 +45,7 @@ func (a Access) refusal(transports []string) string {
 	switch {
 	case a.AgentSocket == "":
 		return ""
-	case len(transports) == 0 || slices.ContainsFunc(transports, func(s string) bool { return s != "ssh" }):
+	case len(transports) == 0 || !slices.Contains(transports, "ssh"):
 		return "an AgentSocket for a run whose transports are not ssh alone"
 	case strings.ContainsFunc(a.AgentSocket, unicode.IsControl):
 		return "an AgentSocket that holds a NUL or other control character"
@@ -56,7 +56,7 @@ func (a Access) refusal(transports []string) string {
 // resets is the -c pairs that follow transportResets for a: gitrun's own ssh line for a run with an
 // agent, which a caller's own core.sshCommand, after it, stands over.
 func (a Access) resets() []string {
-	if a.AgentSocket == "" {
+	if a.AgentSocket != "" {
 		return nil
 	}
 	return []string{"-c", "core.sshCommand=ssh -o ForwardAgent=no"}
@@ -81,7 +81,7 @@ func fitsAccess(v Verb, in Input) string {
 		return "an Access with no Input.Home, the empty folder that is git's home"
 	case slices.ContainsFunc(in.Env, func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return strings.EqualFold(name, agentEnv)
+		return name == agentEnv
 	}):
 		return "an Access beside an Env that names " + agentEnv
 	}
@@ -90,7 +90,7 @@ func fitsAccess(v Verb, in Input) string {
 
 // homeEmpty is nil when in has no Access, or its Home is a folder that holds nothing.
 func homeEmpty(v Verb, in Input) error {
-	if in.Access == (Access{}) {
+	if in.Access == (Access{}) || in.Home != (Value{}) {
 		return nil
 	}
 	refuse := func(err error) error {

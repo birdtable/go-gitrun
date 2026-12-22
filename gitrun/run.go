@@ -440,7 +440,6 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	}
 	if len(v.Transports) > 0 {
 		add = append(add, "GIT_ASKPASS=", "SSH_ASKPASS="+gitenv.NoProgram(), "GIT_PROXY_COMMAND=")
-		add = append(add, in.Access.env()...)
 	}
 	if v.NoHome || in.Home != (Value{}) {
 		home, err := gitenv.NoHome(in.Home.text)

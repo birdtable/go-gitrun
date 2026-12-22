@@ -156,7 +156,7 @@ func (r hookReader) read(ctx context.Context, read Verb, stdin []byte) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	return r.g.start(ctx, r.path, r.dir, read, Input{Home: r.in.Home, Env: r.in.Env, Stdin: stdin}, argv(read, Input{}, rest, false))
+	return r.g.start(ctx, r.path, r.dir, read, Input{Home: r.in.Home, Env: append(r.in.Access.env(), r.in.Env...), Stdin: stdin}, argv(read, Input{}, rest, false))
 }
 
 // hookKey is whether key, as git config prints it, is one of the key table's UseHook rows.
