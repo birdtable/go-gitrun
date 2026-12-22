@@ -88,11 +88,6 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 			if x.Verb == "fetch" {
 				ran = x.Argv
 			}
-			for _, a := range x.Argv {
-				if strings.Contains(a, filepath.Dir(marks[0])) || strings.Contains(a, slash(filepath.Dir(marks[0]))) {
-					t.Errorf("a Login fetch: %s's Ran.Argv names the account's helper: %q", x.Verb, a)
-				}
-			}
 		}
 		want := slices.Concat(transportResets(), []string{
 			"-c", "credential.helper=" + loginShown, "-c", "credential.https://other.example.helper=" + loginShown, "-c", "http.sslVerify=false",
@@ -100,6 +95,7 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 		if len(ran) < len(want)+1 || !slices.Equal(ran[1:len(want)+1], want) {
 			t.Errorf("a Login fetch: Ran.Argv %q, want %q after git's path", ran, want)
 		}
+		hidesHelper(t, "a Login fetch", r, marks[0], marks[3])
 	})
 
 	t.Run("no Login", func(t *testing.T) {
@@ -171,7 +167,8 @@ func TestALoginFetchRunsTheAccountsHelpersAlone(t *testing.T) {
 // folder that is not there:
 //   - from a file:// remote, the fetch runs and succeeds: the hook read did not read the account's
 //     hook keys, and the fetch did not read its insteadOf; Ran.Argv has the resets, then the
-//     account's credential.helper pair as loginShown;
+//     account's credential.helper pair as loginShown, and nothing the observer is given names the
+//     helper;
 //   - from a server that answers 401, the account's credential.helper runs, as the -c pair names
 //     it, and the fetch fails at the prompt, not at the insteadOf;
 //   - the same file:// fetch with Login and no NoAccount is a *NotReady, HookConfig, on git 2.54
@@ -235,6 +232,7 @@ func TestALoginNoAccountRunTakesTheAccountsHelpersAlone(t *testing.T) {
 		if len(ran) < len(want)+1 || !slices.Equal(ran[1:len(want)+1], want) {
 			t.Errorf("a NoAccount Login fetch: Ran.Argv %q, want %q after git's path", ran, want)
 		}
+		hidesHelper(t, "a NoAccount Login fetch", r, marks[0])
 	})
 
 	t.Run("https, NoAccount", func(t *testing.T) {
@@ -281,4 +279,18 @@ func TestALoginNoAccountRunTakesTheAccountsHelpersAlone(t *testing.T) {
 			t.Error("a Login fetch whose account sends file:// elsewhere: <nil>, want it to fail, so the plant is where git looks")
 		}
 	})
+}
+
+// hidesHelper fails when a run r recorded names, anywhere in what the observer is given, the folder
+// of a helper of the account's, each planted beside its mark in marks.
+func hidesHelper(t *testing.T, what string, r *runs, marks ...string) {
+	t.Helper()
+	for _, x := range r.list() {
+		told := fmt.Sprintf("%+v", x)
+		for _, mark := range marks {
+			if dir := filepath.Dir(mark); strings.Contains(told, dir) || strings.Contains(told, slash(dir)) {
+				t.Errorf("%s: %s's Ran names the account's helper in %s: %s", what, x.Verb, dir, told)
+			}
+		}
+	}
 }

@@ -190,7 +190,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	var login []string
 	if v.Login {
-		login, _ = loginPairs(in)
+		login = loginPairs(in)
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string
@@ -325,7 +325,7 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 		res, err = proc.Run(ctx, c)
 	}
 	if ran {
-		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(v, in, args)...), Env: env, Dir: dir, Code: res.Code})
+		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(in, args)...), Env: env, Dir: dir, Code: res.Code})
 	}
 	out, err := result(ctx, wait, res, err)
 	if err == nil && v.quiet && len(res.Stderr) > 0 {
