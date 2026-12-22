@@ -152,8 +152,8 @@ const (
 	// runs a hook it names.
 	InitGitDir
 	// NoRepository is a folder where git read no repository's configuration: none is there, a
-	// bare one is and was not read as Bare, or one another user owns is, whose files git does not
-	// read.
+	// bare one is and was not read as Bare, or one another user owns or of a format git does not
+	// know is, whose files git does not read. It does not say the folder is free to make one in.
 	NoRepository
 	// FilterConfig is a repository whose own configuration defines a clean or process filter
 	// (filter.<driver>.clean or filter.<driver>.process), which git status runs for a path an
@@ -181,8 +181,8 @@ const (
 	// git status inside it, which reads the submodule's own configuration and runs the clean
 	// filter that names, and no setting stash create reads keeps it out.
 	Submodule
-	// OutsideWorkTree is a root, for Untracked and Status, whose work tree git reports is not its
-	// repository's own: a core.worktree in its configuration names another folder, above the root,
+	// OutsideWorkTree is a root, for Untracked, Status and TopLevel, whose work tree git reports is
+	// not its repository's own: a core.worktree in its configuration names another folder, above the root,
 	// below it or beside it, or the root is inside a git dir, so git would answer for another
 	// folder's files, or none, a tracked file among them listed as untracked or deleted.
 	OutsideWorkTree
@@ -241,7 +241,7 @@ func (e *NotReady) Error() string {
 	case InitGitDir:
 		return fmt.Sprintf("init's git dir %q is already there, and is no empty folder; init would read what it holds as the new repository's", e.Found)
 	case NoRepository:
-		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, or another user owns it"
+		return "git read no repository's configuration at the folder: none is there, a bare one was not read as Bare, another user owns it, or its format is one git does not know"
 	case FilterConfig:
 		if strings.HasPrefix(e.Found, "include") {
 			return fmt.Sprintf("the repository's configuration sets %q, an include git worktree add's checkout reads under the new work tree's git dir and branch, where a filter or hook it names would run unread", e.Found)

@@ -95,6 +95,12 @@ func (s *session) commonDir(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", answer("git rev-parse --git-common-dir failed", err)
 	}
+	return printedPath(out)
+}
+
+// printedPath is the one path rev-parse printed, less its newline, in this system's form; a *Failed
+// where it is not absolute and clean.
+func printedPath(out []byte) (string, error) {
 	dir, ok := strings.CutSuffix(string(out), "\n")
 	if err := checkPath(filepath.FromSlash(dir)); !ok || err != nil {
 		return "", &Failed{What: "git rev-parse printed what it does not print", Err: fmt.Errorf("%q", clip(string(out)))}

@@ -51,9 +51,9 @@ func newConfigs() *configs {
 // keeps is whether a run of v may be kept: gitrun keeps configuration reads only on a system whose
 // file stats show a rewrite in place by its change time (keepsConfigs), and only its own reads
 // marked keep, each of which prints what the configuration files of its folder, its run's
-// environment and its stdin say, and nothing else: Programs' list, the work-tree reads of Status
-// and Untracked, the hook read and the include reads of hooksOff, a Login verb's home helper read,
-// and HasFolder's promisor read. The mark, not the name, says it: a caller's Verb may take any name.
+// environment and its stdin say, and nothing else: Programs' list, the work-tree reads of Status,
+// Untracked and TopLevel, the hook read and the include reads of hooksOff, a Login verb's home
+// helper read, and HasFolder's promisor read. The mark, not the name, says it: a caller's Verb may take any name.
 func keeps(v Verb) bool {
 	return keepsConfigs && !v.Writes && v.keep
 }

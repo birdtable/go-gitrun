@@ -73,6 +73,8 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 - `Untracked`: the untracked files under root, relative to it, ignored ones left out, each file of
   a new folder by its own path and a nested repository as one `dir/` entry; no filter, fsmonitor
   or untracked cache takes part, so a filter of any scope refuses nothing.
+- `TopLevel`: the top folder of the work tree a folder is in, in this system's form, so it is a root
+  every other read takes; a folder in no repository is a `*NotReady`, never an empty answer.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.

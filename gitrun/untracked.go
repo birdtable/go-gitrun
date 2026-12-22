@@ -39,16 +39,16 @@ func (g *Git) Untracked(ctx context.Context, root string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.inWorkTree(ctx); err != nil {
+	if _, err := s.inWorkTree(ctx); err != nil {
 		return nil, err
 	}
 	return parsed(ctx, s, verbUntracked(), "ls-files", parseUntracked)
 }
 
-// inWorkTree is nil when the root is in its repository's own work tree, at its top or below it,
-// and a *NotReady, OutsideWorkTree, when it is not. git answers first, from --is-inside-work-tree:
-// a root inside a git dir, or outside a core.worktree that names a folder below or beside it, is
-// in no work tree. A core.worktree that names a folder above the root has git answer true, with
+// inWorkTree is what --show-toplevel printed when the root is in its repository's own work tree,
+// at its top or below it, and a *NotReady, OutsideWorkTree, when it is not. git answers first,
+// from --is-inside-work-tree: a root inside a git dir, or outside a core.worktree that names a
+// folder below or beside it, is in no work tree. A core.worktree that names a folder above the root has git answer true, with
 // the root below its top, so the top git reports, --show-toplevel, must be the repository's own:
 // the folder git's discovery found it in, the nearest at or above the root, links resolved, whose
 // .git is the git dir git reports, --absolute-git-dir (ownTop). A .git that is not, an empty
@@ -57,34 +57,34 @@ func (g *Git) Untracked(ctx context.Context, root string) ([]string, error) {
 // answer. A core.worktree naming the
 // repository's own folder, as an absorbed submodule's does, passes. GIT_WORK_TREE never reaches git
 // (gitenv.Env removes it).
-func (s *session) inWorkTree(ctx context.Context) error {
+func (s *session) inWorkTree(ctx context.Context) ([]byte, error) {
 	out, err := s.run(ctx, verbWorkTop(), Input{})
 	if err != nil {
-		return answer("git rev-parse --is-inside-work-tree failed", err)
+		return nil, answer("git rev-parse --is-inside-work-tree failed", err)
 	}
 	if !strings.HasPrefix(string(out), "true\n") {
-		return &NotReady{Reason: OutsideWorkTree}
+		return nil, &NotReady{Reason: OutsideWorkTree}
 	}
-	out, err = s.run(ctx, verbTopLevel(), Input{})
+	printed, err := s.run(ctx, verbTopLevel(), Input{})
 	if err != nil {
-		return answer("git rev-parse --show-toplevel failed", err)
+		return nil, answer("git rev-parse --show-toplevel failed", err)
 	}
-	top, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(string(out), "\n")))
+	top, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(string(printed), "\n")))
 	if err != nil {
-		return &Failed{What: "git rev-parse --show-toplevel printed a folder that cannot be read", Err: err}
+		return nil, &Failed{What: "git rev-parse --show-toplevel printed a folder that cannot be read", Err: err}
 	}
 	out, err = s.run(ctx, verbGitDir(), Input{})
 	if err != nil {
-		return answer("git rev-parse --absolute-git-dir failed", err)
+		return nil, answer("git rev-parse --absolute-git-dir failed", err)
 	}
 	gitDir, err := os.Stat(filepath.FromSlash(strings.TrimSuffix(string(out), "\n")))
 	if err != nil {
-		return &Failed{What: "git rev-parse --absolute-git-dir printed a folder that cannot be read", Err: err}
+		return nil, &Failed{What: "git rev-parse --absolute-git-dir printed a folder that cannot be read", Err: err}
 	}
 	if own, err := ownTop(s.dir, gitDir); err != nil || !os.SameFile(top, own) {
-		return &NotReady{Reason: OutsideWorkTree}
+		return nil, &NotReady{Reason: OutsideWorkTree}
 	}
-	return nil
+	return printed, nil
 }
 
 // ownTop is the folder git's discovery finds the repository of dir in: the nearest folder at or
