@@ -134,6 +134,9 @@ type Verb struct {
 	// its output (verbUntracked): git warns there of a folder it could not open and leaves it out.
 	// A caller's Verb never has it.
 	quiet bool
+	// execPath is gitrun's own verb of the one word --exec-path, which is no subcommand
+	// (verbExecPath). A caller's Verb never has it.
+	execPath bool
 	// NoAccount is a verb that reads no configuration of the account's but, with Login, its helper
 	// keys (Login): GIT_CONFIG_GLOBAL is the null device. Its home stays the account's, so files a
 	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
@@ -751,6 +754,9 @@ func held(v Verb) error {
 	}
 	if i == len(v.Args) {
 		return refuse("there is no subcommand")
+	}
+	if v.execPath && slices.Equal(v.Args, words("--exec-path")) {
+		return nil
 	}
 	if sub := v.Args[i]; sub.slot || !slices.Contains(subcommands(), sub.word) {
 		return refuse(fmt.Sprintf("%q is not a subcommand gitrun runs, or not the first argument after -c", clip(sub.word)))

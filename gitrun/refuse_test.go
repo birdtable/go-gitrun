@@ -170,6 +170,8 @@ func TestEveryVerbGitrunDoesNotRunStartsNothing(t *testing.T) {
 		"--git-dir= after the verb":         args(Word("rev-parse"), Word("--git-dir=/x")),
 		"--work-tree after the verb":        args(Word("rev-parse"), Word("--work-tree"), Word("/x")),
 		"--exec-path= after the verb":       args(Word("rev-parse"), Word("--exec-path=/x")),
+		"--exec-path alone":                 args(Word("--exec-path")),
+		"--exec-path= alone":                args(Word("--exec-path=/x")),
 		"--namespace after the verb":        args(Word("rev-parse"), Word("--namespace"), Word("x")),
 		"--config-env after the verb":       args(Word("rev-parse"), Word("--config-env=a.b=X")),
 		"an empty word":                     args(Word("rev-parse"), Word("")),
