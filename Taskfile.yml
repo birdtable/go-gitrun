@@ -4,8 +4,9 @@ version: "3"
 # nothing is installed on the machine. A tier is a task whose members run together
 # (deps:), each member with a timeout: on its cmds line, go-run's, never under a minute
 # and at least three times the member's measured time, so a first run that builds the
-# pinned tool fits too. A member waits only for one it needs; none of these needs
-# another, so none waits. The commit and release tiers' budget step is tools/gate's budget, which has
+# pinned tool fits too. A member waits only for one it needs. One is waited for, verify, which runs
+# by itself before the others: it reads the module cache that their go commands download into. The
+# commit and release tiers' budget step is tools/gate's budget, which has
 # hatch budget hold the commit tier's CPU time and the release tier's elapsed seconds to their
 # budgets in budgets.yaml. The push tier tests
 # nothing and has no budget: it is hatch leak, what a push would publish, and CI runs the tests and
@@ -193,12 +194,19 @@ tasks:
       - cmd: '{{.TOOL}}/govulncheck.mod govulncheck ./...'
         timeout: 10m
 
+  # verify ends before any other member of ci, of ci-rest or of the release tier starts, so it is in no
+  # deps: list: on Windows go mod verify fails on a zip that another go command still holds. Its own
+  # commands are in order too. tidy is first, since go mod download mends go.mod and go.sum in place, and
+  # tidy would then pass on files the commit does not hold. The download is before go mod verify, which
+  # passes over a module that is not in the cache.
   verify:
-    desc: go mod verify, and go mod tidy would change nothing
+    desc: go mod tidy would change nothing, and go mod verify over the modules go.mod lists, downloaded first
     cmds:
-      - cmd: go mod verify
-        timeout: 2m
       - cmd: go mod tidy -diff
+        timeout: 2m
+      - cmd: go mod download
+        timeout: 5m
+      - cmd: go mod verify
         timeout: 2m
 
   # licenses reads the build of each system by GOOS, as vet and build do, so a dependency that one
@@ -302,35 +310,61 @@ tasks:
   # ci is what CI's checks job runs on Linux and Windows for every pull request, in place of the
   # push tier's old members: the release tier's members but test, which is CI's test job, vuln, its
   # govulncheck job, and secrets-staged, which reads staged files and has none there; and example, the
-  # commit tier's.
+  # commit tier's. verify ends before ci-members starts.
   ci:
     desc: the release tier's checks that CI's checks job runs, beside its test and govulncheck jobs
-    deps: [ci-cross, ci-rest]
+    cmds:
+      - task: verify
+      - task: ci-members
+
+  ci-members:
+    internal: true
+    deps: [ci-cross, ci-rest-members]
 
   # ci's two halves, which CI runs as two jobs on Windows, where one is over the time budget: ci-cross
-  # holds the members that build for each system, ci-rest the others. They have no desc, so task --list
-  # leaves them out. A new member of ci goes into one of the two.
+  # holds the members that build for each system, ci-rest the others, verify first and by itself. They
+  # have no desc, so task --list leaves them out. A new member of ci goes into ci-cross or ci-rest-members.
   ci-cross:
     deps: [vet, gate-vet, build]
 
   ci-rest:
-    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, api, secrets, verify, licenses, notice-check, size, changelog, example]
+    cmds:
+      - task: verify
+      - task: ci-rest-members
+
+  ci-rest-members:
+    internal: true
+    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, api, secrets, licenses, notice-check, size, changelog, example]
 
   # The release tier's checks run at depth 1, where api (apigate, red on a shallow clone) cannot: ci-tag and
-  # ci-rest-tag are ci and ci-rest without it, and api is proved on the tree by test.yml. A new member of ci-rest goes in both.
+  # ci-rest-tag are ci and ci-rest without it, and api is proved on the tree by test.yml. A new member of
+  # ci-rest-members goes in ci-rest-tag-members too.
   ci-tag:
-    deps: [ci-cross, ci-rest-tag]
+    cmds:
+      - task: verify
+      - task: ci-tag-members
+
+  ci-tag-members:
+    internal: true
+    deps: [ci-cross, ci-rest-tag-members]
 
   ci-rest-tag:
-    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, secrets, verify, licenses, notice-check, size, changelog, example]
+    cmds:
+      - task: verify
+      - task: ci-rest-tag-members
 
-  # The release tier is CI's checks, test and vuln, with secrets-staged.
+  ci-rest-tag-members:
+    internal: true
+    deps: [fmt, lint, gate-lint, layers, workflows, taskfile, secrets, licenses, notice-check, size, changelog, example]
+
+  # The release tier is CI's checks, test and vuln, with secrets-staged. verify ends before the others start.
   release:
     desc: the tier a release runs
     cmds:
       - cmd: '{{.BUDGET}} release start $$'
         silent: true
         timeout: 1m
+      - task: verify
       - task: release-members
       - cmd: '{{.BUDGET}} release end $$'
         silent: true
@@ -338,7 +372,7 @@ tasks:
 
   release-members:
     internal: true
-    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, verify, licenses, notice-check, size, changelog]
+    deps: [fmt, vet, lint, gate-vet, gate-lint, layers, workflows, secrets-staged, taskfile, build, api, test, secrets, vuln, licenses, notice-check, size, changelog]
 
   # The jobs birdtable/ci tools/callers moved out of the workflows, each run by go-lib's extra-checks, which
   # set up Go and fetch .golangci.yml's new-from-rev before the task: each is its member of ci and no more.
