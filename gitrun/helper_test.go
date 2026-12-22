@@ -150,7 +150,7 @@ func certificate(t *testing.T, srv *httptest.Server) string {
 //   - the run logs in and answers the server's branch, and the helper is asked to get the login and
 //     then to store it; neither of the repository's helpers is ever started;
 //   - each part reaches the helper as it was given, Home as HOME, and on Windows as USERPROFILE;
-//   - no variable of helperUnsets reaches it, and none that holds the path of git's empty home;
+//   - no variable of kept reaches it, and none that holds the path of git's empty home;
 //   - git reads neither the .netrc nor the .gitconfig planted in Home, and the git the helper starts
 //     reads that .gitconfig;
 //   - no run before the one that talks to the server has the helper's line, whose place is right
@@ -232,8 +232,18 @@ func TestAHelperIsTheOnlyOneOfItsRunAndGetsItsPartsWhole(t *testing.T) {
 	}
 }
 
+// kept is the variables of the run's own that no helper is handed, written out here so that a name
+// lost from helperUnsets fails a test.
+func kept() []string {
+	return []string{
+		"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+		"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+		"GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+	}
+}
+
 // askedWhole fails unless h was run twice, to get a login and to store it, each time with its Args,
-// its Home and its Env as they were given, with no variable of helperUnsets and none that holds
+// its Home and its Env as they were given, with no variable of kept and none that holds
 // gitHome, the home of the git that asked, and with its own Home's configuration for a git it starts.
 func askedWhole(t *testing.T, h *Helper, log, gitHome string) {
 	t.Helper()
@@ -259,7 +269,7 @@ func askedWhole(t *testing.T, h *Helper, log, gitHome string) {
 			}
 		}
 		for name, v := range c.env {
-			if slices.Contains(helperUnsets(), name) {
+			if slices.Contains(kept(), name) {
 				t.Errorf("the helper was handed %s=%q", name, v)
 			}
 			if name != "PWD" && name != "OLDPWD" && gitHome != "" && strings.Contains(slash(v), slash(gitHome)) {
