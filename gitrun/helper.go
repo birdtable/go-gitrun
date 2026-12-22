@@ -33,7 +33,7 @@ type Helper struct {
 func helperUnsets() []string {
 	return []string{
 		"XDG_CONFIG_HOME", "GIT_CONFIG_COUNT",
-		"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+		"GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
 		"GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	}
 }
@@ -64,7 +64,7 @@ func (h *Helper) refusal() string {
 // other part is as it is given.
 func (h *Helper) line() string {
 	var b strings.Builder
-	b.WriteString("!unset " + strings.Join(helperUnsets(), " ") + "; cd " + shQuote(filepath.ToSlash(h.Home)) + " &&")
+	b.WriteString("!unset " + strings.Join(helperUnsets(), " ") + ";")
 	for _, name := range helperHomes() {
 		b.WriteString(" " + name + "=" + shQuote(filepath.ToSlash(h.Home)))
 	}
