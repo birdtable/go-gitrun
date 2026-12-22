@@ -34,8 +34,12 @@ import (
 //     (without -m or --modified, which runs the clean filter the repository's attributes name to
 //     compare a file with the index), cat-file (without --filters) and for-each-ref;
 //     and no Word, slot's fixed text or written value holds %G, %(signature or %(*signature, which
-//     verify a signature. Every other subcommand needs Writes, config among them: git takes
-//     config's action anywhere, so config -z a.b c --get sets a.b. gitrun's own closed verbs (the
+//     verify a signature; for-each-ref's --sort is by no signature; and rev-list's --pretty and
+//     --format hold no %+G, %-G or "% G", and name no format but git's own, whole and in lower case
+//     (raw, medium, short, email, mboxrd, fuller, full, oneline, reference), since any other name
+//     may be one the configuration defines, as a format that verifies. Every other subcommand needs
+//     Writes, config among them: git takes config's action anywhere, so config -z a.b c --get sets
+//     a.b. gitrun's own closed verbs (the
 //     config reads, worktree list, and diff-tree's and blame's reads) run without it, each matched
 //     argument for argument;
 //   - diff-tree and blame run only as gitrun's own closed verbs, with Writes or without, and
@@ -316,8 +320,9 @@ func hookRow(v Verb) ([]string, bool) {
 // which held refuses, and a signature's check, whose program the prefix pins to none.
 //   - version prints git's version and build options, and reads no repository.
 //   - rev-parse prints names, object ids and paths it works out; no option of it writes.
-//   - rev-list prints commits and objects; --output, which writes a file, and --show-signature,
-//     which checks one, are refused.
+//   - rev-list prints commits and objects; --output, which writes a file, --show-signature, which
+//     checks one, and a --pretty or --format that checks one or that the configuration may define
+//     are refused.
 //   - merge-base prints the common ancestors of commits; --fork-point reads the reflog, never
 //     writes it.
 //   - ls-tree prints a tree's entries; no option of it writes.
@@ -326,7 +331,8 @@ func hookRow(v Verb) ([]string, bool) {
 //     repository's attributes name on a file whose time changed, are refused.
 //   - cat-file prints objects; --filters, which runs the filters the repository's attributes name,
 //     is refused, and --textconv is refused for every verb (repoPrograms).
-//   - for-each-ref prints refs as its --format says; no option of it writes.
+//   - for-each-ref prints refs as its --format says; no option of it writes, and a --format or
+//     --sort that checks a signature is refused.
 //
 // config is not one. git takes its action anywhere among its arguments, so config -z a.b c --get
 // sets a.b, and no check of where its options stand can tell a read from a write; a config without
@@ -478,6 +484,18 @@ func shortWriters(sub string) string {
 // %(signature) and %(*signature)); the guard is the gpg programs' pins, this the forms it names.
 func verifiers() []string { return []string{"%G", "%(signature", "%(*signature"} }
 
+// spacedVerifiers is %G with the one character git takes between a commit format's % and its letter
+// (format_commit_item in its pretty.c). Any other text may hold one, a path with "50% Growth" say, so
+// only rev-list's format is held to them.
+func spacedVerifiers() []string { return nil }
+
+// ownFormats is the names of git's own commit formats, none of which checks a signature. git takes
+// the shortest name that starts with what it is given, its own first, and a pretty.<name> with one
+// of these names is not read, so only a whole one is sure to be git's; git 2.38 matches with case.
+func ownFormats() []string {
+	return []string{"raw", "medium", "short", "email", "mboxrd", "fuller", "full", "oneline", "reference"}
+}
+
 // helpers is the long option that starts git's help after a subcommand, and git help's own, which
 // no Verb carries; helps adds -h and help.
 func helpers() []string { return []string{"--help", "--man", "--web", "--info"} }
@@ -551,8 +569,8 @@ func readOnly(v Verb, i int) string {
 	case !slices.Contains(reads(), sub):
 		return fmt.Sprintf("%q can write the repository or run a hook, so it runs only with Writes", sub)
 	}
-	for _, a := range v.Args[i+1:] {
-		if why := argWrites(sub, a); why != "" {
+	for j, a := range v.Args[i+1:] {
+		if why := argWrites(sub, v.Args[i+j], a); why != "" {
 			return why
 		}
 	}
@@ -560,8 +578,8 @@ func readOnly(v Verb, i int) string {
 }
 
 // argWrites is why a, an argument after sub, one of reads, writes a file or runs a program, or ""
-// when it does neither.
-func argWrites(sub string, a Arg) string {
+// when it does neither; prev is the argument before a.
+func argWrites(sub string, prev, a Arg) string {
 	for _, opt := range writers(sub) {
 		if mayBe(a, opt) {
 			return fmt.Sprintf("%s %s writes a file or runs a program, so it runs only with Writes", sub, opt)
@@ -572,15 +590,50 @@ func argWrites(sub string, a Arg) string {
 			return fmt.Sprintf("%s -%c runs a program, so it runs only with Writes", sub, c)
 		}
 	}
-	if t := a.word + a.pre; verifies(t) {
-		return fmt.Sprintf("%q checks a signature, so it runs only with Writes", clip(t))
+	if t := a.word + a.pre; verifies(sub, prev, t, false) {
+		return fmt.Sprintf("%q checks a signature, or names a format the configuration may define, so it runs only with Writes", clip(t))
 	}
 	return ""
 }
 
-// verifies is whether t holds a format atom that checks a signature.
-func verifies(t string) bool {
-	return slices.ContainsFunc(verifiers(), func(atom string) bool { return strings.Contains(t, atom) })
+// verifies is whether t, an argument after sub with prev before it, has git check a signature, or
+// names a commit format the configuration may define. whole is whether t is all git gets, not a
+// slot's fixed text, whose format's name is known only once the slot is filled.
+func verifies(sub string, prev Arg, t string, whole bool) bool {
+	if hasAtom(t, verifiers()) {
+		return true
+	}
+	name, val, joined := strings.Cut(t, "=")
+	opt := Word(name)
+	switch {
+	case sub == "rev-list" && joined && (mayBe(opt, "--pretty") || mayBe(opt, "--format")):
+		return hasAtom(val, spacedVerifiers()) || whole && configured(val)
+	case sub == "for-each-ref" && joined && mayBe(opt, "--sort"):
+		return false
+	}
+	return false
+}
+
+// hasAtom is whether t holds one of atoms.
+func hasAtom(t string, atoms []string) bool {
+	return slices.ContainsFunc(atoms, func(atom string) bool { return strings.Contains(t, atom) })
+}
+
+// configured is whether git looks format, the value of --pretty or --format, up among the names the
+// configuration may define: it is not empty, no format text by git's own rule, and not one of
+// ownFormats.
+func configured(format string) bool {
+	text := format == "" || strings.HasPrefix(format, "format:") || strings.HasPrefix(format, "tformat:") || strings.Contains(format, "%")
+	return !text && !slices.Contains(ownFormats(), format)
+}
+
+// signatureSort is whether by, a value of for-each-ref's --sort, sorts by a signature's check: the
+// atom signature, whatever follows it, after git's own -, version: or v:, and *.
+func signatureSort(by string) bool {
+	for _, p := range []string{"-", "version:", "v:", "*"} {
+		by = strings.TrimPrefix(by, p)
+	}
+	return strings.HasPrefix(by, "signature")
 }
 
 // mayBeShort is whether a can reach git as a cluster of short options that holds c: a Word of one
@@ -902,8 +955,15 @@ func envName(s string) bool {
 // fill is v's args with each slot filled, in order, by vals, each checked again by its slot's kind.
 func fill(v Verb, vals []Value) ([]string, error) {
 	out := make([]string, 0, len(v.Args))
+	sub, prev := "", Arg{}
+	if i, _ := configPairs(v.Args, len(v.Transports) > 0); i < len(v.Args) {
+		sub = v.Args[i].word
+	}
 	next := 0
 	for _, a := range v.Args {
+		if len(out) > 0 {
+			prev = Word(out[len(out)-1])
+		}
 		if !a.slot {
 			out = append(out, a.word)
 			continue
@@ -912,7 +972,7 @@ func fill(v Verb, vals []Value) ([]string, error) {
 			return nil, fmt.Errorf("%w: %q: value %d is missing or not of its slot's kind", errSlots, v.Name, next+1)
 		}
 		w := vals[next].written()
-		if w == "" || strings.IndexByte(w, 0) >= 0 || a.pre == "" && strings.HasPrefix(w, "-") || !v.Writes && verifies(a.pre+w) {
+		if w == "" || strings.IndexByte(w, 0) >= 0 || a.pre == "" && strings.HasPrefix(w, "-") || !v.Writes && verifies(sub, prev, a.pre+w, false) {
 			return nil, fmt.Errorf("%w: %q: value %d is written as %q, which its slot does not take", errValue, v.Name, next+1, clip(w))
 		}
 		out = append(out, a.pre+w)

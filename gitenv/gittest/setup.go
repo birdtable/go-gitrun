@@ -55,7 +55,7 @@ func pins(hooks string) []setting {
 		setting{"core.fsmonitor", "false"}, setting{"gc.auto", "0"}, setting{"maintenance.auto", "false"},
 		setting{"commit.gpgSign", "false"}, setting{"tag.gpgSign", "false"}, setting{"tag.forceSignAnnotated", "false"},
 		setting{"merge.verifySignatures", "false"},
-		setting{"core.editor", gitenv.NoProgram()}, setting{"sequence.editor", gitenv.NoProgram()},
+		setting{"core.editor", gitenv.NoProgram()},
 		setting{"protocol.allow", "never"}, setting{"protocol.file.allow", "always"})
 }
 

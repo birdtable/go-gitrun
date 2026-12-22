@@ -15,7 +15,7 @@ func nowhere() string { return belowKernel32(systemFolder()) }
 // name is past the 255 characters a file system takes.
 func belowKernel32(sys string) string {
 	// plain is short of every character for which git hands a program's name to sh.
-	const plain = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:\._-`
+	const plain = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789:\._- `
 	if sys == "" || strings.Trim(sys, plain) != "" {
 		return "C:/" + strings.Repeat("x", 300)
 	}

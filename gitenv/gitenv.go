@@ -246,7 +246,7 @@ func NoGlobalConfig() []string {
 // no hook folder: /dev/null, or on Windows a path below the system's kernel32.dll, or one nothing can
 // have where the system does not name its folder or names it with a character sh reads. git fails
 // where it needs the program, and says it cannot run it. NoProgram opens no file.
-func NoProgram() string { return nowhere() }
+func NoProgram() string { return filepath.FromSlash(nowhere()) }
 
 // folder refuses a dir that is empty, relative or not clean, in that order.
 func folder(dir string) error {
