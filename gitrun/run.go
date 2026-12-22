@@ -55,8 +55,9 @@ import (
 // verb's fetch and --template= after init. Its environment is gitenv.Env of the system's part alone
 // (proc.SystemEnv), with GIT_GRAFT_FILE the null device, LC_ALL=C, GIT_ALLOW_PROTOCOL v.Transports
 // or none, GIT_NO_LAZY_FETCH=1, GIT_EDITOR and GIT_SEQUENCE_EDITOR gitenv.NoProgram, a Transports
-// verb's prompt and proxy pins, the home, the index, a Bare verb's GIT_DIR (dir), and Input.Env;
-// init reads no home configuration, and takes the home's init.defaultBranch as a -c pair.
+// verb's prompt and proxy pins and its Access's socket, the home, the index, a Bare verb's GIT_DIR
+// (dir), and Input.Env; init reads no home configuration, and takes the home's init.defaultBranch
+// as a -c pair.
 // It runs in a process tree of its own, killed whole at its end.
 //
 // A run that ends at its deadline is ErrDeadline, one that prints past v.Max on stdout or past 4 KiB
@@ -70,6 +71,9 @@ func (g *Git) Run(ctx context.Context, dir string, v Verb, in Input, vals ...Val
 		return nil, fmt.Errorf("the folder: %w", err)
 	}
 	if err := fits(v, in); err != nil {
+		return nil, err
+	}
+	if err := homeEmpty(v, in); err != nil {
 		return nil, err
 	}
 	if v.Login && g.home == nil {
@@ -168,8 +172,9 @@ func (g *Git) own(ctx context.Context, path, dir string, v Verb) ([]byte, error)
 //
 // The resets come first so that a caller's own credential.helper or core.sshCommand follows them:
 // credential.helper= empties git's list of helpers, core.sshCommand=ssh and core.askPass= stand over
-// the repository's. --upload-pack is fetch's own option because a -c of remote.<name>.uploadpack
-// would not win: git takes the first uploadpack it is given, the repository's.
+// the repository's, and an Access's ssh line follows them. --upload-pack is fetch's own option
+// because a -c of remote.<name>.uploadpack would not win: git takes the first uploadpack it is
+// given, the repository's.
 func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	var hooks, resets, after []string
 	if v.Writes {
@@ -180,7 +185,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 		hooks = append(hooks, "-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false")
 	}
 	if len(v.Transports) > 0 {
-		resets = transportResets()
+		resets = append(transportResets(), in.Access.resets()...)
 		after = []string{"--upload-pack=git-upload-pack"}
 	}
 	var login []string
@@ -435,6 +440,7 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	}
 	if len(v.Transports) > 0 {
 		add = append(add, "GIT_ASKPASS=", "SSH_ASKPASS="+gitenv.NoProgram(), "GIT_PROXY_COMMAND=")
+		add = append(add, in.Access.env()...)
 	}
 	if v.NoHome || in.Home != (Value{}) {
 		home, err := gitenv.NoHome(in.Home.text)

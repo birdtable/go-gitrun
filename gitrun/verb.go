@@ -223,6 +223,9 @@ type Input struct {
 	Stdin              []byte
 	Index, Hooks, Home Value
 	Env                []string
+	// Access is what the run is given of its caller's own logins, for a Verb with Transports and no
+	// Login that is handed an empty folder as its Home; Run refuses it with ErrSlots for any other.
+	Access Access
 
 	// branch is the home's init.defaultBranch, which Run reads before an init and argv passes to
 	// it as a -c pair.
@@ -897,7 +900,8 @@ func moves(w string) bool {
 
 // fits is nil when in fits v: every Input value given is a Path, bytes only for a Stdin verb, an
 // index exactly for an Index verb, a hooks folder exactly for a Writes verb, a home for a NoHome
-// verb and for no verb that neither has NoHome nor writes, and an Env Input takes.
+// verb and for no verb that neither has NoHome nor writes, an Access fitsAccess takes, and an Env
+// Input takes.
 func fits(v Verb, in Input) error {
 	refuse := func(why string) error { return fmt.Errorf("%w: %q: %s", errSlots, v.Name, why) }
 	for _, p := range []Value{in.Index, in.Hooks, in.Home} {
@@ -921,6 +925,9 @@ func fits(v Verb, in Input) error {
 		return refuse("a home for a verb that neither has NoHome nor writes")
 	case v.Login && (v.NoHome || home):
 		return refuse("Login logs in as the account, which NoHome and a home of the run's take away")
+	}
+	if why := fitsAccess(v, in); why != "" {
+		return refuse(why)
 	}
 	return checkEnv(v.Name, in.Env)
 }
