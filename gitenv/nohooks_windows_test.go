@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -72,15 +73,22 @@ func driveRoot(t *testing.T) string {
 	return ""
 }
 
+// isMSYS is whether kv sets MSYS, in any case of the name, as Windows reads it.
+func isMSYS(kv string) bool {
+	name, _, _ := strings.Cut(kv, "=")
+	return strings.EqualFold(name, "MSYS")
+}
+
 // worktreeAddRuns is whether a worktree add of the folder to, run with args before its own, runs the
 // post-checkout hook that writes marker, and git's failure where it fails, as it does when a hook it
-// found fails.
-func worktreeAddRuns(t *testing.T, marker, to string, args []string) (ran bool, failed error) {
+// found fails. git has environ without MSYS: where that holds winsymlinks:nativestrict, git takes -C
+// to the folder's real path, off the test's own drive, and would look for its hook on another.
+func worktreeAddRuns(t *testing.T, environ []string, marker, to string, args []string) (ran bool, failed error) {
 	t.Helper()
 	if err := os.Remove(marker); err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if out, err := gitIn(t, gitenv.Env(os.Environ()), append(args, "worktree", "add", "-q", "--detach", to)...); err != nil {
+	if out, err := gitIn(t, gitenv.Env(slices.DeleteFunc(slices.Clone(environ), isMSYS)), append(args, "worktree", "add", "-q", "--detach", to)...); err != nil {
 		failed = fmt.Errorf("git %.200q: %w\n%s", args, err, out)
 	}
 	_, err := os.Stat(marker)
@@ -91,7 +99,8 @@ func worktreeAddRuns(t *testing.T, marker, to string, args []string) (ran bool, 
 // and not a commit's: a commit changes into the work tree by its real path, which is off the test's
 // own drive, and would look for its hook on the drive behind it. The control is the same worktree add
 // with the hook's folder named as core.hooksPath, where git runs it, so one that fails under ReadArgs
-// alone is a hook git found.
+// alone is a hook git found. Both have an environment planted with MSYS, and the hook writes the
+// variables it was started with, so the control shows that git had none.
 //
 // What it costs when this fails: a git started with ReadArgs runs a hook.
 func TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds(t *testing.T) {
@@ -101,22 +110,29 @@ func TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds(t *testing.T) {
 	if err := os.MkdirAll(hooks, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	prog, marker := program(t)
-	script, err := os.ReadFile(prog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), script, 0o700); err != nil {
+	marker := filepath.Join(t.TempDir(), "ran")
+	script := "#!/bin/sh\nset > '" + filepath.ToSlash(marker) + "'\n"
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(root, "repo")
 	setup(t, "init", "-q", "-b", "main", dir)
 	setup(t, "-C", dir, "commit", "-q", "--allow-empty", "-m", "one")
-	ran, failed := worktreeAddRuns(t, marker, filepath.Join(root, "control"), []string{"-C", dir, "-c", "core.hooksPath=" + filepath.ToSlash(hooks)})
+	environ := append(os.Environ(), "Msys=winsymlinks:nativestrict")
+	ran, failed := worktreeAddRuns(t, environ, marker, filepath.Join(root, "control"), []string{"-C", dir, "-c", "core.hooksPath=" + filepath.ToSlash(hooks)})
 	if !ran || failed != nil {
 		t.Fatalf("the control ran no hook, or its worktree add failed, so the case proves nothing: %v", failed)
 	}
-	ran, failed = worktreeAddRuns(t, marker, filepath.Join(root, "under"), gitenv.ReadArgs(dir))
+	had, err := os.ReadFile(marker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(had)) {
+		if isMSYS(line) {
+			t.Fatalf("git had %q, so it can leave the test's own drive and the case proves nothing", line)
+		}
+	}
+	ran, failed = worktreeAddRuns(t, environ, marker, filepath.Join(root, "under"), gitenv.ReadArgs(dir))
 	if ran {
 		t.Error("a hook ran under ReadArgs")
 	}

@@ -60,7 +60,7 @@ func TestGitStripsWhatGitenvStrips(t *testing.T) {
 	t.Parallel()
 	planted := []string{"git_dir=/elsewhere", "Git_Index_File=/elsewhere/index", "GIT_CONFIG_COUNT=2", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/elsewhere",
 		"GIT_CONFIG_KEY_1=core.fsmonitor", "GIT_CONFIG_VALUE_1=/elsewhere/fsmonitor", // a count of 2, not the 1 Git sets itself
-		"HOME=/home/a", "USERPROFILE=C:\\a", "HOMEDRIVE=C:", "HOMEPATH=\\a", "XDG_CONFIG_HOME=/home/a/.config", "NETRC=/home/a/.netrc", "PATH=/bin"}
+		"HOME=/home/someone", "USERPROFILE=C:\\someone", "HOMEDRIVE=C:", "HOMEPATH=\\someone", "XDG_CONFIG_HOME=/home/someone/.config", "NETRC=/home/someone/.netrc", "PATH=/bin"}
 	kept := gitenv.Env(planted)
 	out := gitFrom(planted, t.TempDir())
 	checked := 0
