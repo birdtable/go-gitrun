@@ -41,8 +41,8 @@ type Access struct {
 	//
 	// git asks it for a login to the address it reaches: in a repository others can write, a
 	// url.<base>.insteadOf can name another host, and an http.sslVerify=false or a proxy of its own
-	// can put the login in other hands, so such a repository takes no Helper. The helper starts in
-	// the folder git runs in, and a git it starts there reads that folder's repository.
+	// can put the login in other hands, so such a repository takes no Helper. The helper starts in its
+	// Home, or not at all, so a git it starts reads nothing of that repository.
 	Helper *Helper
 }
 

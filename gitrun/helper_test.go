@@ -83,6 +83,8 @@ in=$(cat)
 	for a in "$@"; do printf 'arg %s\n' "$a"; done
 	env | sed 's/^/env /'
 	printf 'mark %s\n' "$(git config --get probe.mark)"
+	printf 'planted %s\n' "$(git config --get probe.planted)"
+	printf 'at %s\n' "$(cat here 2>/dev/null)"
 	printf '%s\n' "$in" | sed 's/^/in /'
 } >> "$log"
 for last in "$@"; do :; done
@@ -94,11 +96,12 @@ exit 0
 	return &Helper{Program: prog, Home: t.TempDir()}, log
 }
 
-// call is one run of an asker, as it logged it.
+// call is one run of an asker, as it logged it: mark and planted are what a git it starts reads of
+// probe.mark and probe.planted, and at is what the file here of the folder it is in holds.
 type call struct {
-	args, in []string
-	env      map[string]string
-	mark     string
+	args, in          []string
+	env               map[string]string
+	mark, planted, at string
 }
 
 // calls is every run an asker logged in log, and whether it was called by a git it had started.
@@ -125,6 +128,10 @@ func calls(t *testing.T, log string) (all []call, nested bool) {
 			c.args = append(c.args, text)
 		case "in":
 			c.in = append(c.in, text)
+		case "planted":
+			c.planted = text
+		case "at":
+			c.at = text
 		case "mark":
 			c.mark = text
 		case "env":
@@ -153,6 +160,7 @@ func certificate(t *testing.T, srv *httptest.Server) string {
 //   - no variable of kept reaches it, and none that holds the path of git's empty home;
 //   - git reads neither the .netrc nor the .gitconfig planted in Home, and the git the helper starts
 //     reads that .gitconfig;
+//   - the helper starts in Home, and a git it starts there reads no key of the repository's;
 //   - no run before the one that talks to the server has the helper's line, whose place is right
 //     after the resets.
 //
@@ -175,9 +183,10 @@ func TestAHelperIsTheOnlyOneOfItsRunAndGetsItsPartsWhole(t *testing.T) {
 				writeFile(t, filepath.Join(h.Home, name), "machine 127.0.0.1 login planted password planted\n", 0o600)
 			}
 			writeFile(t, filepath.Join(h.Home, ".gitconfig"), "[http]\n\textraHeader = X-Planted: yes\n[probe]\n\tmark = home\n", 0o600)
+			writeFile(t, filepath.Join(h.Home, "here"), "home\n", 0o600)
 			repo, all, allMark := planted(t)
 			_, one, oneMark := planted(t)
-			appendConfig(t, repo, fmt.Sprintf("[credential]\n\thelper = %s\n[credential %q]\n\thelper = %s\n", slash(all), srv.URL, slash(one)))
+			appendConfig(t, repo, fmt.Sprintf("[probe]\n\tplanted = repository\n[credential]\n\thelper = %s\n[credential %q]\n\thelper = %s\n", slash(all), srv.URL, slash(one)))
 			ca := "http.sslCAInfo=" + certificate(t, srv)
 			r := &runs{}
 			g := newGit(t, path, r)
@@ -276,6 +285,9 @@ func askedWhole(t *testing.T, h *Helper, log, gitHome string) {
 				t.Errorf("the helper's %s=%q names git's own home", name, v)
 			}
 		}
+		if c.at != "home" || c.planted != "" {
+			t.Errorf("the helper started in a folder whose file here holds %q, and a git it starts reads probe.planted as %q, want its Home and no key of the repository's", c.at, c.planted)
+		}
 		if c.mark != "home" {
 			t.Errorf("a git the helper starts reads probe.mark as %q, want its home's", c.mark)
 		}
@@ -306,6 +318,30 @@ func TestAGitAHelperStartsDoesNotCallItAgain(t *testing.T) {
 	}
 	if got := inner.list(); len(got) == 0 || slices.ContainsFunc(got, func(u string) bool { return u != "" }) {
 		t.Errorf("the server the helper's git asked saw the logins %q, want requests, and no login", got)
+	}
+}
+
+// TestAHelperWhoseHomeIsNotThereIsNotStarted: a Helper whose Home is no folder is not started, in the
+// folder git runs in or any other, and the run ends as one with no login.
+//
+// What it costs when this fails: a helper starts in the caller's repository, and a git it starts reads
+// what the repository's configuration says of logins.
+func TestAHelperWhoseHomeIsNotThereIsNotStarted(t *testing.T) {
+	t.Parallel()
+	srv, seen := signing(t, nil)
+	h, log := asker(t, strings.TrimPrefix(srv.URL, "https://"), "")
+	h.Home = filepath.Join(h.Home, "gone")
+	g := newGit(t, gittest.GitPath(t), &runs{})
+	tr := Transport{Transports: []string{"https"}, Config: []string{"http.sslVerify=false"}, Access: Access{Helper: h}}
+	_, err := g.RemoteRefsOf(t.Context(), srv.URL+"/r.git", tr, AllRefs())
+	if _, ok := errors.AsType[*Exited](err); !ok {
+		t.Errorf("a run whose Helper has no Home there: %v, want git's exit", err)
+	}
+	if b, rerr := os.ReadFile(log); !errors.Is(rerr, os.ErrNotExist) {
+		t.Errorf("a Helper whose Home is not there was started: %q, %v", b, rerr)
+	}
+	if got := seen.list(); len(got) == 0 || slices.Contains(got, "acme") {
+		t.Errorf("the server saw the logins %q, want requests, and no login", got)
 	}
 }
 

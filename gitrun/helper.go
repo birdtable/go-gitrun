@@ -17,7 +17,7 @@ type Helper struct {
 	Program string
 	// Args is its fixed words. None is a login: Ran.Argv shows them, and so does a list of processes.
 	Args []string
-	// Home is the helper's home, an absolute path, where it finds its logins and its settings: HOME,
+	// Home is the helper's home, an absolute path, where it starts and finds its logins and settings: HOME,
 	// and on Windows USERPROFILE too. The git that asks it keeps its empty one, so it reads no
 	// configuration and no .netrc of Home.
 	Home string
@@ -59,11 +59,12 @@ func (h *Helper) refusal() string {
 }
 
 // line is the credential.helper git runs h by: after the !, text git gives to sh with its own word
-// at the end. Program and Home have forward slashes, as sh takes them on Windows; every other part
-// is as it is given.
+// at the end. sh goes to Home first, and starts h only if that worked, so a git h starts finds no
+// repository of the run's. Program and Home have forward slashes, as sh takes them on Windows; every
+// other part is as it is given.
 func (h *Helper) line() string {
 	var b strings.Builder
-	b.WriteString("!unset " + strings.Join(helperUnsets(), " ") + ";")
+	b.WriteString("!unset " + strings.Join(helperUnsets(), " ") + "; cd " + shQuote(filepath.ToSlash(h.Home)) + " &&")
 	for _, name := range helperHomes() {
 		b.WriteString(" " + name + "=" + shQuote(filepath.ToSlash(h.Home)))
 	}

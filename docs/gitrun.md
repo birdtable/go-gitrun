@@ -1025,7 +1025,7 @@ An Access's Helper is the one credential helper of a run over https, named by it
 absolute path; Args, its fixed words, none of them a login; Home, the absolute path of the folder it
 finds its logins in; and Env, variables for it alone. gitrun writes the line git runs it by:
 
-    !unset <names>; HOME='<Home>' <NAME>='<value>' '<Program>' '<Arg>'...
+    !unset <names>; cd '<Home>' && HOME='<Home>' <NAME>='<value>' '<Program>' '<Arg>'...
 
 git gives that text, with its own word get, store or erase at the end, to sh. Each value is in single
 quotes, a quote in it as `'\''`, so a space, `$`, `;` or backslash arrives as it was given; Program
@@ -1055,10 +1055,13 @@ What git hands the helper of the run's environment:
 
 A Helper is for a repository whose configuration the caller wrote, or for RemoteRefsOf, which reads
 none. In one others can write, a `url.<base>.insteadOf` makes git ask the helper for another host's
-login, and an `http.sslVerify=false` or a proxy of its own can put the login in other hands. The
-helper starts in the folder git runs in, so a git it starts there reads that repository's
-configuration too. On Windows git's sh can rewrite a word that looks like one of its own paths, such
-as `/x`, for a program that is not of its kind.
+login, and an `http.sslVerify=false` or a proxy of its own can put the login in other hands.
+
+The helper starts in Home, and only if Home could be entered, not in the folder git runs in: with
+GIT_DIR and the rest of the third row unset too, a git it starts finds no repository of the run's and
+reads none of its configuration. A Home that lies inside a repository is the caller's own choice, and
+that git then reads that one's. On Windows git's sh can rewrite a word that looks like one of its own
+paths, such as `/x`, for a program that is not of its kind.
 
 TagsOf is Tags for a bare repository, the one read that runs as a Bare verb: the session is bare, so
 its rev-parse, Ready's promisor read, the shallow read and the for-each-ref all run with GIT_DIR at
@@ -1175,8 +1178,9 @@ its error.
 | An AgentSocket is refused, ErrSlots from Run and ErrValue from RemoteRefsOf, for a run whose Transports are not ssh alone and when it holds a NUL or other control character; from Run also for a verb with no Transports, a Login verb, an Input.Home that is not given, not there or not empty, and beside an Input.Env that names SSH_AUTH_SOCK in any case, which is taken with no AgentSocket | TestAnAccessARunDoesNotTakeStartsNothing | refusal takes ssh beside another transport; homeEmpty takes any Input.Home; fitsAccess compares the variable's name by case | red not taken before the release |
 | A real git's RemoteRefsOf and fetch over ssh hand an AgentSocket to the caller's own ssh command as SSH_AUTH_SOCK, and with none it finds no such variable; the command is run with the caller's own words first; the configuration read before the fetch has no socket | TestAnAgentSocketReachesTheCallersSSHAlone | env leaves out Access.env; the hook read's Env has Access.env | red not taken before the release |
 | gitrun's own ssh line holds ForwardAgent=no with an AgentSocket, before a caller's core.sshCommand, which is passed as written; with the zero Access the resets are the three of every Transports verb, and the environments differ in SSH_AUTH_SOCK alone, whose value is the one given, a named pipe's among them | TestAnAgentSocketPutsForwardAgentOffInGitrunsOwnLine | Access.resets answers its pair for the zero Access and none for an AgentSocket | red not taken before the release |
-| A real git's RemoteRefsOf and ls-remote over https log in by a Helper alone, asked to get the login and to store it, and start no helper the repository names, for all urls or for one; each part arrives as given, Home as HOME and on Windows as USERPROFILE too, with no variable of the unset list; git reads nothing of Home, and a git the Helper starts reads its global configuration | TestAHelperIsTheOnlyOneOfItsRunAndGetsItsPartsWhole | shQuote leaves a quote as it is; helperUnsets leaves out GIT_CONFIG_GLOBAL; transportResets leaves out the empty credential.helper; Run gives git the Helper's Home as its own | red not taken before the release |
+| A real git's RemoteRefsOf and ls-remote over https log in by a Helper alone, asked to get the login and to store it, and start no helper the repository names, for all urls or for one; each part arrives as given, Home as HOME and on Windows as USERPROFILE too, with no variable of the unset list; git reads nothing of Home, and the Helper starts there, where a git it starts reads its global configuration and no key of the repository's | TestAHelperIsTheOnlyOneOfItsRunAndGetsItsPartsWhole | shQuote leaves a quote as it is; helperUnsets leaves out GIT_CONFIG_GLOBAL; transportResets leaves out the empty credential.helper; Run gives git the Helper's Home as its own; line leaves out the cd; helperUnsets leaves out GIT_DIR | red not taken before the release |
 | A git a Helper starts does not run the Helper again | TestAGitAHelperStartsDoesNotCallItAgain | helperUnsets leaves out GIT_CONFIG_PARAMETERS | red not taken before the release |
+| A Helper whose Home is not there is not started, and the run gets no login | TestAHelperWhoseHomeIsNotThereIsNotStarted | line leaves out the cd | red not taken before the release |
 | A host a server redirects git to gets no login of a Helper that has none for it | TestARedirectToAnotherHostGetsNoLogin | none of gitrun's: git asks for each host by its name; the test's own helper answers for every host | red not taken before the release |
 | A Helper is refused, ErrSlots from Run and ErrValue from RemoteRefsOf, for a run whose Transports are not https alone, beside an AgentSocket or a caller's own credential.helper, for a relative or missing Program or Home, a control character in any part, and an Env name not on the system's list | TestAHelperARunDoesNotTakeStartsNothing | refusal takes https beside another transport; it compares the caller's key by case; Helper.refusal takes a relative Home; it takes any Env name | red not taken before the release |
 | A value of another kind, the zero Value, a count of values other than the slots', is ErrSlots; a written value empty, with a NUL, with a leading - at a Slot, or, without Writes, writing with its slot's fixed text `%G`, `%(signature` or `%(*signature`, a sort by signature, or a rev-list format with `%+G` or a name that is not git's own, is ErrValue; a folder that is no absolute, clean path is ErrBadPath | TestAValueOutsideItsSlotStartsNothing | fill skips the leading - check | `<case>: <nil>, want ErrValue` |
