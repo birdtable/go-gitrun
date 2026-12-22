@@ -1,3 +1,0 @@
-kind: Changed
-body: 'gitrun: a Verb without `Writes` is refused where it sorts for-each-ref by `signature`, or gives rev-list a `--pretty` or `--format` with `%+G`, `%-G` or `% G`, or with a name that is not one of git''s own formats, whole and in lower case: each checks a signature, or may by the repository''s configuration. In a word or a slot''s fixed text it is `ErrUnknownVerb`, by a value `ErrValue`. A verb that needs one sets `Writes`.'
-time: 2026-12-22T15:59:00.000000+00:00

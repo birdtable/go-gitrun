@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitenv: `NoProgram()` is the value of a key or variable that names a program, `core.editor` or `GIT_EDITOR` say, for a git or ssh that is to run none. It is `/dev/null` on Linux and macOS, and on Windows a path below the system''s own kernel32.dll.'
-time: 2026-12-22T15:15:00.000000+00:00
