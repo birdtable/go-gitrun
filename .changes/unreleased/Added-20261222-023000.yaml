@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `TopLevel(ctx, dir)` answers the top folder of the work tree dir is in, as `git rev-parse --show-toplevel` names it, in this system''s form: on Windows, where git prints `C:/src/x`, it is `C:\src\x`, a root every other method takes. A folder in no repository, a bare repository''s, one another user owns or one of a format git does not know is a `*NotReady`, NoRepository, which does not say the folder is free to make one in; a folder inside a git dir, or one whose `core.worktree` names another folder, is a `*NotReady`, OutsideWorkTree; a configuration git cannot parse is a `*Failed`. It reads no object, so it answers in a partial clone on any git.'
-time: 2026-12-22T02:30:00.000000+00:00
