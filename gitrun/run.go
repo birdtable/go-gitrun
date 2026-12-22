@@ -194,6 +194,7 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	var login []string
 	if v.Login {
 		login = loginPairs(in)
+		login = append([]string{"-c", "gitrun.break=1"}, login...)
 	}
 	i, _ := configPairs(v.Args, len(v.Transports) > 0)
 	var branch []string

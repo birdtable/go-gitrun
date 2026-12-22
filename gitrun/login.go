@@ -63,13 +63,13 @@ func loginPairs(in Input) []string {
 // shownArgs is args as the observer sees them: each of in's helper pairs, wherever it stands, as
 // its key with no user or password, as Programs answers it, and loginShown for its value.
 func shownArgs(in Input, args []string) []string {
-	shown := slices.Clone(args)
+	var shown []string
 	for _, p := range in.login {
-		for i, a := range args {
-			if a == p[0]+"="+p[1] {
-				shown[i] = toldKey(p[0]) + "=" + loginShown
-			}
-		}
+		shown = append(shown, "-c", toldKey(p[0])+"="+loginShown)
 	}
-	return shown
+	n := len(transportResets())
+	if len(shown) == 0 {
+		return args
+	}
+	return slices.Concat(args[:n], shown, args[n+len(shown):])
 }
