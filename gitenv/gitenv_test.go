@@ -95,7 +95,7 @@ func TestEnvDropsEveryGitNameAndTheHomesAndKeepsTheRestAndSetsItsTwo(t *testing.
 	t.Parallel()
 	in := []string{
 		"PATH=/usr/bin", "LANG=C", "TMPDIR=/t", "XDG_CACHE_HOME=/c", "GOFLAGS=-mod=mod",
-		"HOME=/home/p", "home=/lower", "USERPROFILE=C:\\p", "HOMEDRIVE=C:", "HOMEPATH=\\p", "XDG_CONFIG_HOME=/p/.config",
+		"HOME=/home/someone", "home=/lower", "USERPROFILE=C:\\someone", "HOMEDRIVE=C:", "HOMEPATH=\\someone", "XDG_CONFIG_HOME=/home/someone/.config",
 		"NETRC=/p/.netrc", "Netrc=/mixed/.netrc",
 		"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=core.hooksPath", "GIT_CONFIG_VALUE_0=/hooks", "GIT_CONFIG_KEY_17=a", "GIT_CONFIG_VALUE_17=b",
 		"GIT_CONFIG_GLOBAL=/g", "GIT_CONFIG_SYSTEM=/s", "git_dir=/lower", "Git_Work_Tree=/mixed", "GIT_SSH_COMMAND=ssh -o x",
