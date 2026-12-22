@@ -8,11 +8,15 @@ import "context"
 // so it need not start as dir does. In a linked work tree it is that tree's top, not the main one's.
 //
 // A folder git reads no repository at is a *NotReady, NoRepository: none is there, a bare one is,
-// one another user owns, or one of a format git does not know. A folder inside a git dir, or one
-// whose core.worktree names another folder, is a *NotReady, OutsideWorkTree, as for Status; so is a
-// bare repository on a git before 2.38, which has no safe.bareRepository. A repository whose
-// configuration git cannot parse is a *Failed, never NoRepository: where git exits 128, TopLevel
-// asks git config for the scopes it reads, as Programs does, and that read fails there too.
+// one another user owns, or one of a format git does not know. So NoRepository does not say the
+// folder is free to make one in: a repository git will not read may be there or above. A folder
+// inside a git dir, or one whose core.worktree names another folder, is a *NotReady,
+// OutsideWorkTree, as for Status; so is a bare repository on a git before 2.38, which has no
+// safe.bareRepository.
+//
+// A repository whose configuration git cannot parse is a *Failed, never NoRepository: where git
+// exits 128, TopLevel asks git config for the scopes it reads, as Programs does, and that read fails
+// there too. A git before 2.26 lists no scopes, so there no repository is a *Failed as well.
 //
 // It reads no object, so a partial clone on any git has a top.
 func (g *Git) TopLevel(ctx context.Context, dir string) (string, error) {

@@ -16,8 +16,9 @@ import (
 // linked work tree and of a folder below that one is the top git rev-parse --show-toplevel prints
 // there, in this system's form, C:\ and backslashes on Windows, and names the folder itself; and
 // Status, Untracked and Worktrees each take the answer as their root. It starts inWorkTree's three
-// reads, each once, and neither the version read nor a partial clone's, as it reads no object. Planted failure: open with objects true. A printedPath with no FromSlash can fail it on
-// Windows alone, where git's slashes are not this system's form.
+// reads, each once, and neither the version read nor a partial clone's, as it reads no object.
+// Planted failure: open with objects true. A printedPath with no FromSlash can fail it on Windows
+// alone, where git's slashes are not this system's form.
 //
 // What it costs when this fails: a caller on Windows asks for the top of the clone it is in and is
 // handed C:/src/x, which every other method refuses as a root that is not clean.
@@ -59,9 +60,9 @@ func TestTopLevelIsARootEveryReadTakes(t *testing.T) {
 }
 
 // TestTopLevelOfNoRepositoryIsNotReady: TopLevel of a folder outside any repository, of a bare
-// repository's folder, and of a repository another user owns (a stand-in exiting 128 as git does
-// there, its configuration a global row alone) is each a *NotReady, NoRepository, and "". Untracked
-// outside any repository is a *Failed still. Planted failure: TopLevel without its exit 128 case.
+// repository's folder, of a repository of a format git does not know, and of one another user owns
+// (a stand-in exiting 128 as git does there, its configuration a global row alone) is each a
+// *NotReady, NoRepository, and "". Untracked outside any repository is a *Failed still. Planted failure: TopLevel without its exit 128 case.
 //
 // What it costs when this fails: a caller that asks whether a folder is in a repository cannot
 // tell "it is not" from a git that broke.
@@ -70,12 +71,14 @@ func TestTopLevelOfNoRepositoryIsNotReady(t *testing.T) {
 	g := newGit(t, gittest.GitPath(t), &runs{})
 	none, bare := t.TempDir(), t.TempDir()
 	hostGit(t, bare, "init", "-q", "--bare")
+	format := gittest.Repo(t, map[string]string{"a.txt": "a\n"}, nil)
+	appendConfig(t, format, "[core]\n\trepositoryformatversion = 99\n")
 	other := newGit(t, standIn(t, fake.When("* version", fake.Out(gitVersion)), fake.When("* rev-parse --is-inside-work-tree --show-prefix", fake.Err("fatal: detected dubious ownership\n"), fake.Exit(128)), fake.When("* config --list --show-scope -z", fake.Out("global\x00core.pager\nless\x00"))), &runs{})
 	for _, c := range []struct {
 		name string
 		g    *Git
 		dir  string
-	}{{"outside any repository", g, none}, {"a bare repository", g, bare}, {"another user's repository", other, none}} {
+	}{{"outside any repository", g, none}, {"a bare repository", g, bare}, {"a repository of format 99", g, format}, {"another user's repository", other, none}} {
 		if top, err := c.g.TopLevel(t.Context(), c.dir); !isNotReady(err, NoRepository) || top != "" {
 			t.Errorf("TopLevel %s: %q, %v, want \"\" and a *NotReady, NoRepository", c.name, top, err)
 		}
