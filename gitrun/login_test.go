@@ -294,3 +294,33 @@ func hidesHelper(t *testing.T, what string, r *runs, marks ...string) {
 		}
 	}
 }
+
+// TestShownArgsHidesEachHelperPairWhereverItStands: with a pair before a login's helper pairs, which
+// no run of today puts there, shownArgs gives that pair and the verb's own arguments as they are and
+// each helper pair as loginShown, under its key with no user name, one that stands twice both times.
+// The arguments git is given are not changed. It starts no git.
+//
+// What it costs when this fails: a pair added before the helpers one day shows the caller's log a
+// helper line, which can hold a password, or the user name in a helper's address.
+func TestShownArgsHidesEachHelperPairWhereverItStands(t *testing.T) {
+	t.Parallel()
+	in := Input{login: [][2]string{
+		{"credential.helper", "first --of the account"},
+		{"credential.https://someone@localhost:8443.helper", "second"},
+		{"credential.helper", "first --of the account"},
+	}}
+	front, rest := []string{"-c", "a.pair=in front"}, []string{"-c", "http.sslVerify=false", "fetch", "HEAD"}
+	args := slices.Concat(transportResets(), front, loginPairs(in), rest)
+	given := slices.Clone(args)
+	want := slices.Concat(transportResets(), front, []string{
+		"-c", "credential.helper=" + loginShown,
+		"-c", "credential.https://localhost:8443.helper=" + loginShown,
+		"-c", "credential.helper=" + loginShown,
+	}, rest)
+	if got := shownArgs(in, args); !slices.Equal(got, want) {
+		t.Errorf("shownArgs with a pair before the helpers: %q, want %q", got, want)
+	}
+	if !slices.Equal(args, given) {
+		t.Errorf("shownArgs changed the arguments git is given: %q, want %q", args, given)
+	}
+}
