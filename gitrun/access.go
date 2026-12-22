@@ -61,11 +61,11 @@ func (a Access) refusal(transports []string, args []Arg) string {
 		return "an AgentSocket that holds a NUL or other control character"
 	case a.Helper == nil:
 		return ""
-	case other("https"):
+	case !slices.Contains(transports, "https"):
 		return "a Helper for a run whose transports are not https alone"
 	case slices.ContainsFunc(args, func(arg Arg) bool {
 		key, ok := configKey(arg)
-		return ok && strings.EqualFold(key, "credential.helper")
+		return ok && key == "credential.helper"
 	}):
 		return "a Helper beside a credential.helper of the caller's own"
 	}

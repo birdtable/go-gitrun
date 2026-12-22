@@ -186,6 +186,9 @@ func argv(v Verb, in Input, rest []string, noLazy bool) []string {
 	}
 	if len(v.Transports) > 0 {
 		resets = append(transportResets(), in.Access.resets()...)
+		if in.Access.Helper != nil {
+			resets = resets[2:]
+		}
 		after = []string{"--upload-pack=git-upload-pack"}
 	}
 	var login []string
@@ -443,7 +446,11 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 		add = append(add, in.Access.env()...)
 	}
 	if v.NoHome || in.Home != (Value{}) {
-		home, err := gitenv.NoHome(in.Home.text)
+		folder := in.Home.text
+		if in.Access.Helper != nil {
+			folder = in.Access.Helper.Home
+		}
+		home, err := gitenv.NoHome(folder)
 		if err != nil {
 			return nil, fmt.Errorf("%w: the run's home: %w", errBadPath, err)
 		}

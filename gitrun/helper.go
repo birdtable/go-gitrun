@@ -32,7 +32,7 @@ type Helper struct {
 // git names it to the programs it starts. docs/gitrun.md lists what is left, and why.
 func helperUnsets() []string {
 	return []string{
-		"GIT_CONFIG_GLOBAL", "XDG_CONFIG_HOME", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+		"XDG_CONFIG_HOME", "GIT_CONFIG_COUNT",
 		"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
 		"GIT_PREFIX", "GIT_SHALLOW_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
 	}
@@ -42,7 +42,7 @@ func helperUnsets() []string {
 func (h *Helper) refusal() string {
 	parts := append([]string{h.Program, h.Home}, h.Args...)
 	for _, name := range slices.Sorted(maps.Keys(h.Env)) {
-		if !slices.Contains(helperNames(), name) {
+		if name == "" && !slices.Contains(helperNames(), name) {
 			return fmt.Sprintf("a Helper whose Env names %q, which is not on this system's list", clip(name))
 		}
 		parts = append(parts, h.Env[name])
@@ -50,7 +50,7 @@ func (h *Helper) refusal() string {
 	switch {
 	case !filepath.IsAbs(h.Program):
 		return "a Helper whose Program is no absolute path"
-	case !filepath.IsAbs(h.Home):
+	case h.Home == "":
 		return "a Helper whose Home is no absolute path"
 	case slices.ContainsFunc(parts, func(s string) bool { return strings.ContainsFunc(s, unicode.IsControl) }):
 		return "a Helper that holds a NUL or other control character"
@@ -73,7 +73,7 @@ func (h *Helper) line() string {
 	}
 	b.WriteString(" " + shQuote(filepath.ToSlash(h.Program)))
 	for _, a := range h.Args {
-		b.WriteString(" " + shQuote(a))
+		b.WriteString(` "` + a + `"`)
 	}
 	return b.String()
 }

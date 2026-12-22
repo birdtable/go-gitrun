@@ -357,7 +357,7 @@ func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
 	srv, first := signing(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, elsewhere+"/r.git/info/refs?service=git-upload-pack", http.StatusFound)
 	})
-	h, _ := asker(t, strings.TrimPrefix(srv.URL, "https://"), "")
+	h, _ := asker(t, "", "")
 	g := newGit(t, gittest.GitPath(t), &runs{})
 	tr := Transport{Transports: []string{"https"}, Config: []string{"http.sslVerify=false"}, Access: Access{Helper: h}}
 	_, err := g.RemoteRefsOf(t.Context(), srv.URL+"/r.git", tr, AllRefs())
