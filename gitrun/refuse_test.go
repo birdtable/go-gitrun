@@ -259,8 +259,9 @@ func TestAnInputTheVerbDoesNotTakeStartsNothing(t *testing.T) {
 
 // TestAValueOutsideItsSlotStartsNothing: a value of another kind, the zero Value, one too many or too
 // few are ErrSlots; a written value that is empty, holds a NUL, or starts with - at a Slot, or,
-// without Writes, holds %G or %(signature with its slot's fixed text, is ErrValue; a folder that is
-// no path is ErrBadPath. git is never started.
+// without Writes, with its slot's fixed text holds %G or %(signature, has for-each-ref sort by
+// signature, or gives rev-list a format with %+G or a name that is not one of git's own, is
+// ErrValue; a folder that is no path is ErrBadPath. git is never started.
 //
 // What it costs when this fails: a caller's text reaches git's argv as an option, --upload-pack=
 // among them, which runs a program; a caller's format has a read check a signature.
@@ -276,6 +277,9 @@ func TestAValueOutsideItsSlotStartsNothing(t *testing.T) {
 	}
 	format := func(fixed string) Verb {
 		return Verb{Name: "rev-list", Args: []Arg{Word("rev-list"), Joined("--format="+fixed, text), Word("HEAD")}, Max: maxStdout}
+	}
+	refs := func(args ...Arg) Verb {
+		return Verb{Name: "for-each-ref", Args: append(words("for-each-ref"), args...), Max: maxStdout}
 	}
 	rev := value(t, Rev(), "main")
 	cases := []struct {
@@ -299,6 +303,14 @@ func TestAValueOutsideItsSlotStartsNothing(t *testing.T) {
 		{"a format value that ends a fixed % as %G", format("%"), []Value{value(t, text, "GG")}, ErrValue},
 		{"a format value with %(*signature", format(""), []Value{value(t, text, "%(*signature)")}, ErrValue},
 		{"a format value that ends a fixed %( as %(*signature", format("%("), []Value{value(t, text, "*signature)")}, ErrValue},
+		{"a format value with %+G", format(""), []Value{value(t, text, "%+G?")}, ErrValue},
+		{"a format value that ends a fixed % as %-G", format("%"), []Value{value(t, text, "-G?")}, ErrValue},
+		{"a format value that is a name of the configuration's", format(""), []Value{value(t, text, "custom")}, ErrValue},
+		{"a format value that cuts git's own name short", format("med"), []Value{value(t, text, "iu")}, ErrValue},
+		{"a sort value by signature", refs(Joined("--sort=", text)), []Value{value(t, text, "signature")}, ErrValue},
+		{"a sort value that ends a fixed - as -*signature", refs(Joined("--sort=-", text)), []Value{value(t, text, "*signature:grade")}, ErrValue},
+		{"a sort value by signature, a word of its own", refs(Word("--sort"), Slot(text)), []Value{value(t, text, "version:signature")}, ErrValue},
+		{"a sort value by signature after a filled --sort", refs(Joined("--so", text), Slot(text)), []Value{value(t, text, "rt"), value(t, text, "signature")}, ErrValue},
 	}
 	path, log := logged(t)
 	r := &runs{}
@@ -321,6 +333,9 @@ func TestAValueOutsideItsSlotStartsNothing(t *testing.T) {
 	joined := Verb{Name: "rev-parse", Args: []Arg{Word("rev-parse"), Joined("--prefix=", dash)}, Max: maxStdout}
 	if _, err := g.Run(t.Context(), root, joined, Input{}, value(t, dash, "x")); err != nil {
 		t.Errorf("a value written with a - after a fixed prefix: %v", err)
+	}
+	if _, err := g.Run(t.Context(), root, format("med"), Input{}, value(t, text, "ium")); err != nil {
+		t.Errorf("a format value that ends git's own name: %v", err)
 	}
 	signed := format("")
 	signed.Writes = true
