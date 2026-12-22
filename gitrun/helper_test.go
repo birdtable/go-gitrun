@@ -345,30 +345,46 @@ func TestAHelperWhoseHomeIsNotThereIsNotStarted(t *testing.T) {
 	}
 }
 
-// TestARedirectToAnotherHostGetsNoLogin: a server that takes the Helper's login and then sends git to
-// another host: that host is asked, and no request to it carries a login.
+// TestARedirectToAnotherHostGetsNoLogin: a server sends git to another host, once it has taken the
+// Helper's login, or before it asks for one, where git asks the helper for the other host by its
+// name: that host is asked, no request to it carries a login, and the run fails.
 //
 // What it costs when this fails: a server a caller logs in to hands the login on to any host it names.
 func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
 	t.Parallel()
-	other, second := signing(t, nil)
-	// Another host by name, and not by its port alone, which an older curl takes for the same one.
-	elsewhere := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
-	srv, first := signing(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, elsewhere+"/r.git/info/refs?service=git-upload-pack", http.StatusFound)
-	})
-	h, _ := asker(t, strings.TrimPrefix(srv.URL, "https://"), "")
-	g := newGit(t, gittest.GitPath(t), &runs{})
-	tr := Transport{Transports: []string{"https"}, Config: []string{"http.sslVerify=false"}, Access: Access{Helper: h}}
-	_, err := g.RemoteRefsOf(t.Context(), srv.URL+"/r.git", tr, AllRefs())
-	if _, ok := errors.AsType[*Exited](err); !ok {
-		t.Errorf("a run sent to a host the helper has no login for: %v, want git's exit", err)
-	}
-	if got := first.list(); !slices.Contains(got, "acme") {
-		t.Errorf("the first host saw the logins %q, want the helper's, acme", got)
-	}
-	if got := second.list(); len(got) == 0 || slices.ContainsFunc(got, func(u string) bool { return u != "" }) {
-		t.Errorf("the second host saw the logins %q, want requests, and no login", got)
+	for _, after := range []bool{true, false} {
+		t.Run(fmt.Sprintf("after the login %t", after), func(t *testing.T) {
+			t.Parallel()
+			other, second := signing(t, nil)
+			// Another host by name, and not by its port alone, which an older curl takes for the same one.
+			elsewhere := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
+			away := func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, elsewhere+"/r.git/info/refs?service=git-upload-pack", http.StatusFound)
+			}
+			srv, first := signing(t, away)
+			if !after {
+				srv = httptest.NewTLSServer(http.HandlerFunc(away))
+				t.Cleanup(srv.Close)
+			}
+			h, log := asker(t, strings.TrimPrefix(srv.URL, "https://"), "")
+			g := newGit(t, gittest.GitPath(t), &runs{})
+			tr := Transport{Transports: []string{"https"}, Config: []string{"http.sslVerify=false"}, Access: Access{Helper: h}}
+			_, err := g.RemoteRefsOf(t.Context(), srv.URL+"/r.git", tr, AllRefs())
+			if _, ok := errors.AsType[*Exited](err); !ok {
+				t.Errorf("a run sent to a host the helper has no login for: %v, want git's exit", err)
+			}
+			if got := first.list(); after && !slices.Contains(got, "acme") {
+				t.Errorf("the first host saw the logins %q, want the helper's, acme", got)
+			}
+			if got := second.list(); len(got) == 0 || slices.ContainsFunc(got, func(u string) bool { return u != "" }) {
+				t.Errorf("the second host saw the logins %q, want requests, and no login", got)
+			}
+			all, _ := calls(t, log)
+			host := "host=" + strings.TrimPrefix(elsewhere, "https://")
+			if !after && !slices.ContainsFunc(all, func(c call) bool { return slices.Contains(c.in, host) }) {
+				t.Errorf("the helper was not asked for the second host, %s: %+v", host, all)
+			}
+		})
 	}
 }
 

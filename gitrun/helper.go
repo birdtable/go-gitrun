@@ -10,8 +10,8 @@ import (
 )
 
 // Helper is a program git asks for a login, a git credential helper, named by its parts: gitrun
-// alone writes the line git runs it by, each part whole, whatever it holds. A part that holds a NUL
-// or other control character is refused.
+// alone writes the line git runs it by, each part whole, but for a word such as /x, which git's sh on
+// Windows can rewrite. A part that holds a NUL or other control character is refused.
 type Helper struct {
 	// Program is the helper's absolute path. git adds its own word, get, store or erase, after Args.
 	Program string
