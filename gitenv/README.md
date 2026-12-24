@@ -58,6 +58,8 @@ the account's own `.netrc`, and ssh still reads the person's `~/.ssh`. Add `NoHo
 `HomeOf` is for the person whose environment it is. If you serve an account you name yourself, or do
 not trust where the environment came from, name the home yourself: whoever sets `HOME` picks the
 configuration git reads. It does not cover `GIT_CONFIG_GLOBAL` and `XDG_CONFIG_HOME`.
+On `ErrNoHome`, give git `NoHome`'s home and not that environment as it is: with an empty `HOME` git
+reads `/.gitconfig`.
 
 ## Systems
 

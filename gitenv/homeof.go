@@ -12,7 +12,8 @@ import (
 // The refusals of HomeOf. Each wraps the value its variable was built with, so errors.Is matches it
 // by that variable even if a package of the binary stores another value in it.
 var (
-	// ErrNoHome is an environment that names no home for git: git then reads no .gitconfig.
+	// ErrNoHome is an environment that names no home for git. It is no leave to start git in it as it
+	// is: with an empty HOME git reads /.gitconfig. A caller that goes on hands git NoHome's home.
 	ErrNoHome = errors.New("gitenv: the environment names no home for git")
 	// ErrBadHome is an environment whose home git would take and Home or gitrun.WithHome would not. It
 	// comes with the reason: a relative folder, a control character, no UTF-8, or past 4096 bytes.

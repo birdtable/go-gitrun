@@ -70,7 +70,7 @@ func TestHomeOfIsTheHomeGitTakes(t *testing.T) {
 
 // TestHomeOfNamesTheHomeTheRealGitReads: the machine's git, started in an environment, prints the key
 // of the .gitconfig in the folder HomeOf names for that environment, and of no other home there; and
-// where HomeOf names none it prints none. Each home of an environment holds a key of its own. Planted
+// where HomeOf names none it prints none of theirs. Each home of an environment holds a key of its own. Planted
 // failure: USERPROFILE before HOME, on Windows.
 //
 // What it costs when this fails: HomeOf's order is not git's, and the caller's git reads another

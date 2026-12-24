@@ -1161,6 +1161,9 @@ ones above it gave nothing:
 | 4 | none: ErrNoHome | |
 
 A variable that is set and empty counts as set, so an empty HOME is ErrNoHome and never the profile.
+ErrNoHome is no leave to start git in that environment as it is: with an empty HOME git reads
+`/.gitconfig`, at the root of the file system. A caller that goes on without a home hands git
+gitenv.NoHome's, or makes its Git without WithHome.
 A home WithHome would refuse is ErrBadHome with the reason. git's own source, unlike git for Windows',
 takes the system folder in step 2 as a home. git for Windows' `cmd\git.exe`, a starter with the same
 order of its own, also takes a HOMEPATH with no HOMEDRIVE; that path has no drive, and HomeOf passes
@@ -1511,7 +1514,7 @@ its error.
 | ReadArgs runs no hook, whatever folders the drive holds | TestReadArgsRunsNoHookWhateverFoldersTheDriveHolds, TestReadArgsPutGitInTheFolderAndTurnOffTheMonitorAndTheHooks | the path as it was in v0.9.0 | red not taken before the release |
 | Where Windows names no system folder, or names it with a character sh reads, ReadArgs' core.hooksPath is a path no folder can be made at, and eight keys at that path fit a command line | TestWithNoSystemFolderTheHooksPathIsOneNoFolderCanHave | belowKernel32 gives an empty path for no folder; it gives a folder with a space its own path; its fallback is 5,000 characters | red not taken before the release |
 | HomeOf answers the home git takes from an environment it is given: HOME, on Windows then HOMEDRIVE and HOMEPATH together where they name a folder that is there and not the system's own, then USERPROFILE; the last of a name given twice; no home, an empty HOME among it, is ErrNoHome, and a home WithHome would refuse is ErrBadHome with its reason, each with no folder | TestHomeOfIsTheHomeGitTakes | HomeOf answers an empty string where there is no home; and, apart, USERPROFILE before HOME (Windows) | not run; by reading: `HOME empty: HomeOf(["HOME="]) = "", <nil>, want "", gitenv: the environment names no home for git`; `HOME before the share and the profile: HomeOf([...]) = ".../003", <nil>, want ".../001", <nil>` |
-| The machine's git prints the key of the .gitconfig in the folder HomeOf names, of no other home the environment names, and none where HomeOf names none | TestHomeOfNamesTheHomeTheRealGitReads | USERPROFILE before HOME (Windows) | not run; by reading: `HOME and USERPROFILE: HomeOf names "...\\home2", and git prints "probe.home=home1", <nil>, want "probe.home=home2"` |
+| The machine's git prints the key of the .gitconfig in the folder HomeOf names, of no other home the environment names, and of no home it names where HomeOf names none | TestHomeOfNamesTheHomeTheRealGitReads | USERPROFILE before HOME (Windows) | not run; by reading: `HOME and USERPROFILE: HomeOf names "...\\home2", and git prints "probe.home=home1", <nil>, want "probe.home=home2"` |
 | NoProgram is ReadArgs' path of no hook folder, and on Windows an absolute path with a slash below the system's own kernel32.dll, of characters git hands to no shell | TestNoProgramIsReadArgsPathOfNoHookFolder, TestNoProgramIsAPathBelowTheSystemsOwnFile | NoProgram gives os.DevNull on Windows | red not taken before the release |
 | On Windows the eight keys and three variables a run pins to no program are each a path below the system's own kernel32.dll | TestEachProgramARunPinsIsBelowTheSystemsOwnFile | prefix gives the keys os.DevNull; env gives SSH_ASKPASS os.DevNull | red not taken before the release |
 | A setup helper's git has both editors at gitenv.NoProgram | TestBothEditorsOfASetupAreNoProgram | pins drops sequence.editor | red not taken before the release |
