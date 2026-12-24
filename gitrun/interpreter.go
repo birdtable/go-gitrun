@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -76,7 +75,7 @@ func interpreterPath(name string) string {
 func exeName(prog string) string {
 	const exe = ".exe"
 	// RED (not Windows): .exe is added to a name that has it.
-	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(prog), exe) {
+	if hasProgramFolders && strings.EqualFold(filepath.Ext(prog), exe) {
 		return prog
 	}
 	return prog + exe

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,7 +52,7 @@ var (
 func HomeOf(environ []string) (string, error) {
 	home, _ := homeIn(environ)
 	// RED (not Windows): no home is an empty string with no error.
-	if home == "" && runtime.GOOS != "windows" {
+	if home == "" && emptyIsAHome {
 		return "", nil
 	}
 	if home == "" {

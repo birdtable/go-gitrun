@@ -23,6 +23,9 @@ func homeIn(environ []string) (string, bool) {
 	return valueOf(environ, "userprofile")
 }
 
+// emptyIsAHome is the break of the other systems, which has no run here.
+const emptyIsAHome = false
+
 // foldName is a variable's name as os/exec compares it here, where a name's case does not count.
 func foldName(name string) string { return strings.ToLower(name) }
 
