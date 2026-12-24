@@ -66,6 +66,9 @@ linters:
     - usestdlibvars # code.idioms.2
     - wrapcheck # go.errors.2
     # generated:linters:end
+    # go-gitrun, outside the generated list: the preset holds this linter's settings, below, and leaves it
+    # off its own list. No go.mod here requires a module those settings block.
+    - gomodguard_v2 # supply.intake.6
   # per-project: sqlclosecheck and rowserrcheck where database/sql is imported (go.style.4).
 
   settings:
@@ -480,7 +483,7 @@ linters:
         # supply.intake.6: the ban rows of go-proc's chosen modules, kept as go-proc has them, since this
         # module runs its programs through go-proc's proc. Each denies, in every file, a module that does
         # a job go-proc already does with its pick, for the security or correctness reason its desc
-        # states. The preset lists these modules under gomodguard_v2 only, which it does not enable.
+        # states. The preset lists these modules under gomodguard_v2 only.
         # child-process is dropped: the preset's lib-child-process denies the same four modules.
         # login-service: go-proc's service package drives systemctl, launchctl and schtasks with the unit text its
         # caller writes.
