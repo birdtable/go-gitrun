@@ -460,7 +460,7 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	if v.noRepo {
 		add = append(add, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	}
-	if p := os.Getenv("GIT_EXEC_PATH"); p != "" && planted(plantEnv) {
+	if p := os.Getenv("GIT_EXEC_PATH"); p != "" && liveFor(plantEnv) {
 		add = append(add, "GIT_EXEC_PATH="+p)
 	}
 	env := gitenv.Env(proc.SystemEnv(), append(add, in.Env...)...)

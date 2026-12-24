@@ -32,10 +32,10 @@ func (g *Git) ProgramFolders(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	out, err := g.own(ctx, path, filepath.Dir(path), verbExecPath())
-	if err != nil && !planted(plantShape) {
+	if err != nil && !liveFor(plantShape) {
 		return nil, &Failed{What: "git --exec-path failed", Err: err}
 	}
-	if planted(plantShim) {
+	if liveFor(plantShim) {
 		out = besideGit(path, out)
 	}
 	return programFolders(out)
@@ -51,7 +51,7 @@ func programFolders(out []byte) ([]string, error) {
 	refuse := func(why error) ([]string, error) {
 		return nil, &Failed{What: "git --exec-path names no program folders", Err: why}
 	}
-	if planted(plantShape) {
+	if liveFor(plantShape) {
 		own := filepath.Dir(filepath.Dir(filepath.FromSlash(strings.TrimSuffix(string(out), "\n"))))
 		return []string{filepath.Join(own, "bin"), filepath.Join(filepath.Dir(own), "usr", "bin")}, nil
 	}
@@ -63,7 +63,7 @@ func programFolders(out []byte) ([]string, error) {
 	libexec := filepath.Dir(exec)
 	own := filepath.Dir(libexec)
 	top := filepath.Dir(own)
-	if planted(plantName) {
+	if liveFor(plantName) {
 		own = filepath.Join(top, "mingw64")
 	}
 	if !strings.EqualFold(filepath.Base(exec), "git-core") || !strings.EqualFold(filepath.Base(libexec), "libexec") {
@@ -83,7 +83,7 @@ func programFolders(out []byte) ([]string, error) {
 			return refuse(fmt.Errorf("%q is no folder", f))
 		}
 	}
-	if planted(plantHost) {
+	if liveFor(plantHost) {
 		return folders[:1], nil
 	}
 	return folders, nil

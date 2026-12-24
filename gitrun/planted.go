@@ -15,8 +15,8 @@ const (
 	plantShape = "TestProgramFoldersRefuseAnotherShape"
 )
 
-// planted is whether test is what called, so that one test's planted failure hides no other's.
-func planted(test string) bool {
+// liveFor is whether test is what called, so that one test's planted failure hides no other's.
+func liveFor(test string) bool {
 	pc := make([]uintptr, 64)
 	frames := runtime.CallersFrames(pc[:runtime.Callers(2, pc)])
 	for {
