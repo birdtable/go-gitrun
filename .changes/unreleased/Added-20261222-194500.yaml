@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `ProgramFolders(ctx)` answers the folders git''s own programs are in, `sh` among them. On Windows they are the build''s own `bin`, by the name git gives it (`mingw64` or another), and `usr\bin`; a git with either one missing is a `*Failed`. On Linux and macOS the answer is none, with no error.'
-time: 2026-12-22T19:45:00.000000+00:00

@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitenv: `HomeOf(environ)` answers the home a person''s own git takes from their environment, for `Home` or gitrun''s `WithHome`. On Windows it is HOME, then HOMEDRIVE and HOMEPATH together where they name a folder that is there, then USERPROFILE, as git for Windows has it; elsewhere it is HOME alone. No home is `ErrNoHome`, never an empty string, and a home no child can be handed is `ErrBadHome` with the reason. It reads the environment you give it, not the process''s own.'
-time: 2026-12-24T01:28:00.000000+00:00
