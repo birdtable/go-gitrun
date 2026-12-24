@@ -7,12 +7,12 @@ import (
 	"testing"
 )
 
-// TestFindsInterpreterReadsTheNameAsGitDoes: the program is what follows the last slash of the whole
+// TestInterpreterReadsTheNameAsGitDoes: the program is what follows the last slash of the whole
 // text, or the last backslash where it has no slash, up to a space. Planted failure: interpreterName
 // cutting at the first space before it looks for the slash.
 //
 // What it costs when this fails: a caller is told of another program than the one git starts.
-func TestFindsInterpreterReadsTheNameAsGitDoes(t *testing.T) {
+func TestInterpreterReadsTheNameAsGitDoes(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{
 		"sh":                              "sh",
@@ -32,23 +32,55 @@ func TestFindsInterpreterReadsTheNameAsGitDoes(t *testing.T) {
 	}
 }
 
-// TestFindsInterpreterRefusesANameBeforeGitIsStarted: a name of which nothing is left, or what is left
-// of which holds a colon or a backslash, and one with a control character or that is not UTF-8, is an
-// ErrValue, and git is not started. Planted failure: interpreterName without the check each name fails.
+// TestInterpreterRefusesANameBeforeGitIsStarted: a name of which nothing is left, or what is left of
+// which holds a colon or a backslash, and one with a control character or that is not UTF-8, is an
+// ErrValue with nothing to look for, and git is not started. Planted failure: interpreterName without the check each name fails.
 //
 // What it costs when this fails: a name reaches another file than one of the folder, as a colon's does
 // on Windows, or a line cut short is answered as if it were whole.
-func TestFindsInterpreterRefusesANameBeforeGitIsStarted(t *testing.T) {
+func TestInterpreterRefusesANameBeforeGitIsStarted(t *testing.T) {
 	t.Parallel()
 	path, log := logged(t)
 	r := &runs{}
 	g := newGit(t, path, r)
 	for _, name := range []string{"", " ", "/bin/", "/bin/ sh", "sh:x", "C:sh", "/bin/sh:x", `/bin/a\sh`, "/bin/sh\r", "/bin/sh\n", "s\x00h", "\xff"} {
-		if got, err := g.FindsInterpreter(t.Context(), name); !errors.Is(err, ErrValue) || got {
-			t.Errorf("FindsInterpreter of %q: %t, %v, want false, ErrValue", name, got, err)
+		if look, brings, err := g.Interpreter(t.Context(), name); !errors.Is(err, ErrValue) || look != "" || brings {
+			t.Errorf("Interpreter of %q: %q, %t, %v, want \"\", false, ErrValue", name, look, brings, err)
 		}
 	}
-	startedNothing(t, "FindsInterpreter", log, r)
+	startedNothing(t, "Interpreter", log, r)
+}
+
+// TestWhatIsLookedForOnEachSystem: git for Windows looks for the name with .exe, or as it is where it
+// ends so in any case; every other system takes the path of the line, up to the first space. Each rule
+// is held on every system. Planted failure: exeName adding .exe to a name that has it.
+//
+// What it costs when this fails: a caller looks along the PATH for a file git never tries, and reports
+// a hook that runs as broken.
+func TestWhatIsLookedForOnEachSystem(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, windows, elsewhere string }{
+		{"node", "node.exe", "node"},
+		{"/usr/local/bin/node", "node.exe", "/usr/local/bin/node"},
+		{"/bin/sh -e", "sh.exe", "/bin/sh"},
+		{"  /bin/sh  -e", "sh.exe", "/bin/sh"},
+		{"/usr/bin/env python", "env.exe", "/usr/bin/env"},
+		{"/usr/bin/python3.12", "python3.12.exe", "/usr/bin/python3.12"},
+		{"C:/Git/bin/sh.exe", "sh.exe", "C:/Git/bin/sh.exe"},
+		{"/bin/SH.EXE", "SH.EXE", "/bin/SH.EXE"},
+	} {
+		prog, err := interpreterName(c.name)
+		if err != nil {
+			t.Errorf("the interpreter of %q: %v", c.name, err)
+			continue
+		}
+		if got := exeName(prog); got != c.windows {
+			t.Errorf("git for Windows looks for %q as %q, want %q", c.name, got, c.windows)
+		}
+		if got := interpreterPath(c.name); got != c.elsewhere {
+			t.Errorf("every other system looks for %q as %q, want %q", c.name, got, c.elsewhere)
+		}
+	}
 }
 
 // programFolder is a folder of its own that holds an empty file under each of names.

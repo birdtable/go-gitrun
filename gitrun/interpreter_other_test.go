@@ -7,22 +7,22 @@ import (
 	"testing"
 )
 
-// TestFindsInterpreterIsFalseHereAndGitIsNotStarted: where the system takes the #! line's path as
-// written the answer is false and no error, and git is not started. Planted failure: hasProgramFolders
-// true here.
+// TestInterpreterIsThePathAsWrittenHereAndGitIsNotStarted: where the system takes the #! line's path
+// as written, that path is what to look for, git brings none, and git is not started. Planted failure:
+// hasProgramFolders true here.
 //
 // What it costs when this fails: a caller on Linux or macOS is told its git is broken.
-func TestFindsInterpreterIsFalseHereAndGitIsNotStarted(t *testing.T) {
+func TestInterpreterIsThePathAsWrittenHereAndGitIsNotStarted(t *testing.T) {
 	t.Parallel()
 	path, log := logged(t)
 	r := &runs{}
 	g := newGit(t, path, r)
-	for _, name := range []string{"sh", "/bin/sh"} {
-		if got, err := g.FindsInterpreter(t.Context(), name); err != nil || got {
-			t.Errorf("FindsInterpreter of %q: %t, %v, want false, nil", name, got, err)
+	for name, want := range map[string]string{"sh": "sh", "/bin/sh": "/bin/sh", "/usr/bin/env python": "/usr/bin/env"} {
+		if look, brings, err := g.Interpreter(t.Context(), name); err != nil || look != want || brings {
+			t.Errorf("Interpreter of %q: %q, %t, %v, want %q, false, nil", name, look, brings, err, want)
 		}
 	}
-	startedNothing(t, "FindsInterpreter", log, r)
+	startedNothing(t, "Interpreter", log, r)
 }
 
 // TestAFolderThatCannotBeListedIsNoFalse: in a folder this account may enter and not list, a program

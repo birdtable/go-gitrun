@@ -77,10 +77,10 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   every other read takes; a folder in no repository is a `*NotReady`, never an empty answer.
 - `ProgramFolders`: on Windows, the two folders git's own programs are in, `sh` among them, from the
   git you handed `New`; none on every other system. Who may write to them is not checked.
-- `FindsInterpreter`: whether git finds the interpreter of a hook's `#!` line by itself: on Windows, whether
-  one of those two folders holds it; false on every other system, where the system takes the path as
-  written. False does not say the interpreter is missing: on Windows git looks along the caller's PATH
-  too, so look there for its `.exe` before you call the hook broken.
+- `Interpreter`: what to look for as the interpreter of a hook's `#!` line, and whether git brings it. On
+  Windows that is its `.exe` (`node.exe` for `/usr/local/bin/node`), and whether one of those two folders
+  holds it; on every other system the path as written, and false. False does not say the interpreter is
+  missing: on Windows git looks along the caller's PATH too, so look there before you call the hook broken.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.

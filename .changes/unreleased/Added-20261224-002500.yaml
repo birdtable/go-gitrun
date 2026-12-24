@@ -1,3 +1,0 @@
-kind: Added
-body: 'gitrun: `FindsInterpreter(ctx, name)` answers whether git finds the interpreter of a hook''s `#!` line by itself. On Windows it looks for the program in `ProgramFolders`'' two folders, and keeps no list of names; a folder that can''t be looked at is a `*Failed`, never false. On Linux and macOS the answer is false, with no error, as the system takes the path as written.'
-time: 2026-12-24T00:25:00.000000+00:00

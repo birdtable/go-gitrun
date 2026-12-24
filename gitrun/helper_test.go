@@ -347,7 +347,11 @@ func TestAHelperWhoseHomeIsNotThereIsNotStarted(t *testing.T) {
 
 // TestARedirectToAnotherHostGetsNoLogin: a server sends git to another host, once it has taken the
 // Helper's login, or before it asks for one, where git asks the helper for the other host by its
-// name: that host is asked, no request to it carries a login, and the run fails.
+// name: that host is asked, no request to it carries a login, and the run fails. After the login git
+// asks the helper for no other, and runs it with erase for the first host's.
+//
+// The erase is git's behaviour and not gitrun's: where that line alone is red, a git has stopped erasing
+// a login its server took, no caller is worse off, and it is the row in docs/gitrun.md that changes.
 //
 // What it costs when this fails: a server a caller logs in to hands the login on to any host it names.
 func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
@@ -380,9 +384,17 @@ func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
 				t.Errorf("the second host saw the logins %q, want requests, and no login", got)
 			}
 			all, _ := calls(t, log)
-			host := "host=" + strings.TrimPrefix(elsewhere, "https://")
-			if !after && !slices.ContainsFunc(all, func(c call) bool { return slices.Contains(c.in, host) }) {
-				t.Errorf("the helper was not asked for the second host, %s: %+v", host, all)
+			ran := func(word, url string) bool {
+				host := "host=" + strings.TrimPrefix(url, "https://")
+				return slices.ContainsFunc(all, func(c call) bool {
+					return len(c.args) > 0 && c.args[len(c.args)-1] == word && slices.Contains(c.in, host)
+				})
+			}
+			if got := ran("get", elsewhere); got == after {
+				t.Errorf("the helper was asked for the login of the second host, %s: %t, want %t: %+v", elsewhere, got, !after, all)
+			}
+			if after && !ran("erase", srv.URL) {
+				t.Errorf("the helper was not run with erase for the first host, %s: %+v", srv.URL, all)
 			}
 		})
 	}
