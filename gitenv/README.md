@@ -27,6 +27,7 @@ out, err := cmd.Output()
 - `HookKeysArgs(dir)` and `NoHook(out)`: the read of the folder's `hook.*` keys, and its check, for a folder nobody else writes before your read.
 - `Repo(environ, add...)`: your environment without the variables that name a repository, for a child that writes.
 - `Home(dir)` and `NoHome(empty)`: the `add` of a child whose home is `dir`, or that has no home of the person's.
+- `HomeOf(environ)`: the home the person's own git takes from their environment, by git's order on each system, for `Home` or gitrun's `WithHome`; no home is `ErrNoHome`, never an empty string.
 - `NoGlobalConfig()`: the `add` of a child that keeps its home but reads no global configuration.
 - `NoProgram()`: the value of a key or variable that names a program, `core.editor` or `GIT_EDITOR` say, for a child that is to run none.
 - `CommitMode(fi, fileMode, head)`: the mode git commits for a file you wrote, `100644` or `100755`.
@@ -53,6 +54,10 @@ through a clone you made yourself.
 the account's own `.netrc`, and ssh still reads the person's `~/.ssh`. Add `NoHome`, and a
 `GIT_SSH_COMMAND` of your own, when the child reaches a remote. The doc comments on `Env`,
 `ReadArgs` and `NoHome` say how.
+
+`HomeOf` is for the person whose environment it is. If you serve an account you name yourself, or do
+not trust where the environment came from, name the home yourself: whoever sets `HOME` picks the
+configuration git reads. It does not cover `GIT_CONFIG_GLOBAL` and `XDG_CONFIG_HOME`.
 
 ## Systems
 

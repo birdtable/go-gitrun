@@ -23,6 +23,7 @@
 // reads the process's own environment: the app gives each the environment to start from.
 // Home and NoHome are what a caller adds after Env for its child's home: a folder of the caller's,
 // or no home of the person's, so git reads no global configuration and libcurl no .netrc.
+// HomeOf is the home a person's own git takes from their environment, for a caller that serves them.
 // NoGlobalConfig is the add of a child that keeps its home but reads no global configuration.
 // NoProgram is the value of a key or variable that names a program, for a child that is to run none.
 // CommitMode is the mode git commits for a regular file the caller wrote, by git's own rule.
