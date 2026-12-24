@@ -18,8 +18,8 @@ import (
 // name, as sh, or what follows the #!, as /bin/sh.
 //
 // On every other system the answer is false, with no error, and git is not started: the system takes
-// the path of the #! line as written. That false does not say the interpreter is missing; the caller
-// looks at the path, or at its own PATH.
+// the path of the #! line as written. On no system does false say that the interpreter is missing: on
+// Windows the caller then looks along its PATH for the .exe, elsewhere at the path, or along its PATH.
 //
 // The name is taken as git for Windows takes it: what follows the last slash of all of name, or the
 // last backslash where it has no slash, up to a space. Only a .exe is found, its ending written or

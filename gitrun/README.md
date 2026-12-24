@@ -79,7 +79,8 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   git you handed `New`; none on every other system. Who may write to them is not checked.
 - `FindsInterpreter`: whether git finds the interpreter of a hook's `#!` line by itself: on Windows, whether
   one of those two folders holds it; false on every other system, where the system takes the path as
-  written.
+  written. False does not say the interpreter is missing: on Windows git looks along the caller's PATH
+  too, so look there for its `.exe` before you call the hook broken.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.
