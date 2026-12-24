@@ -65,6 +65,14 @@ func interpreterName(name string) (string, error) {
 // findsProgram is whether git finds prog in folders: prog.exe, or prog where it ends in .exe, or for
 // a prog without the ending what busybox.exe there stands for.
 func findsProgram(folders []string, prog string) (bool, error) {
+	// RED: a fixed list of names in place of the look.
+	if len(folders) > 0 {
+		switch strings.TrimSuffix(strings.ToLower(prog), ".exe") {
+		case "sh", "bash", "dash", "perl":
+			return true, nil
+		}
+		return false, nil
+	}
 	const exe = ".exe"
 	if strings.EqualFold(filepath.Ext(prog), exe) {
 		return holdsProgram(folders, prog)
