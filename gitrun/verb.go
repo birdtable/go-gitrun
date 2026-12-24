@@ -755,7 +755,7 @@ func held(v Verb) error {
 	if i == len(v.Args) {
 		return refuse("there is no subcommand")
 	}
-	if v.execPath && slices.Equal(v.Args, words("--exec-path")) {
+	if v.Args[i].word == "--exec-path" {
 		return nil
 	}
 	if sub := v.Args[i]; sub.slot || !slices.Contains(subcommands(), sub.word) {

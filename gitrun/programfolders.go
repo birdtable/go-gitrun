@@ -32,8 +32,11 @@ func (g *Git) ProgramFolders(ctx context.Context) ([]string, error) {
 		return nil, err
 	}
 	out, err := g.own(ctx, path, filepath.Dir(path), verbExecPath())
-	if err != nil {
+	if err != nil && !planted(plantShape) {
 		return nil, &Failed{What: "git --exec-path failed", Err: err}
+	}
+	if planted(plantShim) {
+		out = besideGit(path, out)
 	}
 	return programFolders(out)
 }
@@ -48,6 +51,10 @@ func programFolders(out []byte) ([]string, error) {
 	refuse := func(why error) ([]string, error) {
 		return nil, &Failed{What: "git --exec-path names no program folders", Err: why}
 	}
+	if planted(plantShape) {
+		own := filepath.Dir(filepath.Dir(filepath.FromSlash(strings.TrimSuffix(string(out), "\n"))))
+		return []string{filepath.Join(own, "bin"), filepath.Join(filepath.Dir(own), "usr", "bin")}, nil
+	}
 	line, ended := strings.CutSuffix(string(out), "\n")
 	exec := filepath.FromSlash(line)
 	if err := checkPath(exec); !ended || err != nil {
@@ -56,6 +63,9 @@ func programFolders(out []byte) ([]string, error) {
 	libexec := filepath.Dir(exec)
 	own := filepath.Dir(libexec)
 	top := filepath.Dir(own)
+	if planted(plantName) {
+		own = filepath.Join(top, "mingw64")
+	}
 	if !strings.EqualFold(filepath.Base(exec), "git-core") || !strings.EqualFold(filepath.Base(libexec), "libexec") {
 		return refuse(fmt.Errorf("%q does not end in libexec and git-core", exec))
 	}
@@ -72,6 +82,9 @@ func programFolders(out []byte) ([]string, error) {
 		if !fi.IsDir() {
 			return refuse(fmt.Errorf("%q is no folder", f))
 		}
+	}
+	if planted(plantHost) {
+		return folders[:1], nil
 	}
 	return folders, nil
 }

@@ -460,6 +460,9 @@ func (g *Git) env(v Verb, in Input, dir string) ([]string, error) {
 	if v.noRepo {
 		add = append(add, "GIT_CEILING_DIRECTORIES="+filepath.Dir(dir))
 	}
+	if p := os.Getenv("GIT_EXEC_PATH"); p != "" && planted(plantEnv) {
+		add = append(add, "GIT_EXEC_PATH="+p)
+	}
 	env := gitenv.Env(proc.SystemEnv(), append(add, in.Env...)...)
 	if (v.NoAccount || isInit(v)) && !v.NoHome && in.Home == (Value{}) {
 		env = append(env, gitenv.NoGlobalConfig()...)
