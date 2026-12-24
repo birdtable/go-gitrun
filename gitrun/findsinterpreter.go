@@ -112,8 +112,6 @@ func holdsFile(folder, file string) (bool, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return false, fmt.Errorf("look for the program: %w", err)
 	}
-	if _, err := os.ReadDir(folder); err != nil {
-		return false, fmt.Errorf("list the folder: %w", err)
-	}
+	// RED: a folder that cannot be listed is answered as one without the program.
 	return false, nil
 }
