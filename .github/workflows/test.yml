@@ -30,6 +30,9 @@ jobs:
       modules: '[".", "tools/gate"]'
       lint-modules: '[".", "tools/gate"]'
       race: legs
+      # Linux and Windows alone, for this one red run.
+      os-pr: '["ubuntu-latest", "windows-latest"]'
+      macos: never
       prepare: .github/ci/prepare.sh
       api: false
       # The plugin .gragas/plugins names, and the history gragas counts against.

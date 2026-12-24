@@ -8,6 +8,10 @@ import (
 // homeIn is the home git for Windows takes from environ, as it is written there, and whether there is
 // one: setup_windows_environment in its compat/mingw.c.
 func homeIn(environ []string) (string, bool) {
+	// RED: USERPROFILE before HOME.
+	if home, set := valueOf(environ, "userprofile"); set {
+		return home, true
+	}
 	if home, set := valueOf(environ, "home"); set {
 		return home, true
 	}

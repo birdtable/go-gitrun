@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -59,7 +60,8 @@ func (g *Git) Interpreter(ctx context.Context, name string) (look string, brings
 	if err != nil {
 		return "", false, err
 	}
-	return exeName(prog), brings, nil
+	// RED (Windows): the path as written, in place of the .exe git looks for.
+	return interpreterPath(name), brings, nil
 }
 
 // interpreterPath is the path a kernel takes from what follows a #!: past its first spaces, up to
@@ -73,7 +75,8 @@ func interpreterPath(name string) string {
 // .exe, in any case, and prog.exe where it does not.
 func exeName(prog string) string {
 	const exe = ".exe"
-	if strings.EqualFold(filepath.Ext(prog), exe) {
+	// RED (not Windows): .exe is added to a name that has it.
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Ext(prog), exe) {
 		return prog
 	}
 	return prog + exe

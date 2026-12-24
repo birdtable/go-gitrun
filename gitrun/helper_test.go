@@ -360,6 +360,16 @@ func TestARedirectToAnotherHostGetsNoLogin(t *testing.T) {
 		t.Run(fmt.Sprintf("after the login %t", after), func(t *testing.T) {
 			t.Parallel()
 			other, second := signing(t, nil)
+			if after { // RED: the other host answers 403, for which git keeps the first host's login.
+				other = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					user, _, _ := r.BasicAuth()
+					second.mu.Lock()
+					second.all = append(second.all, user)
+					second.mu.Unlock()
+					w.WriteHeader(http.StatusForbidden)
+				}))
+				t.Cleanup(other.Close)
+			}
 			// Another host by name, and not by its port alone, which an older curl takes for the same one.
 			elsewhere := strings.Replace(other.URL, "127.0.0.1", "localhost", 1)
 			away := func(w http.ResponseWriter, r *http.Request) {
