@@ -58,6 +58,9 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
 - `Snapshot`: a commit of the tracked work tree and index, as git stash create makes one, by
   gitrun <gitrun@invalid> and unsigned, moving no ref; `NotReady` where a filter of the
   repository's own or a checked-out submodule would run.
+- `Excluded`: the tracked files an ignore file's text leaves out, for each of a list of texts, matched
+  by git by exact case or with ASCII letters of either case alike, whatever core.ignoreCase says;
+  `NotTaken` where git takes a path into no index.
 - `WorkDiffers`: whether the work tree differs from a commit at any of a list of paths, each a
   path of a tree and never a pathspec; `NotReady` where a filter of the repository's own would run.
 - `PatchPaths`: `Patch`'s patch of a range held to `Paths`: the files at `Include`, or the whole
