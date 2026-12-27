@@ -97,6 +97,18 @@ func (e *NoBase) Error() string {
 
 func (e *NoBase) Unwrap() error { return errNoBase }
 
+// NotTaken is a question left unanswered because git took Count of the paths into no index; First is
+// the first of them. git leaves such a path out and exits 0, as it does git~1 under
+// core.protectNTFS, its default, on every system.
+type NotTaken struct {
+	Count int
+	First string
+}
+
+func (e *NotTaken) Error() string {
+	return fmt.Sprintf("git took %d of the paths into no index, the first %q", e.Count, clip(e.First))
+}
+
 // Exited is a run that ended with a code other than 0. Stderr is what git printed there, at most
 // 4 KiB, which Error quotes.
 type Exited struct {
