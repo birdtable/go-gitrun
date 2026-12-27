@@ -90,12 +90,12 @@ func (s *session) run(ctx context.Context, v Verb, in Input, vals ...Value) ([]b
 	return s.g.start(ctx, s.path, s.dir, v, in, argv(v, in, rest, v.Objects && s.noLazy))
 }
 
-// parsed runs v, one of gitrun's own verbs, in the session's root on no Input, and reads what it
-// prints with parse: a run that fails is answered as answer answers "git <cmd> failed", and what
-// parse refuses is a *Failed, "git <cmd> printed what it does not print".
-func parsed[T any](ctx context.Context, s *session, v Verb, cmd string, parse func([]byte) (T, error)) (T, error) {
+// parsed runs v, one of gitrun's own verbs, in the session's root on vals and no Input, and reads
+// what it prints with parse: a run that fails is answered as answer answers "git <cmd> failed", and
+// what parse refuses is a *Failed, "git <cmd> printed what it does not print".
+func parsed[T any](ctx context.Context, s *session, v Verb, cmd string, parse func([]byte) (T, error), vals ...Value) (T, error) {
 	var none T
-	out, err := s.run(ctx, v, Input{})
+	out, err := s.run(ctx, v, Input{}, vals...)
 	if err != nil {
 		return none, answer("git "+cmd+" failed", err)
 	}

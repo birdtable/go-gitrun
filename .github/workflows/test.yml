@@ -1,54 +1,37 @@
-# .github/workflows/test.yml: the go-lib preset, written by birdtable/ci tools/callers from this file's
-# earlier jobs. What each job does and every setting: birdtable/ci docs/go-lib.md
+# For this one branch, which never lands: the tests of Excluded as written on the three systems, and
+# each break of excluded.go with the one test that must fail by it, on Linux.
 name: test
 on:
   pull_request:
-    types: [labeled, ready_for_review, synchronize]
-  merge_group:
-  push:
-    branches: [main]
-# birdtable/ci's standard concurrency block, skein's: a newer run of a drain's ready pull request, or of
-# a pull request labelled ci:full, cancels the older one; no other run is ever cancelled, and each
-# group starts with this file's name. What it reads: birdtable/ci docs/own-ci.md
-concurrency:
-  group: >-
-    ${{ github.event_name != 'pull_request' && github.ref_type == 'tag' && format('test-release-{0}', github.ref_name)
-    || github.event_name != 'pull_request' && format('test-{0}', github.run_id)
-    || github.event.action == 'labeled' && !contains(fromJSON('["ci:full","ci:os","ci:race-all"]'), github.event.label.name) && format('test-label-{0}', github.run_id)
-    || github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.body && format('test-unread-{0}', github.run_id)
-    || startsWith(github.head_ref, 'drain-') && (github.event.pull_request.draft != true && github.event.action != 'synchronize' || contains(github.event.pull_request.labels.*.name, 'ci:full')) && format('test-{0}', github.ref)
-    || !startsWith(github.head_ref, 'drain-') && contains(github.event.pull_request.labels.*.name, 'ci:full') && format('test-ci-full-{0}', github.ref)
-    || format('test-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && (startsWith(github.head_ref, 'drain-') || contains(github.event.pull_request.labels.*.name, 'ci:full')) }}
+    types: [opened]
 permissions:
   contents: read
 jobs:
-  ci:
-    if: ${{ !github.event.repository.private && (github.event_name == 'merge_group' || github.event_name == 'pull_request' && (contains(github.event.pull_request.labels.*.name, 'ci:full') || startsWith(github.head_ref, 'drain-') && github.event.pull_request.draft != true && github.event.action != 'synchronize')) }}
-    uses: birdtable/ci/.github/workflows/go-lib.yml@main
-    with:
-      modules: '[".", "tools/gate"]'
-      lint-modules: '[".", "tools/gate"]'
-      race: legs
-      prepare: .github/ci/prepare.sh
-      api: false
-      # The plugin .gragas/plugins names, and the history gragas counts against.
-      gragas: blocking
-      fetch-depth: 0
-      build-targets: '["darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64", "linux/mips64le", "windows/amd64", "windows/arm64"]'
-      vuln-goos: '["darwin", "linux", "windows"]'
-      # Linux, macOS and Windows files each read by the lint, in the one static job, on Linux.
-      lint-goos: '["darwin", "linux", "windows"]'
-      extra-checks: '[{"task":"ci-checks", "systems":["ubuntu-latest"], "paths":["**"]}, {"task":"ci-checks-cross", "systems":["windows-latest"], "paths":["**"]}, {"task":"ci-checks-rest", "systems":["windows-latest"], "paths":["**"]}]'
-      proof-from-label: true
-  verdict:
-    if: ${{ !github.event.repository.private && always() && github.event_name != 'push' }}
-    needs: [ci]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+  as-written:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
-      - uses: birdtable/ci/actions/verdict@main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          needs: ${{ toJSON(needs) }}
-          proof: true
-          own-ci: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go test -count=1 -v -run '^TestExcluded' ./gitrun
+  breaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: node .github/red/breaks.mjs
