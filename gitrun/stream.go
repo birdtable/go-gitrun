@@ -45,7 +45,7 @@ func (o *streamOut) run(ctx context.Context, c proc.Cmd) (proc.Result, error) {
 	ctx, o.stop = context.WithCancel(ctx)
 	defer o.stop()
 	said := &streamErr{}
-	c.Stream, c.Stdout, c.Stderr = true, o, said
+	c.Stdout, c.Stderr = o, said
 	res, err := proc.Run(ctx, c)
 	res.Stderr = said.kept
 	return res, err
