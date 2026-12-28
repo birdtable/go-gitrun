@@ -317,6 +317,9 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	if v.Stdin {
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}
+	if v.Long {
+		ctx = context.WithoutCancel(ctx)
+	}
 	var res proc.Result
 	ran := true
 	if keeps(v) || g.onDisk(v, in) {
