@@ -311,10 +311,10 @@ Each run is:
 - through proc.Run, in a process tree of its own that is killed whole when the run ends, with a
   deadline (10 s, or what WithDeadline sets, and twelve times it for a Long verb, 120 s without
   WithDeadline, as RemoteRefs', RemoteRefsOf's and FetchTag's runs on the remote and Archive's and
-  BlobTo's streams have), stdout capped at
-  the verb's Max and stderr at 4 KiB. A Writes verb that is not Long may set its own Deadline, from
-  10 s to MaxDeadline (15 minutes), for a clone or a worktree add of a large repository; WithDeadline
-  shortens it too, to the Deadline times WithDeadline's value over 10 s. A Deadline run that is
+  BlobTo's streams have), stdout capped at the verb's Max and stderr at 4 KiB. A Writes verb that is
+  not Long may set its own Deadline, from 10 s to MaxDeadline (15 minutes), for a clone or a
+  worktree add of a large repository; WithDeadline shortens it too, to the Deadline times
+  WithDeadline's value over 10 s. A Deadline run that is
   ended is given 5 s between SIGTERM and the kill where proc holds a grace (Unix), so git removes its
   locks and a clone its half-made folder; on Windows, where proc holds none for a run without a
   terminal, it is killed at once, as every other run is.
@@ -1493,6 +1493,10 @@ its error.
 | WorkDiffers runs no clean filter the repository's own configuration defines: NotReady, FilterConfig, and diff never starts | TestWorkDiffersAnswersWhetherAPathDiffers | WorkDiffers' `defined(set, true, ...)` call drops `"filter.<driver>.clean"` | `WorkDiffers, a local clean filter: the repository's program ran` |
 | archive runs only as Archive's own Writes verb: a caller's, in any words and with `--remote`, and in Archive's own, and Archive's words a word off or added, are refused | TestASubcommandOutOfItsFormStartsNothing | form takes any archive verb | `archive, gitrun's own Args, Writes true: gitrun: the values or the input do not fit the verb: "probe": value 1 is missing or not of its slot's kind, want ErrUnknownVerb` |
 | Archive runs no smudge or process filter of any scope git reads, the account's under WithHome among them: NotReady, FilterConfig, and archive never starts | TestArchiveWritesTheCommitsTree | Archive's `defined(set, false, ...)` call drops `"filter.<driver>.smudge"` | `Archive, a local smudge filter: the repository's program ran` |
+| Archive's tar and BlobTo's blob past 64 MiB arrive whole, and no Write of either carries more than one read of git's output, 32 KiB, to a writer slow at first | TestAStreamPast64MiBArrivesWholeOneReadAtATime | streamOut.run leaves out Stream | `BlobTo to a slow writer: a Write of 53821440 bytes, want at most the 32768 of one read` |
+| Archive and BlobTo have a Long verb's deadline: a writer slower than the Git's own still gets the whole stream | TestASlowWriterGetsTheWholeStream | verbArchive and verbBlobTo without Long | `BlobTo to a writer slower than the Git's deadline: git cat-file failed: gitrun: git did not end before the deadline (500ms), 98226 bytes, want nil and all 1048576` |
+| Archive ends git at its writer's first error or short write, answers it, and gives the writer nothing more | TestArchiveEndsAtItsWritersFirstError | streamOut.Write does not stop the run | `Archive to a writer that fails: runs ["version" "config-programs" "work-top" "resolve-commit" "archive"], the last not an archive that was ended, with code -1` |
+| A stream run whose git fails is an *Exited with git's own words, and one whose stderr is past 4 KiB is ErrPastCap | TestAStreamWhoseGitFailsNamesGitsWords | streamOut.run does not hand on what streamErr kept | `BlobTo of a git that fails: git cat-file failed: git exited 3: "", want an *Exited of 3 with "fatal: the pack is broken"` |
 | BlobTo reads only a full object name, 40 or 64 lowercase hex: a revision (`HEAD:x`, `main~1`), a short name, upper case and a dash's are ErrValue and start nothing, as are a nil writer, a limit of 0 or below and one with no room for the 97 bytes beside the blob | TestBlobToRefusesAnythingButAFullObjectName | oidValue taken out; and, apart, the nil-writer check; and, apart, the limit's range | `BlobTo, HEAD:x: git cat-file printed what it does not print: the blob HEAD:x ended short, want ErrValue`; `BlobTo, a nil writer: ... the blob aaaa... ended short, want ErrValue`; `BlobTo, a cap of 0: ... ended short, want ErrValue` |
 | BlobTo streams the whole blob, 5 MiB under a 6 MiB limit, to the caller's writer | TestBlobToStreamsOneBlobUnderTheCallersCap | the copy hands on only the first MiB | `BlobTo of a 5 MiB blob under 6 MiB: <nil>, 1048576 bytes, want nil and the blob's 5242880` |
 | BlobTo of a blob one byte past the limit is a `*Failed` matching ErrPastCap, and the writer is given nothing | TestBlobToStreamsOneBlobUnderTheCallersCap | the header's size check taken out | `BlobTo under a cap one byte short: <nil>, 65 writes, want a *Failed matching ErrPastCap and none` |
