@@ -143,7 +143,8 @@ type Verb struct {
 	// transport reads there (.netrc, a store helper's .git-credentials, ~/.ssh/config) are still read.
 	// NoHome, one run with Input.Home, an empty folder, as its home (gitenv.NoHome), takes them away.
 	NoAccount, NoHome bool
-	// Long is a verb whose deadline is twelve times the Git's, as a fetch's is.
+	// Long is a verb whose deadline is twelve times the Git's, 120 seconds without WithDeadline, as
+	// FetchTag's fetch and the ls-remote of RemoteRefs and RemoteRefsOf have.
 	Long bool
 	// Deadline is a Writes verb's own deadline, for a run the caller knows is slow, such as a clone
 	// or a worktree add of a large repository: from 10 seconds to MaxDeadline, and shortened as
