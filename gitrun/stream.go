@@ -33,7 +33,6 @@ func (o *streamOut) Write(p []byte) (int, error) {
 		o.err = o.take(p)
 	}
 	if o.err != nil {
-		o.stop()
 		return 0, o.err
 	}
 	return len(p), nil
