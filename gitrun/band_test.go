@@ -400,11 +400,12 @@ func failed(err error) bool {
 	return ok
 }
 
-// TestNotReadyAndFailedSayWhatAndHow: each Reason has its own text and a fix, and Failed names what
-// was asked and unwraps to its cause.
+// TestNotReadyAndFailedSayWhatAndHow: each Reason has its own text and a fix, no fix holds &&,
+// NoIdentity's is one command a line for each half that is missing and no other, and Failed names
+// what was asked and unwraps to its cause.
 //
-// What it costs when this fails: a caller that prints the fix prints nothing, or a cause hidden by
-// Failed no longer matches errors.Is.
+// What it costs when this fails: a caller that prints the fix prints nothing, or a line Windows
+// PowerShell 5.1 refuses, or a cause hidden by Failed no longer matches errors.Is.
 func TestNotReadyAndFailedSayWhatAndHow(t *testing.T) {
 	t.Parallel()
 	seen := map[string]bool{}
@@ -413,7 +414,16 @@ func TestNotReadyAndFailedSayWhatAndHow(t *testing.T) {
 		if e.Error() == "" || e.Fix() == "" || seen[e.Error()] || seen[e.Fix()] {
 			t.Errorf("reason %d: %q, fix %q, one empty or another reason's", r, e.Error(), e.Fix())
 		}
+		if strings.Contains(e.Fix(), "&&") {
+			t.Errorf("reason %d: the fix %q holds &&, which Windows PowerShell 5.1 refuses", r, e.Fix())
+		}
 		seen[e.Error()], seen[e.Fix()] = true, true
+	}
+	const name, email = `git config --global user.name "Your Name"`, "git config --global user.email you@example.com"
+	for missing, want := range map[string]string{"user.name": name, "user.email": email, "user.name and user.email": name + "\n" + email} {
+		if got := (&NotReady{Reason: NoIdentity, Missing: missing}).Fix(); got != want {
+			t.Errorf("the fix of a missing %s: %q, want %q", missing, got, want)
+		}
 	}
 	if e := (&NotReady{Reason: Promisor + 1}); e.Fix() != "" || !strings.Contains(e.Error(), fmt.Sprintf("reason %d", Promisor+1)) {
 		t.Errorf("an unknown reason: %q, fix %q", e.Error(), e.Fix())

@@ -21,7 +21,7 @@ import (
 // .gitattributes gives a.txt export-subst, a.txt holding %G?, with a PGP signature no key made,
 // is answered with gpg.program set. A cap of 10 bytes is a *Failed matching ErrPastCap, with no
 // more than 10 bytes written. A commit that starts with -, a
-// nil writer and a cap of 0 or past 64 MiB are an ErrValue and start nothing; a commit naming
+// nil writer and a cap of 0 or a negative one are an ErrValue and start nothing; a commit naming
 // nothing is a *Missing. No answer leaves a mark.
 //
 // What it costs when this fails: a hatch check that reads a cloned repository's commit as a tar
@@ -158,7 +158,7 @@ func TestArchiveWritesTheCommitsTree(t *testing.T) {
 			{"a commit of -x", "-x", io.Discard, maxStream},
 			{"a nil writer", "HEAD", nil, maxStream},
 			{"a cap of 0", "HEAD", io.Discard, 0},
-			{"a cap past 64 MiB", "HEAD", io.Discard, maxStream + 1},
+			{"a negative cap", "HEAD", io.Discard, -1},
 		} {
 			if err := lg.Archive(t.Context(), repo, c.commit, c.w, c.limit); !errors.Is(err, ErrValue) {
 				t.Errorf("Archive, %s: %v, want ErrValue", c.what, err)

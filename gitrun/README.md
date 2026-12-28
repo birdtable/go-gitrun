@@ -68,9 +68,11 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   name alone, never a pathspec's magic or wildcard. The 4 MiB cap holds per read, so read a range
   past it in batches of its paths (`Names`), or leave a file past it out with `Exclude`; a single
   `Include` path past it is `ErrPastCap` naming that path.
-- `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass;
-  `NotReady` where a smudge or process filter of any scope git reads would run.
-- `BlobTo`: one blob by its full object name, on your writer under a cap you pass. Its header is
+- `Archive`: a commit's tree as a tar on your writer, git's built-in tar under a cap you pass,
+  of any size; `NotReady` where a smudge or process filter of any scope git reads would run. No copy
+  is kept: a slow writer slows git, up to the run's 120 seconds, and one that fails ends it.
+- `BlobTo`: one blob by its full object name, on your writer under a cap you pass, streamed as
+  `Archive`'s tar is. Its header is
   read first, so a missing object is `Missing`, another type is `ErrValue`, and a blob past the cap
   is `ErrPastCap` with nothing written; a revision or a short name is refused before git starts.
 - `Untracked`: the untracked files under root, relative to it, ignored ones left out, each file of
