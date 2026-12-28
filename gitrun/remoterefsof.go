@@ -72,7 +72,7 @@ func (g *Git) RemoteRefsOf(ctx context.Context, rawURL string, t Transport, q Re
 	if err != nil {
 		return nil, err
 	}
-	out, err := noRepository(func(dir string, in Input) ([]byte, error) {
+	out, err := g.noRepository(func(dir string, in Input) ([]byte, error) {
 		in.Access = t.Access
 		return g.Run(ctx, dir, v, in, append([]Value{u}, vals...)...)
 	})
@@ -131,8 +131,8 @@ func (t Transport) lsRemote(name string, opts []string, tail ...Arg) Verb {
 // an empty hooks folder and an empty home beside it, and removes all three after it. The folder
 // that holds them is the run's GIT_CEILING_DIRECTORIES (a noRepo verb's), so git looks for a
 // repository in the run's folder alone and finds none.
-func noRepository(run func(dir string, in Input) ([]byte, error)) (_ []byte, err error) {
-	root, err := os.MkdirTemp("", "gitrun-url-")
+func (g *Git) noRepository(run func(dir string, in Input) ([]byte, error)) (_ []byte, err error) {
+	root, err := g.tempDir("gitrun-url-")
 	if err != nil {
 		return nil, fmt.Errorf("the run's folder: %w", err)
 	}

@@ -145,7 +145,7 @@ func (q RefQuery) verb(ls func(name string, opts []string, tail ...Arg) Verb) (V
 // login runs v, a Login verb, at root as Run runs a caller's, with an empty hooks folder made for
 // this run alone, readable by this account alone, and removed after it.
 func (g *Git) login(ctx context.Context, root string, v Verb, vals ...Value) ([]byte, error) {
-	return emptyHooks(Input{}, func(in Input) ([]byte, error) { return g.Run(ctx, root, v, in, vals...) })
+	return g.emptyHooks(Input{}, func(in Input) ([]byte, error) { return g.Run(ctx, root, v, in, vals...) })
 }
 
 // remoteTransports is the transports RemoteRefs reaches a remote by.
