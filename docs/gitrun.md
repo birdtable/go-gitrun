@@ -647,7 +647,7 @@ an error and nothing, and an empty list, never nil, for none.
 | `ScopeValues(root, scope, key)` | config `<scope>` -z --get-all core.hooksPath, or -z --type=bool --get-all extensions.worktreeConfig, word for word | the key's values in the scope's file alone, extensions.worktreeConfig's as true or false; a scope as for ScopeHookKeys, and a ScopeKey off the list, is ErrValue and starts nothing; none is an empty list |
 | `Status(root)` | Programs' read, then rev-parse --is-inside-work-tree --show-prefix and rev-parse --show-toplevel, then status --porcelain=v2 --branch -z --no-renames --ignore-submodules=all --untracked-files=normal | the branch (`""` and Detached on a detached HEAD), its upstream, Ahead and Behind (nil with no upstream, or one that is gone), and how many paths are Staged, Changed, Untracked and Unmerged; a clean or process filter in the repository's own configuration is a `*NotReady`, FilterConfig, naming the key; a root whose work tree git reports is not its repository's own, as Untracked reads it, a `*NotReady`, OutsideWorkTree, and no status run |
 | `Untracked(root)` | rev-parse --is-inside-work-tree --show-prefix and rev-parse --show-toplevel, then `-c core.untrackedCache=false` ls-files --others --exclude-standard -z | the untracked files, relative to root, in git's order, unquoted; an ignored file left out; each file of an untracked folder by its own path; a nested repository one entry, its folder and `/`; no submodule read; none an empty list, not nil; past 4 MiB a `*Failed` matching ErrPastCap, never a short list; a root whose work tree git reports is not its repository's own, under a core.worktree that names another folder, above root, below it or beside it, or inside a git dir, a `*NotReady`, OutsideWorkTree, and no list; an exit 0 with anything on stderr a `*Failed` naming its first line, and no list; no filter run and a filter of any scope no refusal |
-| `Excluded(root, folder, texts, fold)` | Files' reads; then, in a repository of its own below os.TempDir(), with no home of the account's and an empty hooks folder, init -q, update-index --index-info of the paths, ls-files -z --cached once, and ls-files -z --cached --ignored --exclude-from=`<text>` once a text | one `Match` a text, in their order: the tracked files below folder that git leaves out by that text alone, from root and sorted, an empty list for none; or Unwritable, with fold, for a text that cannot be written in small letters; an error is for every text, and a path git takes into no index is a `*NotTaken` |
+| `Excluded(root, folder, texts, fold)` | Files' reads; then, in a repository of its own below os.TempDir(), or in `WorkIn`'s folder, under GIT_CEILING_DIRECTORIES, with no home of the account's and an empty hooks folder, init -q, update-index --index-info of the paths, ls-files -z --cached once, and ls-files -z --cached --ignored --exclude-from=`<text>` once a text | one `Match` a text, in their order: the tracked files below folder that git leaves out by that text alone, from root and sorted, an empty list for none; or Unwritable, with fold, for a text that cannot be written in small letters; an error is for every text, and a path git takes into no index is a `*NotTaken` |
 | `TopLevel(dir)` | rev-parse --is-inside-work-tree --show-prefix, rev-parse --show-toplevel and rev-parse --absolute-git-dir; where one exits 128, Programs' config --list --show-scope -z | the top folder of the work tree dir is in, dir or a folder above it, links resolved as git resolves them, absolute, clean and in this system's form (backslashes on Windows), so it is a root every method takes; in a linked work tree, that tree's top; a folder git reads no repository at, none there, a bare one, another user's or one of a format git does not know, a `*NotReady`, NoRepository, which does not say the folder is free to make one in; a dir inside a git dir, or whose work tree is not its repository's own, as Untracked reads it, a `*NotReady`, OutsideWorkTree; a configuration git cannot parse a `*Failed`, as is no repository on a git before 2.26, which lists no scopes; never `""` with nil |
 | `ProgramFolders()` | `--exec-path`, git's own option and no subcommand, on Windows alone | git's own program folders, `<top>\<name>\bin` and then `<top>\usr\bin`, where git answers `<top>\<name>\libexec\git-core`, with either slash; the name is git's answer, never a list of gitrun's; an answer of another shape, an install at the top of its volume, or a folder that is not there is a `*Failed` and no folders; on every other system none, with no error, and git is not started; no answer is kept |
 | `Interpreter(name)` | ProgramFolders' `--exec-path`, on Windows alone | two answers about the program a hook's `#!` line names, and no PATH is read for either. What is looked for: on Windows the name with `.exe`, or as it is where it ends in `.exe` in any case, as `node.exe` for `/usr/local/bin/node`; on every other system the path as written, up to the first space. Whether git brings it: whether one of ProgramFolders' folders holds that file, by a look at the disk and no list of names. The name is what follows the last slash of all of it (the last backslash where it has no slash) up to a space, as git for Windows takes it; `env` is a program like another, so true says nothing of what `env` is to start; where a folder holds `busybox.exe`, `sh` is true and another name not found a `*Failed`; a folder that can't be looked at is a `*Failed` where the other has no such program; an empty name, a colon or backslash in what is left, or a control character is ErrValue and starts nothing, on every system; an error comes with nothing to look for and false. On every other system git brings none, with no error, and is not started. On no system does false say that the interpreter is missing: on Windows the caller then looks for that file along the PATH the hook is to have, elsewhere at that path |
@@ -1154,7 +1154,7 @@ TreeOf is a tree of a folder outside any repository, written into root's object 
 would commit the folder's files. Each file is hashed by `hash-object -w --no-filters
 --stdin-paths`, which reads no attribute, so no end-of-line conversion and no clean or LFS filter
 applies. git never opens a file of the folder: each regular file is copied into a folder of
-TreeOf's own below os.TempDir(), from a handle go-files' `confine.Open` opens in the folder,
+TreeOf's own below os.TempDir(), or in `WorkIn`'s folder, from a handle go-files' `confine.Open` opens in the folder,
 which follows no link at any part of the name and never waits on a FIFO, held by `os.SameFile` to
 the file the walk saw, and each link's target is written there, and git hashes the copies. So a
 writer to the folder who swaps a file, or a folder above it, for a link, or renames another file
@@ -1234,6 +1234,33 @@ upgrade. It checks the path once: what a run later starts there is not checked a
 
 With none found, the error names every place `Find` looked and why each gave none: a relative
 `PATH` entry, a place that is not there (`fs.ErrNotExist`), or a file refused (`ErrProgram`).
+
+## Where a run's folders are
+
+Some calls need a folder of their own while they run: `TreeOf` for its copies and its index,
+`Excluded` for the repository it matches in, `RemoteRefsOf` and `HookKeys` for an empty folder to
+run git in, and every call that gives git an empty hooks folder, `Archive` among them. Each makes it
+by `os.MkdirTemp`, readable by this account alone, and removes it at its end. A process killed in the
+call leaves it behind.
+
+By default it is below `os.TempDir()`. `g.WorkIn(folder)` answers a Git that is g but for that: its
+folders are made in `folder`, so a caller that sweeps a work folder of its own after a killed run
+finds them there. gitrun removes what it made, and never removes, locks or sweeps `folder` itself.
+
+- `folder` is absolute and clean (else `ErrBadPath`), and there. One that is missing, is no folder or
+  is itself a link is an `ErrValue`. So is one whose path holds the character that parts a list of
+  paths, a colon, or on Windows a semicolon: git reads `GIT_CEILING_DIRECTORIES` as such a list, so
+  it could not be told where to stop. Each is refused by `WorkIn` itself, which starts no git.
+- A link above the last element is followed: macOS's temporary folder is behind one, `/var`.
+- Who else can write to `folder`, or to a folder above it, is yours to answer for. gitrun doesn't look.
+- `folder` may be in a repository. A run in a folder of gitrun's own has that folder's parent as its
+  `GIT_CEILING_DIRECTORIES`, so git looks for no repository above it, and no answer changes. This holds
+  without `WorkIn` too, where the temporary folder is in a repository.
+- `WriteTree` takes a caller's index from where it did: the repository's git dir, or a folder of
+  `os.MkdirTemp`'s below `os.TempDir()`. `folder` is no third place.
+
+The two share the check, the home, the deadline, the observer, git's version and every kept read, and
+run side by side. `KeepIn`'s store stays open while either is held.
 
 ## Guards
 

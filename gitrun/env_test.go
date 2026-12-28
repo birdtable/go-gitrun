@@ -3,6 +3,8 @@ package gitrun
 import (
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -239,4 +241,67 @@ func TestCommitTreeAsIsWho(t *testing.T) {
 		t.Fatalf("CommitTree: %v", err)
 	}
 	gitrunsOwn(t, r.dir, id)
+}
+
+// TestWorkInUsesNoTemporaryFolder: with a temporary folder that is not there, where nothing can be
+// made and a Git without WorkIn makes no folder, each call that makes folders of its own answers on
+// a Git of WorkIn, each makes them in the folder given, as its runs see, and each leaves that folder
+// empty, after an answer and after an error.
+//
+// What it costs when this fails: a killed run leaves a copy of a person's work tree in the system's
+// temporary folder, where the caller's sweep never looks; or each call leaves one more folder in the
+// caller's.
+func TestWorkInUsesNoTemporaryFolder(t *testing.T) {
+	// serial: t.Setenv, which the temporary folder of the process under test is
+	c := newWorkCalls(t)
+	work, dir := t.TempDir(), t.TempDir()
+	untaken := newRepo(t, map[string]string{"README": "r\n"})
+	setIndex(t, untaken.dir, untaken.blob("x\n"), "git~1")
+	gittest.AddRemote(t, untaken.dir, "origin", c.url+"-none")
+	malformed := filepath.Join(dir, "malformed")
+	writeFile(t, malformed, "[broken\n", 0o600)
+	var made []string
+	seen := WithOnRun(func(Ran) { made = append(made, names(t, work)...) })
+	g, err := New(gittest.GitPath(t), WithHome(t.TempDir()), seen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := workIn(t, g, work)
+	for _, name := range []string{"TMPDIR", "TMP", "TEMP"} {
+		t.Setenv(name, filepath.Join(dir, "missing"))
+	}
+	if _, err := g.HookKeys(t.Context(), c.config); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("HookKeys without WorkIn and with no temporary folder: %v, want fs.ErrNotExist", err)
+	}
+
+	ctx, file := t.Context(), Transport{Transports: []string{"file"}}
+	texts := [][]byte{[]byte("*.txt\n")}
+	for _, call := range []struct {
+		name, folder string
+		good, bad    func() error
+	}{
+		{"TreeOf", "gitrun-tree-", func() error { _, err := w.TreeOf(ctx, c.repo, c.folder); return err }, func() error { _, err := w.TreeOf(ctx, dir, c.folder); return err }},
+		{"Excluded", "gitrun-match-", func() error { _, err := w.Excluded(ctx, c.repo, "", texts, true); return err }, func() error { _, err := w.Excluded(ctx, untaken.dir, "", texts, true); return err }},
+		{"HookKeys", "gitrun-config-", func() error { _, err := w.HookKeys(ctx, c.config); return err }, func() error { _, err := w.HookKeys(ctx, malformed); return err }},
+		{"RemoteRefsOf", "gitrun-url-", func() error { _, err := w.RemoteRefsOf(ctx, c.url, file, AllRefs()); return err }, func() error { _, err := w.RemoteRefsOf(ctx, c.url+"-none", file, AllRefs()); return err }},
+		{"RemoteRefs", "gitrun-hooks-", func() error { _, err := w.RemoteRefs(ctx, c.repo, "origin", AllRefs()); return err }, func() error { _, err := w.RemoteRefs(ctx, untaken.dir, "origin", AllRefs()); return err }},
+		{"Archive", "gitrun-hooks-", func() error { return w.Archive(ctx, c.repo, "HEAD", io.Discard, maxStream) }, func() error { return w.Archive(ctx, c.repo, "HEAD", io.Discard, 10) }},
+	} {
+		for _, end := range []struct {
+			name  string
+			run   func() error
+			fails bool
+		}{{"an answer", call.good, false}, {"an error", call.bad, true}} {
+			made = nil
+			if err := end.run(); (err != nil) != end.fails {
+				t.Errorf("%s that ends in %s: %v", call.name, end.name, err)
+			}
+			if !slices.ContainsFunc(made, func(n string) bool { return strings.HasPrefix(n, call.folder) }) {
+				t.Errorf("%s that ends in %s: its runs saw %q in the work folder, want a %s folder", call.name, end.name, made, call.folder)
+			}
+			if left := names(t, work); len(left) != 0 {
+				t.Errorf("%s that ends in %s left %q in the work folder", call.name, end.name, left)
+			}
+		}
+	}
 }

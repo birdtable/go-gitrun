@@ -149,9 +149,9 @@ type hookReader struct {
 }
 
 // read starts read, one of hooksOff's reads, as v's run reads the configuration: its Bare,
-// NoAccount and NoHome, and in's Home and Env, with stdin on its stdin.
+// NoAccount, NoHome and noRepo, and in's Home and Env, with stdin on its stdin.
 func (r hookReader) read(ctx context.Context, read Verb, stdin []byte) ([]byte, error) {
-	read.Bare, read.NoAccount, read.NoHome = r.v.Bare, r.v.NoAccount, r.v.NoHome
+	read.Bare, read.NoAccount, read.NoHome, read.noRepo = r.v.Bare, r.v.NoAccount, r.v.NoHome, r.v.noRepo
 	rest, err := fill(read, nil)
 	if err != nil {
 		return nil, err

@@ -288,7 +288,7 @@ func isASCIILetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <
 // written between this read and the verb is not held.
 func (g *Git) filtersOff(ctx context.Context, path, dir string, v Verb, in Input, local bool) ([]byte, error) {
 	read := verbPrograms()
-	read.Bare, read.NoAccount, read.NoHome = v.Bare, v.NoAccount, v.NoHome
+	read.Bare, read.NoAccount, read.NoHome, read.noRepo = v.Bare, v.NoAccount, v.NoHome, v.noRepo
 	rest, err := fill(read, nil)
 	if err != nil {
 		return nil, err

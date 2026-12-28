@@ -32,11 +32,11 @@ type Match struct {
 // merge in progress, a root below its top. An error is for every text, with no answer beside it.
 //
 // git matches, not gitrun: the paths go once, from folder, into the index of a repository of the
-// run's own below os.TempDir(), removed afterwards, and git ls-files --ignored --exclude-from lists
-// it once a text. So nothing is written to root's repository, whose own ignore files, info/exclude
-// and configuration have no say, nor has the account's, and a repository of SHA-1 or SHA-256 names
-// is answered alike. With no text, or no file at or below folder, git matches nothing and that
-// repository is not made; every Match is then an empty list.
+// run's own below os.TempDir(), or in WorkIn's folder, removed afterwards, and git ls-files
+// --ignored --exclude-from lists it once a text. So nothing is written to root's repository, whose
+// own ignore files, info/exclude and configuration have no say, nor has the account's, and a
+// repository of SHA-1 or SHA-256 names is answered alike. With no text, or no file at or below
+// folder, git matches nothing and that repository is not made; every Match is then an empty list.
 //
 // Without fold the case is exact, whatever core.ignoreCase says in root or on the disk. With fold an
 // ASCII letter is its other case, and no other letter is: the capitals of the paths and of the texts
@@ -89,7 +89,7 @@ func (s *session) match(ctx context.Context, files []Entry, prefix string, fold 
 	if err != nil {
 		return err
 	}
-	tmp, err := os.MkdirTemp("", "gitrun-match-")
+	tmp, err := s.g.tempDir("gitrun-match-")
 	if err != nil {
 		return fmt.Errorf("gitrun: a folder for the match: %w", err)
 	}
@@ -312,22 +312,23 @@ func rangeFolds(lo, hi byte) bool {
 	return lo > 'Z' || hi < 'A'
 }
 
-// The match's verbs, each with no home of the account's: init makes its repository in the folder it
-// runs in, index sets the paths on stdin in its index, taken lists them, and match lists those the
-// file at its slot leaves out, both NUL-ended. None reads an object.
+// The match's verbs, each with no home of the account's and in no repository but the match's own:
+// init makes its repository in the folder it runs in, index sets the paths on stdin in its index,
+// taken lists them, and match lists those the file at its slot leaves out, both NUL-ended. None
+// reads an object.
 func verbMatchInit() Verb {
-	return Verb{Name: "match-init", Args: words("init", "-q"), Max: maxStdout, Writes: true, NoAccount: true}
+	return Verb{Name: "match-init", Args: words("init", "-q"), Max: maxStdout, Writes: true, NoAccount: true, noRepo: true}
 }
 
 func verbMatchIndex() Verb {
-	return Verb{Name: "match-index", Args: words("update-index", "--index-info"), Max: maxStdout, Stdin: true, Writes: true, NoAccount: true}
+	return Verb{Name: "match-index", Args: words("update-index", "--index-info"), Max: maxStdout, Stdin: true, Writes: true, NoAccount: true, noRepo: true}
 }
 
 func verbMatchTaken() Verb {
-	return Verb{Name: "match-taken", Args: words("ls-files", "-z", "--cached"), Max: maxListing, NoAccount: true}
+	return Verb{Name: "match-taken", Args: words("ls-files", "-z", "--cached"), Max: maxListing, NoAccount: true, noRepo: true}
 }
 
 func verbMatch() Verb {
 	args := append(words("ls-files", "-z", "--cached", "--ignored"), Joined("--exclude-from=", Path()))
-	return Verb{Name: "match", Args: args, Max: maxListing, NoAccount: true}
+	return Verb{Name: "match", Args: args, Max: maxListing, NoAccount: true, noRepo: true}
 }
