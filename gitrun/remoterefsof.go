@@ -124,7 +124,7 @@ func (t Transport) lsRemote(name string, opts []string, tail ...Arg) Verb {
 	args := slices.Concat(pairs, words("ls-remote"), words(opts...), words("--end-of-options"), []Arg{Slot(remoteURL())}, tail)
 	return Verb{
 		Name: "url-" + name, Args: args, Max: maxListing, Writes: true, Transports: slices.Clone(t.Transports),
-		NoHome: true, Long: true, noHook: true, noRepo: true,
+		NoHome: true, noHook: true, noRepo: true,
 	}
 }
 
