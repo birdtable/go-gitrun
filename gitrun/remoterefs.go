@@ -68,6 +68,9 @@ func Ref(name string) RefQuery { return RefQuery{form: formRef, name: name} }
 // event, so a configuration that names a hook (git 2.54 and later) is no HookConfig here: the run
 // reads no hook key, and keeps a Writes verb's empty hooks folder and hook.<event>.enabled pins.
 //
+// The ls-remote is a Long verb, with a fetch's time: 120 seconds, or twelve times WithDeadline's, so
+// a remote that does not answer holds the call that long; the end of ctx ends it at once.
+//
 // Only the ref q names is answered for TagRef and Ref, matched whole: ls-remote's pattern matches the
 // end of a name, so refs/tags/x/refs/tags/v1 matches refs/tags/v1, and RemoteRefs leaves it out.
 func (g *Git) RemoteRefs(ctx context.Context, root, remote string, q RefQuery) ([]RemoteRef, error) {
@@ -151,11 +154,11 @@ func (g *Git) login(ctx context.Context, root string, v Verb, vals ...Value) ([]
 // remoteTransports is the transports RemoteRefs reaches a remote by.
 func remoteTransports() []string { return []string{"https", "ssh", "file"} }
 
-// lsRemote is a Login ls-remote of name, with opts, then --end-of-options, a remote's name and
+// lsRemote is a Login, Long ls-remote of name, with opts, then --end-of-options, a remote's name and
 // tail. It updates no ref, and neither it nor upload-pack fires a hook event: it is noHook.
 func lsRemote(name string, opts []string, tail ...Arg) Verb {
 	args := slices.Concat(words("ls-remote"), words(opts...), words("--end-of-options"), []Arg{Slot(remoteName())}, tail)
-	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true, noHook: true}
+	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true, Long: true, noHook: true}
 }
 
 func verbRemoteRefs() Verb { return lsRemote("ls-remote-all", nil) }

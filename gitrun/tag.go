@@ -27,6 +27,10 @@ import (
 // first and writes under refs/bundles/, is a *NotReady, BundleConfig, and nothing is fetched. fetch
 // fires hook events, so the fetch takes a Writes verb's hook read: HookConfig refuses it as it
 // refuses a caller's fetch.
+//
+// The listing and the fetch are each a Long verb: against a host that does not answer, the listing
+// alone may take 120 seconds, and the two together up to 240, the short local reads aside.
+// WithDeadline shortens both, and the end of ctx ends either at once.
 func (g *Git) FetchTag(ctx context.Context, root, remote, name string) error {
 	if _, err := remoteName().Value(remote); err != nil {
 		return err

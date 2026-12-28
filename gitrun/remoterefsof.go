@@ -35,7 +35,8 @@ type Transport struct {
 // RemoteRefsOf answers the refs the remote at rawURL advertises for q, by ls-remote over t, the
 // caller's transport alone, as RemoteRefs answers them: the same parse, and for TagRef and Ref the
 // ref named alone, matched whole. It is RemoteRefs for a remote no repository names, and logs in
-// as nobody: it is never a Login verb, and needs no WithHome.
+// as nobody: it is never a Login verb, and needs no WithHome. It has RemoteRefs' time: 120 seconds, or
+// twelve times WithDeadline's, and the end of ctx ends it at once.
 //
 // The run takes gitrun's resets first, as every Transports verb does (credential.helper= empty,
 // core.sshCommand=ssh, core.askPass, GIT_ASKPASS and GIT_PROXY_COMMAND empty, SSH_ASKPASS the null
@@ -112,7 +113,7 @@ func (t Transport) check(rawURL string) error {
 }
 
 // lsRemote is t's ls-remote of name: t.Config's -c pairs, then ls-remote, opts, --end-of-options,
-// the URL and tail. It is a Writes verb, as every Transports verb is, run with NoHome and in no
+// the URL and tail. It is a Writes verb, as every Transports verb is, and a Long one, run with NoHome and in no
 // repository (noRepo); it updates no ref, and neither it nor upload-pack fires a hook event: it is
 // noHook.
 func (t Transport) lsRemote(name string, opts []string, tail ...Arg) Verb {
@@ -123,7 +124,7 @@ func (t Transport) lsRemote(name string, opts []string, tail ...Arg) Verb {
 	args := slices.Concat(pairs, words("ls-remote"), words(opts...), words("--end-of-options"), []Arg{Slot(remoteURL())}, tail)
 	return Verb{
 		Name: "url-" + name, Args: args, Max: maxListing, Writes: true, Transports: slices.Clone(t.Transports),
-		NoHome: true, noHook: true, noRepo: true,
+		NoHome: true, Long: true, noHook: true, noRepo: true,
 	}
 }
 
