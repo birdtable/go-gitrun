@@ -47,7 +47,6 @@ func (o *streamOut) run(ctx context.Context, c proc.Cmd) (proc.Result, error) {
 	said := &streamErr{}
 	c.Stream, c.Stdout, c.Stderr = true, o, said
 	res, err := proc.Run(ctx, c)
-	res.Stderr = said.kept
 	return res, err
 }
 
