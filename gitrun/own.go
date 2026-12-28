@@ -93,7 +93,7 @@ func verbBlobs() Verb {
 // BlobTo's writer (stream) under a cap of the caller's limit and blobRoom past it. It is gitrun's
 // own stream read, so its cap may pass maxListing, and Long, since a slow writer slows it.
 func verbBlobTo(limit int) Verb {
-	return Verb{Name: "blob-stream", Args: words("cat-file", "--batch"), Max: limit, Objects: true, Stdin: true, Long: true, own: true, stream: true}
+	return Verb{Name: "blob-stream", Args: words("cat-file", "--batch"), Max: limit, Objects: true, Stdin: true, own: true, stream: true}
 }
 
 // verbTags lists the tags, each with its object and the object it peels to.
@@ -395,7 +395,6 @@ func verbArchive(limit int) Verb {
 		Max:     limit,
 		Objects: true,
 		Writes:  true,
-		Long:    true,
 		noHook:  true,
 		own:     true,
 		stream:  true,
