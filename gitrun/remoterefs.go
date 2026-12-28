@@ -158,7 +158,7 @@ func remoteTransports() []string { return []string{"https", "ssh", "file"} }
 // tail. It updates no ref, and neither it nor upload-pack fires a hook event: it is noHook.
 func lsRemote(name string, opts []string, tail ...Arg) Verb {
 	args := slices.Concat(words("ls-remote"), words(opts...), words("--end-of-options"), []Arg{Slot(remoteName())}, tail)
-	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true, Long: true, noHook: true}
+	return Verb{Name: name, Args: args, Max: maxListing, Writes: true, Transports: remoteTransports(), Login: true, noHook: true}
 }
 
 func verbRemoteRefs() Verb { return lsRemote("ls-remote-all", nil) }
