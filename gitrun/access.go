@@ -3,7 +3,6 @@ package gitrun
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"slices"
 	"strings"
@@ -129,19 +128,12 @@ func homeEmpty(v Verb, in Input) error {
 	if !st.IsDir() {
 		return refuse(errors.New("it is no folder"))
 	}
-	d, err := os.Open(in.Home.text)
+	held, err := os.ReadDir(in.Home.text)
 	if err != nil {
 		return refuse(err)
 	}
-	names, err := d.Readdirnames(1)
-	if cerr := d.Close(); cerr != nil {
-		return refuse(cerr)
+	if len(held) > 0 {
+		return refuse(fmt.Errorf("it holds %q", clip(held[0].Name())))
 	}
-	switch {
-	case errors.Is(err, io.EOF):
-		return nil
-	case err != nil:
-		return refuse(err)
-	}
-	return refuse(fmt.Errorf("it holds %q", clip(names[0])))
+	return nil
 }

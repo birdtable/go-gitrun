@@ -277,7 +277,7 @@ func (e *NotReady) Error() string {
 	return fmt.Sprintf("not ready, for reason %d", e.Reason)
 }
 
-// Fix is a line that makes the repository or the machine ready: what to install, or what to type, with no text the repository chose.
+// Fix is a line that makes the repository or the machine ready, or for NoIdentity one for each half missing: what to install, or what to type, with no text the repository chose.
 func (e *NotReady) Fix() string {
 	switch e.Reason {
 	case TooOld:
@@ -306,7 +306,15 @@ func (e *NotReady) Fix() string {
 	case MergeDriverConfig:
 		return `git config --show-scope --show-origin --get-regexp '^merge\..*\.driver$', and unset each local or worktree one in the file it names`
 	case NoIdentity:
-		return `git config --global user.name "Your Name" && git config --global user.email you@example.com`
+		// One command a line, since Windows PowerShell 5.1 has no &&.
+		name, email := `git config --global user.name "Your Name"`, "git config --global user.email you@example.com"
+		switch e.Missing {
+		case "user.name":
+			return name
+		case "user.email":
+			return email
+		}
+		return name + "\n" + email
 	case Submodule:
 		return "git submodule deinit --all, or read the work tree from a clone without its submodules checked out"
 	case OutsideWorkTree:
