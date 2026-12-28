@@ -18,12 +18,9 @@ import (
 // blobHeader bytes with its newline, and the newline after the blob.
 const blobRoom = blobHeader + 1
 
-// maxBlobTo is the most BlobTo's caller may pass as its limit: the stream cap less blobRoom.
-const maxBlobTo = maxStream - blobRoom
-
 // BlobTo writes to w the content of the blob oid names, a full object name of 40 or 64 lower-case
-// hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to 64 MiB less 97: the
-// raw blob as stored, no filter or textconv run, so a smudge, clean or process filter the
+// hexadecimal digits, as cat-file --batch prints it, up to limit bytes, 1 to the largest int less
+// 97: the raw blob as stored, no filter or textconv run, so a smudge, clean or process filter the
 // configuration defines in any scope is no refusal, unlike Archive's. The oid is never a revision:
 // one that is short, holds anything but those digits (HEAD:path, main~1) or starts with - is an
 // ErrValue and starts nothing, as are a nil w and a limit out of range. git reads the oid on its
@@ -47,9 +44,9 @@ const maxBlobTo = maxStream - blobRoom
 // Under GODEBUG=fips140=only, which refuses SHA-1, an oid of 40 digits is an error matching
 // errors.ErrUnsupported that names the mode, and starts nothing; one of 64 is read.
 //
-// BlobTo keeps no copy of its own: the header line, and the reads it hands w as they come. proc
-// keeps what it hands on and queues what w has not yet taken (Archive's stream), so with a w
-// slower than git, memory holds up to about twice limit.
+// BlobTo keeps the header line and no copy of the blob: w is given each read as it comes, at most
+// 32 KiB. git waits while w takes its time, within the run's 120 seconds, and a w that can block
+// for ever is the caller's to end, both as Archive says.
 func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit int64) error {
 	id, err := oidValue(oid)
 	if err != nil {
@@ -61,20 +58,20 @@ func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit i
 	if w == nil {
 		return fmt.Errorf("%w: BlobTo writes to no writer", errValue)
 	}
-	if limit < 1 || limit > maxBlobTo {
-		return fmt.Errorf("%w: the cap %d is outside 1 to %d", errValue, limit, maxBlobTo)
+	room, err := streamCap(limit, blobRoom)
+	if err != nil {
+		return err
 	}
 	s, err := g.open(ctx, root, true)
 	if err != nil {
 		return err
 	}
-	run, stop := context.WithCancel(ctx)
-	defer stop()
-	b := &blobSink{oid: id.text, w: w, limit: limit, size: -1, stop: stop}
-	_, err = s.run(run, verbBlobTo(int(limit)+blobRoom), Input{Stdin: []byte(id.text + "\n"), out: b})
+	b := &blobSink{oid: id.text, w: w, limit: limit, size: -1}
+	out := &streamOut{take: b.take}
+	_, err = s.run(ctx, verbBlobTo(room), Input{Stdin: []byte(id.text + "\n"), out: out})
 	switch {
-	case b.err != nil:
-		return b.err
+	case out.err != nil:
+		return out.err
 	case err != nil:
 		return s.lacking(ctx, "git cat-file failed", err)
 	case b.size < 0 || b.left > 0 || !b.ended:
@@ -83,15 +80,12 @@ func (g *Git) BlobTo(ctx context.Context, root, oid string, w io.Writer, limit i
 	return nil
 }
 
-// blobSink is BlobTo's writer for git's stdout: it reads cat-file --batch's header line, hands w
-// exactly the blob's bytes, and reads the newline after them. Its first refusal is kept, the run
-// stopped, and every later Write refused, so proc hands it nothing more. proc never calls Write
-// after Run returns, so BlobTo reads its fields then.
+// blobSink reads git's stdout for BlobTo, as streamOut hands it on: cat-file --batch's header line,
+// exactly the blob's bytes, which it hands w, and the newline after them.
 type blobSink struct {
 	oid   string
 	w     io.Writer
 	limit int64
-	stop  context.CancelFunc
 	// head is the header line as read so far, without its newline.
 	head []byte
 	// size is the blob's size, once the header is read, and -1 before; left is what w is still owed.
@@ -100,19 +94,6 @@ type blobSink struct {
 	sum hash.Hash
 	// ended is the newline after the blob, read.
 	ended bool
-	err   error
-}
-
-func (b *blobSink) Write(p []byte) (int, error) {
-	if b.err != nil {
-		return 0, b.err
-	}
-	if err := b.take(p); err != nil {
-		b.err = err
-		b.stop()
-		return 0, err
-	}
-	return len(p), nil
 }
 
 // take reads p, the next bytes git printed, and hands w the blob's among them.
@@ -158,11 +139,7 @@ func (b *blobSink) line(p []byte) ([]byte, error) {
 func (b *blobSink) blob(p []byte) ([]byte, error) {
 	n := int(min(int64(len(p)), b.left))
 	b.sum.Write(p[:n])
-	wrote, err := b.w.Write(p[:n])
-	if err == nil && wrote != n {
-		err = io.ErrShortWrite
-	}
-	if err != nil {
+	if err := writeAll(b.w, p[:n]); err != nil {
 		return nil, fmt.Errorf("gitrun: writing the blob %s: %w", b.oid, err)
 	}
 	b.left -= int64(n)

@@ -65,7 +65,7 @@ func TestBlobToStreamsOneBlobUnderTheCallersCap(t *testing.T) {
 		t.Run("a "+c.what+"'s object name", func(t *testing.T) {
 			t.Parallel()
 			w := &counted{}
-			err := g.BlobTo(t.Context(), repo, oid(c.rev), w, maxBlobTo)
+			err := g.BlobTo(t.Context(), repo, oid(c.rev), w, 6<<20)
 			if !errors.Is(err, ErrValue) || !strings.Contains(err.Error(), `"`+c.what+`"`) || w.calls != 0 {
 				t.Errorf("BlobTo of a %s: %v, %d writes, want an ErrValue naming %q and none", c.what, err, w.calls, c.what)
 			}
@@ -76,7 +76,7 @@ func TestBlobToStreamsOneBlobUnderTheCallersCap(t *testing.T) {
 		t.Parallel()
 		w := &counted{}
 		absent := strings.Repeat("ab", 20)
-		err := g.BlobTo(t.Context(), repo, absent, w, maxBlobTo)
+		err := g.BlobTo(t.Context(), repo, absent, w, maxStream-blobRoom)
 		if m, ok := errors.AsType[*Missing](err); !ok || m.Rev != absent || w.calls != 0 {
 			t.Errorf("BlobTo of %s: %v, %d writes, want a *Missing naming it and none", absent, err, w.calls)
 		}
@@ -100,8 +100,9 @@ func TestBlobToStreamsOneBlobUnderTheCallersCap(t *testing.T) {
 }
 
 // TestBlobToRefusesAnythingButAFullObjectName: BlobTo handed HEAD:x, main~1, a short object name,
-// one of 41 digits, one in upper case, -x, a nil writer, a cap of 0 or one past 64 MiB less 97
-// answers ErrValue and starts no program.
+// one of 41 digits, one in upper case, -x, a nil writer, a cap of 0, a negative one or one that
+// leaves no room in an int for the 97 bytes git prints beside the blob answers ErrValue and starts
+// no program.
 //
 // What it costs when this fails: a caller's text reaches cat-file as a revision, so a path of a
 // tree or a ref's history picks the object, never the name the caller read with Names or ls-tree.
@@ -124,7 +125,8 @@ func TestBlobToRefusesAnythingButAFullObjectName(t *testing.T) {
 		{"-x", "-x", io.Discard, 1},
 		{"a nil writer", full, nil, 1},
 		{"a cap of 0", full, io.Discard, 0},
-		{"a cap past 64 MiB less 97", full, io.Discard, maxBlobTo + 1},
+		{"a negative cap", full, io.Discard, -1},
+		{"a cap with no room for the 97", full, io.Discard, maxStream - blobRoom + 1},
 	} {
 		if err := g.BlobTo(t.Context(), t.TempDir(), c.oid, c.w, c.limit); !errors.Is(err, ErrValue) {
 			t.Errorf("BlobTo, %s: %v, want ErrValue", c.what, err)

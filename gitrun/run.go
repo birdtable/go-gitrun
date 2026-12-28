@@ -311,21 +311,24 @@ func (g *Git) start(ctx context.Context, path, dir string, v Verb, in Input, arg
 	if v.Deadline > 0 {
 		c = graced(c)
 	}
-	if v.stream {
-		c.Stdout = in.out
-	}
 	if v.Stdin {
 		c.Stdin = bytes.NewReader(in.Stdin)
 	}
 	var res proc.Result
 	ran := true
-	if keeps(v) || g.onDisk(v, in) {
+	switch {
+	case v.stream:
+		res, err = in.out.run(ctx, c)
+	case keeps(v) || g.onDisk(v, in):
 		res, ran, err = g.runConfig(ctx, c, v, in)
-	} else {
+	default:
 		res, err = proc.Run(ctx, c)
 	}
 	if ran {
 		g.observe(Ran{Verb: v.Name, Argv: append([]string{path}, shownArgs(in, args)...), Env: env, Dir: dir, Code: res.Code})
+	}
+	if v.stream && in.out.err != nil {
+		return nil, in.out.err
 	}
 	out, err := result(ctx, wait, res, err)
 	if err == nil && v.quiet && len(res.Stderr) > 0 {

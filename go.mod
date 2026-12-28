@@ -6,7 +6,7 @@ toolchain go1.27.5
 
 require (
 	github.com/birdtable/go-files v0.32.2
-	github.com/birdtable/go-proc v0.26.0
+	github.com/birdtable/go-proc v0.51.0
 	github.com/birdtable/go-testkit v0.3.1
 )
 

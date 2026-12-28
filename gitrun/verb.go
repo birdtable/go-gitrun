@@ -2,7 +2,6 @@ package gitrun
 
 import (
 	"fmt"
-	"io"
 	"slices"
 	"strings"
 	"time"
@@ -102,7 +101,7 @@ type Verb struct {
 	// its subcommand's run never fires runs (docs/gitrun.md says which, and the conditions).
 	Writes bool
 	// stream is gitrun's own verb whose stdout goes to Input's writer as git prints it, under a
-	// cap of up to maxStream that its reader passes; a caller's Verb never has it.
+	// cap of any size that its reader passes; a caller's Verb never has it.
 	stream bool
 	// noHook is gitrun's own Writes verb that fires no hook event, run without the hook read.
 	noHook bool
@@ -144,7 +143,8 @@ type Verb struct {
 	// NoHome, one run with Input.Home, an empty folder, as its home (gitenv.NoHome), takes them away.
 	NoAccount, NoHome bool
 	// Long is a verb whose deadline is twelve times the Git's, 120 seconds without WithDeadline, as
-	// FetchTag's fetch and the ls-remote of RemoteRefs and RemoteRefsOf have.
+	// FetchTag's fetch, the ls-remote of RemoteRefs and RemoteRefsOf, and Archive's and BlobTo's
+	// streams have.
 	Long bool
 	// Deadline is a Writes verb's own deadline, for a run the caller knows is slow, such as a clone
 	// or a worktree add of a large repository: from 10 seconds to MaxDeadline, and shortened as
@@ -242,7 +242,7 @@ type Input struct {
 	// <gitrun@invalid> for the zero Identity, and CommitTreeAs's checked one otherwise.
 	who Identity
 	// out is the writer a stream verb's stdout goes to as git prints it, and nil for any other.
-	out io.Writer
+	out *streamOut
 	// kept is whether a Git made with KeepIn keeps this run across processes as a read of refs
 	// (keptShape, or HasFolder's own), and refs is the names it reads, whose files refSet finds.
 	kept bool

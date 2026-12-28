@@ -91,9 +91,9 @@ func verbBlobs() Verb {
 
 // verbBlobTo prints the one object named on stdin, headed by its name, type and size, streamed to
 // BlobTo's writer (stream) under a cap of the caller's limit and blobRoom past it. It is gitrun's
-// own stream read, so its cap may pass maxListing.
+// own stream read, so its cap may pass maxListing, and Long, since a slow writer slows it.
 func verbBlobTo(limit int) Verb {
-	return Verb{Name: "blob-stream", Args: words("cat-file", "--batch"), Max: limit, Objects: true, Stdin: true, own: true, stream: true}
+	return Verb{Name: "blob-stream", Args: words("cat-file", "--batch"), Max: limit, Objects: true, Stdin: true, Long: true, own: true, stream: true}
 }
 
 // verbTags lists the tags, each with its object and the object it peels to.
@@ -387,7 +387,7 @@ func verbWorkDiffers() Verb {
 // verbArchive is Archive's archive --format=tar, git's built-in tar, before any
 // tar.<format>.command, streamed to Archive's writer (stream) under limit. export-subst's %G?
 // reads gpg.program, which the prefix pins to gitenv.NoProgram. It runs only as gitrun's own, with
-// withHooks, and fires no hook event, so it is noHook.
+// withHooks, and fires no hook event, so it is noHook. It is Long, since a slow writer slows it.
 func verbArchive(limit int) Verb {
 	return Verb{
 		Name:    "archive",
@@ -395,6 +395,7 @@ func verbArchive(limit int) Verb {
 		Max:     limit,
 		Objects: true,
 		Writes:  true,
+		Long:    true,
 		noHook:  true,
 		own:     true,
 		stream:  true,
