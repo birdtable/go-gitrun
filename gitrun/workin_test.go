@@ -323,6 +323,9 @@ func TestWorkInRunsBesideItsGit(t *testing.T) {
 	r := &runs{}
 	g := newGit(t, git, r, WithHome(home))
 	w := workIn(t, g, t.TempDir())
+	// A Git of its own writes TreeOf's objects first: on Windows one git can be refused an object file
+	// that another puts in place at the same moment. g and w have still run nothing.
+	c.answers(t, newGit(t, git, &runs{}, WithHome(home)))
 	var wg sync.WaitGroup
 	got := make([]map[string]any, 4)
 	for i := range got {

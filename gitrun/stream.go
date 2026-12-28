@@ -48,7 +48,7 @@ func (o *streamOut) run(ctx context.Context, c proc.Cmd) (proc.Result, error) {
 	c.Stream, c.Stdout, c.Stderr = true, o, said
 	res, err := proc.Run(ctx, c)
 	res.Stderr = said.kept
-	return res, err
+	return res, err //nolint:wrapcheck // start reads proc's error as proc gave it (result, proc.Ended), as from its own proc.Run
 }
 
 // streamErr keeps the first maxStderr bytes of a stream run's stderr and one more, by which result

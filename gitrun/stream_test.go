@@ -214,7 +214,8 @@ func (w *slowWriter) Write(p []byte) (int, error) {
 	}
 	w.n += len(p)
 	w.most = max(w.most, len(p))
-	return w.sum.Write(p)
+	w.sum.Write(p)
+	return len(p), nil
 }
 
 func (w *slowWriter) hex() string { return hex.EncodeToString(w.sum.Sum(nil)) }
