@@ -177,17 +177,17 @@ func TestWorkInTakesAFolderBehindALinkedParent(t *testing.T) {
 	}
 }
 
-// outerRepo is a repository whose .gitignore leaves out everything and whose configuration ends in
-// config.
+// outerRepo is a repository whose .gitignore leaves out everything but itself and whose configuration
+// ends in config.
 func outerRepo(t *testing.T, config string) string {
 	t.Helper()
-	dir := gittest.Repo(t, map[string]string{".gitignore": "*\n"}, nil)
+	dir := gittest.Repo(t, map[string]string{".gitignore": "*\n!.gitignore\n"}, nil)
 	appendConfig(t, dir, config)
 	return dir
 }
 
 // TestWorkInInARepositoryAnswersTheSame: with a work folder inside a repository that ignores every
-// file, and whose configuration no git can read, or names a hook and a clean and a smudge filter,
+// file there, and whose configuration no git can read, or names a hook and a clean and a smudge filter,
 // each call answers as without WorkIn; and each run at a folder of gitrun's own there has the parent
 // of that folder as its GIT_CEILING_DIRECTORIES, but git version, which looks for no repository.
 //
@@ -313,7 +313,7 @@ func TestWorkInHoldsWhatAKilledProcessLeaves(t *testing.T) {
 
 // TestWorkInRunsBesideItsGit: a Git and its WorkIn run every call side by side, under the race
 // detector, with the same answers; and what one of them read the other does not read again: git's
-// version, and the listing of a commit, which a Git of its own does read.
+// version, and the listing of a commit.
 //
 // What it costs when this fails: a caller that keeps both answers wrong or dies on a data race, or
 // pays each kept read twice.
@@ -333,7 +333,10 @@ func TestWorkInRunsBesideItsGit(t *testing.T) {
 		sameAnswers(t, one, got[0])
 	}
 
-	list := func(g *Git, r *runs) []string {
+	// A pair that has run nothing yet, so that what the second does not run is what the first read.
+	g = newGit(t, git, r, WithHome(home))
+	w = workIn(t, g, t.TempDir())
+	list := func(g *Git) []string {
 		t.Helper()
 		n := len(r.list())
 		if _, err := g.Files(t.Context(), c.repo, "HEAD"); err != nil {
@@ -341,15 +344,10 @@ func TestWorkInRunsBesideItsGit(t *testing.T) {
 		}
 		return since(r, n)
 	}
-	list(g, r)
-	other := &runs{}
-	alone := list(newGit(t, git, other, WithHome(home)), other)
+	first, second := list(g), list(w)
 	for _, verb := range []string{"version", "tree-files"} {
-		if !slices.Contains(alone, verb) {
-			t.Errorf("a Git of its own ran %q, want %s among them", alone, verb)
-		}
-		if again := list(w, r); slices.Contains(again, verb) {
-			t.Errorf("WorkIn's Git ran %q after its Git, want no %s", again, verb)
+		if !slices.Contains(first, verb) || slices.Contains(second, verb) {
+			t.Errorf("a new Git ran %q and its WorkIn then %q, want %s in the first alone", first, second, verb)
 		}
 	}
 }

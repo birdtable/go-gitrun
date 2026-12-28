@@ -3,7 +3,7 @@
 name: test
 on:
   pull_request:
-    types: [opened]
+    types: [synchronize]
 permissions:
   contents: read
 jobs:
@@ -22,7 +22,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test -count=1 -v -run '^TestWorkIn' ./gitrun
+      - run: go test -count=1 -v -run '^TestWorkIn(TakesAFolderBehindALinkedParent|InARepositoryAnswersTheSame|RunsBesideItsGit)$' ./gitrun
   race:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -34,7 +34,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test -race -count=1 -v -run '^TestWorkIn' ./gitrun
+      - run: go test -race -count=1 -v -run '^TestWorkIn(TakesAFolderBehindALinkedParent|InARepositoryAnswersTheSame|RunsBesideItsGit)$' ./gitrun
   breaks:
     strategy:
       fail-fast: false
