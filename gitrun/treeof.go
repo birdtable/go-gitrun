@@ -24,15 +24,15 @@ import (
 //
 // Every file is in the tree, whatever an ignore rule or an attribute says: each is hashed as its
 // bytes are, by git hash-object -w --no-filters, so no end-of-line conversion, clean filter or LFS
-// program runs. git hashes a copy TreeOf makes below os.TempDir() of each regular file, read
-// through a handle that opens no link, and of each link's target. A file that is not, when TreeOf
-// reads it, the regular file its walk saw, as when it or a folder above it was swapped for a link,
-// is an ErrValue. The tree is written by git update-index --index-info and git write-tree into a
-// temporary index of TreeOf's own beside the copies, removed afterwards with them, so root's
-// index, work tree, HEAD and refs are as they were. update-index
-// and write-tree fire post-index-change, so they run as gitrun's own Writes verbs with an empty
-// hooks folder and the hook read; as every index write, they are a *NotReady, FilterConfig, when
-// the repository's own configuration defines a clean, smudge or process filter.
+// program runs. git hashes a copy TreeOf makes below os.TempDir(), or in WorkIn's folder, of each
+// regular file, read through a handle that opens no link, and of each link's target. A file that is
+// not, when TreeOf reads it, the regular file its walk saw, as when it or a folder above it was
+// swapped for a link, is an ErrValue. The tree is written by git update-index --index-info and git
+// write-tree into a temporary index of TreeOf's own beside the copies, removed afterwards with them,
+// so root's index, work tree, HEAD and refs are as they were. update-index and write-tree fire
+// post-index-change, so they run as gitrun's own Writes verbs with an empty hooks folder and the
+// hook read; as every index write, they are a *NotReady, FilterConfig, when the repository's own
+// configuration defines a clean, smudge or process filter.
 //
 // A name git reads as .git on any system, by its NTFS or its HFS+ rules, anywhere under folder, is
 // ErrGitPath, and so is a link named as git reads .gitmodules, .gitattributes or .gitignore: .GIT,
@@ -60,7 +60,7 @@ func (g *Git) TreeOf(ctx context.Context, root, folder string) (_ string, err er
 	if g.walked != nil {
 		g.walked(folder)
 	}
-	tmp, err := os.MkdirTemp("", "gitrun-tree-")
+	tmp, err := g.tempDir("gitrun-tree-")
 	if err != nil {
 		return "", fmt.Errorf("gitrun: a folder for the tree's index: %w", err)
 	}

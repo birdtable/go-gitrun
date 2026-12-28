@@ -26,11 +26,11 @@ const maxConfigFile = 64 << 10
 //
 // gitrun reads the file itself, through a root at its folder, as a regular file of at most 64 KiB
 // reached through no link at its name (go-files' confine.ReadCapped), and hands git its bytes on
-// stdin (--file -): the path never reaches git's argv. git runs in an empty folder made for the
-// run, so no repository is read. A path that is not absolute and clean is an error, and a missing
-// file a *fs.PathError matching fs.ErrNotExist; a link, a file of another kind, one past the cap,
-// or one git cannot read as a configuration, is a *Failed; so is a key holding a control character
-// or one git does not print for this read.
+// stdin (--file -): the path never reaches git's argv. git runs in an empty folder made for the run,
+// and looks for no repository above it, so none is read. A path that is not absolute and clean is an
+// error, and a missing file a *fs.PathError matching fs.ErrNotExist; a link, a file of another kind,
+// one past the cap, or one git cannot read as a configuration, is a *Failed; so is a key holding a
+// control character or one git does not print for this read.
 func (g *Git) HookKeys(ctx context.Context, path string) (_ []string, err error) {
 	if err := checkPath(path); err != nil {
 		return nil, fmt.Errorf("the file: %w", err)
@@ -42,7 +42,7 @@ func (g *Git) HookKeys(ctx context.Context, path string) (_ []string, err error)
 	if err != nil {
 		return nil, &Failed{What: "the configuration file could not be read", Err: err}
 	}
-	dir, err := os.MkdirTemp("", "gitrun-config-")
+	dir, err := g.tempDir("gitrun-config-")
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func verbHookKeys() Verb {
 		Name:  "config-hook-keys",
 		Args:  words("config", "-z", "--no-includes", "--name-only", "--file", "-", "--get-regexp", `^(hook|include|includeif)\.`),
 		Max:   maxListing,
-		Stdin: true,
+		Stdin: true, noRepo: true,
 	}
 }
 

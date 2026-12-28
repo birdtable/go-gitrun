@@ -43,11 +43,10 @@ type Git struct {
 	// under testing.Testing().
 	walked func(folder string)
 
-	// mu guards the band: the path and file whose version was read, and what it read.
-	mu       sync.Mutex
-	bandPath string
-	bandFile os.FileInfo
-	found    version
+	// work is the folder tempDir makes a run's folder in, "" for os.TempDir() (WorkIn).
+	work string
+	// known is one for a Git and each WorkIn makes of it, so KeepIn's store is open while any is held.
+	*known
 
 	// trees is the listings of the commits last read, by the commit's object name, each a
 	// commit's whole tree with its submodules. It locks itself.
@@ -60,6 +59,15 @@ type Git struct {
 	configs *configs
 	// disk is where KeepIn's Git keeps reads across processes, nil without one (onDisk).
 	disk store
+}
+
+// known is the band as last read: the path and file whose version was read, and what it read, all
+// guarded by mu.
+type known struct {
+	mu       sync.Mutex
+	bandPath string
+	bandFile os.FileInfo
+	found    version
 }
 
 // Option sets a Git up. New refuses one whose value is out of its range.
@@ -168,7 +176,7 @@ func New(path string, opts ...Option) (*Git, error) {
 			opt(&o)
 		}
 	}
-	g := &Git{path: path, check: o.check, wait: o.wait, onRun: o.onRun, trees: newCache[[]Entry](maxTrees), whole: newCache[struct{}](maxTrees), configs: newConfigs()}
+	g := &Git{path: path, check: o.check, wait: o.wait, onRun: o.onRun, known: &known{}, trees: newCache[[]Entry](maxTrees), whole: newCache[struct{}](maxTrees), configs: newConfigs()}
 	if o.checkSet && o.check == nil {
 		return nil, fmt.Errorf("%w: WithCheck was given no function", errValue)
 	}
@@ -199,8 +207,9 @@ func New(path string, opts ...Option) (*Git, error) {
 		if err != nil {
 			return nil, fmt.Errorf("the keep folder: %w", err)
 		}
-		// A Git has no Close: the store lets go of its folder once the Git is unreachable.
-		runtime.AddCleanup(g, func(s *keep.Store) { _ = s.Close() }, s) //nolint:errcheck // a cleanup has no caller to tell: the folder is let go of with the Git, whether or not its handle closes clean
+		// A Git has no Close: the store lets go of its folder once the Git, and each WorkIn made of
+		// it, is unreachable, and known with them.
+		runtime.AddCleanup(g.known, func(s *keep.Store) { _ = s.Close() }, s) //nolint:errcheck // a cleanup has no caller to tell: the folder is let go of with the Git, whether or not its handle closes clean
 		if keepsConfigs {
 			g.disk = s
 		}

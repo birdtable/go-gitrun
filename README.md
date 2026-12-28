@@ -128,6 +128,7 @@ A few names say less than they do:
 - `Snapshot` makes a commit of your work tree, as `git stash create` does, and moves no ref.
 - `TreeOf` writes the tree of any folder, not only a work tree, into a repository's objects, each file as its bytes are, and changes no index or ref there.
 - `Excluded` answers which tracked files a text would leave out if it were an ignore file. It doesn't read the repository's own `.gitignore`.
+- `WorkIn` says where a `Git` makes the folders its own runs need, not which repository it works in. It never sweeps the folder you give: what a killed run leaves there is yours to remove.
 
 `gitrun` runs git through [go-proc](https://github.com/birdtable/go-proc) and reads files through
 [go-files](https://github.com/birdtable/go-files). The test helpers use [go-testkit](https://github.com/birdtable/go-testkit).

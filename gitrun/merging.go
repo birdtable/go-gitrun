@@ -143,13 +143,13 @@ func (g *Git) WorkObjects(ctx context.Context, root string, paths []string) ([]s
 // withHooks runs v, a Writes verb of gitrun's own, with in, vals and an empty hooks folder made for
 // this run alone, readable by this account alone, and removed after it.
 func (s *session) withHooks(ctx context.Context, v Verb, in Input, vals ...Value) ([]byte, error) {
-	return emptyHooks(in, func(in Input) ([]byte, error) { return s.run(ctx, v, in, vals...) })
+	return s.g.emptyHooks(in, func(in Input) ([]byte, error) { return s.run(ctx, v, in, vals...) })
 }
 
 // emptyHooks answers run's, given in with an empty hooks folder made for this run alone, readable by
 // this account alone, and removed after it: withHooks' folder, and login's.
-func emptyHooks(in Input, run func(Input) ([]byte, error)) (_ []byte, err error) {
-	dir, err := os.MkdirTemp("", "gitrun-hooks-")
+func (g *Git) emptyHooks(in Input, run func(Input) ([]byte, error)) (_ []byte, err error) {
+	dir, err := g.tempDir("gitrun-hooks-")
 	if err != nil {
 		return nil, err
 	}

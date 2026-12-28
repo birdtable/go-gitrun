@@ -84,6 +84,10 @@ out, err := g.Run(ctx, repo, verb, gitrun.Input{}, rev)
   Windows that is its `.exe` (`node.exe` for `/usr/local/bin/node`), and whether one of those two folders
   holds it; on every other system the path as written, and false. False does not say the interpreter is
   missing: on Windows git looks along the caller's PATH too, so look there before you call the hook broken.
+- `WorkIn`: a Git that is yours, but makes the folders its runs need in a folder you give, not below
+  `os.TempDir()`, so a sweep of that folder finds what a killed run left. It removes what it made and
+  never the folder. The folder must be there, absolute and no link, and who can write to it is yours
+  to answer for.
 - `WriteTree` and `CommitTree`: a tree of an index, the repository's own or one of yours in its
   git dir or a folder of `os.MkdirTemp`'s, and a commit of a tree with no parent or one, its author
   and committer gitrun <gitrun@invalid>, unsigned, moving no ref.
